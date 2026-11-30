@@ -1102,7 +1102,7 @@ def zone_items(ana, show_vol=True, show_oi=True, breached=None, legacy=False):
                       "secK": sec_k, "secT": sec_t,
                       "shortp": f"{short} · {prim_pct}{sec_part}",
                       "lo": float(g["low"]), "hi": float(g["high"]), "color": color,
-                      "alpha": alpha, "level": fs(g["level"]), "key": g["side"], "single": True, "broke": broke})
+                      "alpha": alpha, "level": fs(g["level"]), "key": g["side"], "single": True, "broke": broke, "pct": float(prim["pct"])})
     return items
 
 
@@ -1696,8 +1696,59 @@ def smc_items(c):
     return zones, lines
 
 
+def zone_shift_pts(pct):
+    """Zone ki strength ke hisaab se shift: 85-89% par 10 point, 90% ya upar par 20 point, 85% se kam par 0."""
+    if pct is None:
+        return 0
+    if pct >= 90:
+        return 20
+    if pct >= 85:
+        return 10
+    return 0
+
+
+WEAK_SHIFT_PTS = 10          # dono weak (85% se kam) hone par shift (points)
+WEAK_MODES = ["Andar (support upar, resistance neeche)", "Bahar (support neeche, resistance upar)", "Koi shift nahi"]
+
+
+def apply_zone_offset(items):
+    """Overlap wale support/resistance ka shift:
+    - kam se kam ek strong (85%+): strong zone ka shift (85-89 -> 10, 90+ -> 20). Support neeche, resistance upar.
+    - dono weak (85% se kam): sidebar ke mode ke hisaab se (Andar / Bahar / koi nahi), WEAK_SHIFT_PTS points."""
+    if not items:
+        return items
+    mode = WEAK_MODES[0]          # automatic: dono weak hone par Andar (support upar, resistance neeche)
+    sup = [it for it in items if it["key"] == "supply"]
+    dem = [it for it in items if it["key"] == "demand"]
+    delta = {}
+    for d_ in dem:
+        for s_ in sup:
+            if d_["lo"] <= s_["hi"] and s_["lo"] <= d_["hi"]:
+                dp = d_.get("pct")
+                sp = s_.get("pct")
+                d_strong = dp is not None and dp >= 85
+                s_strong = sp is not None and sp >= 85
+                if d_strong or s_strong:
+                    if d_strong:
+                        delta[id(d_)] = -zone_shift_pts(dp)
+                    if s_strong:
+                        delta[id(s_)] = zone_shift_pts(sp)
+                elif mode.startswith("Andar"):
+                    delta[id(d_)] = WEAK_SHIFT_PTS
+                    delta[id(s_)] = -WEAK_SHIFT_PTS
+                elif mode.startswith("Bahar"):
+                    delta[id(d_)] = -WEAK_SHIFT_PTS
+                    delta[id(s_)] = WEAK_SHIFT_PTS
+    for it in items:
+        dl = delta.get(id(it), 0)
+        if dl:
+            it["lo"] += dl
+            it["hi"] += dl
+    return items
+
+
 def price_chart_data(c, spot, ana, xfmt="%H:%M", sig="", fit_all=False, show_vol=True, show_oi=True, breached=None, legacy=False, extra=None):
-    items, lines = zone_items(ana, show_vol, show_oi, breached, legacy), level_lines(ana, spot)
+    items, lines = apply_zone_offset(zone_items(ana, show_vol, show_oi, breached, legacy)), level_lines(ana, spot)
     vals = [c["low"].min(), c["high"].max()] + [v for _, v, _ in lines] + [i["lo"] for i in items] + [i["hi"] for i in items]
     flo, fhi = float(min(vals)), float(max(vals))
     fpad = (fhi - flo) * 0.04 or 5
@@ -1753,7 +1804,7 @@ def oi_chart_data(df, spot, n, ana, sig="", show_vol=True, show_oi=True, metric=
     ymax = max(float(v[cc].max()), float(v[pc_].max()), 1.0) * 1.1
     zones = [
         {"key": it["key"], "short": it.get("shortp", it["short"]), "a": it["level"], "b": it["level"], "color": it["color"], "alpha": it["alpha"]}
-        for it in zone_items(ana, show_vol, show_oi)
+        for it in apply_zone_offset(zone_items(ana, show_vol, show_oi))
     ]
     lines = [
         {"lab": lab, "val": float(val), "color": col, "dash": "2 3" if lab.startswith("LIQ") else "5 4"}
