@@ -880,26 +880,6 @@ TABLE_UPDATE_JS = """
 window.__cid = 'table';
 var lastV = null, wrapEl = document.getElementById('wrap');
 var zs = 1, fitMode = false, pinch = null, pts = {};
-var tblHtml = '', tblCompact = false;
-function compactTable(t){
-  Array.prototype.forEach.call(t.querySelectorAll('tr'), function(tr){
-    if (tr.classList.contains('spotrow')) { if (tr.firstElementChild) tr.firstElementChild.colSpan = 5; return; }
-    var c1 = tr.querySelector('th.calls');
-    if (c1) { c1.colSpan = 2; var p1 = tr.querySelector('th.puts'); if (p1) p1.colSpan = 2; return; }
-    var cells = Array.prototype.slice.call(tr.children);
-    var hide = [0, 1, 2, 8, 9];   // IV, LTP, OI Chg (call + put) hide; bache: OI, Volume, Strike
-    if (cells.length >= 13) hide = hide.concat([10, 11, 12]); else if (cells.length === 11) hide.push(10);
-    hide.sort(function(a, b){ return b - a; }).forEach(function(i){ if (cells[i]) cells[i].parentNode.removeChild(cells[i]); });
-  });
-}
-function tblRenderBody(){
-  var tmp = document.createElement('div'); tmp.innerHTML = tblHtml;
-  if (tblCompact) { var t = tmp.querySelector('table'); if (t) compactTable(t); }
-  wrapEl.innerHTML = tmp.innerHTML;
-  applyZoom();
-}
-var tcmpBtn = document.getElementById('tcmp');
-tcmpBtn.addEventListener('click', function(){ tblCompact = !tblCompact; tcmpBtn.textContent = tblCompact ? '🔁' : '📊'; tblRenderBody(); });
 function natW(t){ t.style.zoom = 1; return t.scrollWidth; }
 function applyZoom(){
   var t = wrapEl.querySelector('table'); if (!t) return;
@@ -928,7 +908,8 @@ document.addEventListener('webkitfullscreenchange', onTableFS);
 window.__update = function(p){
   if (p.v === lastV) return;
   var first = (lastV === null); lastV = p.v;
-  tblHtml = p.html; tblRenderBody();
+  wrapEl.innerHTML = p.html;
+  applyZoom();
   if (first && window.__restoreScroll) window.__restoreScroll();
 };
 </script>"""
@@ -938,7 +919,7 @@ def table_shell_html():
     """Ye hissa kabhi badalta nahi, isliye refresh par iframe reload nahi hota (Full Screen bana rehta hai)."""
     return (
         DARK_CSS + TABLE_CSS
-        + '<div id="oc" class="' + _wc() + '"><div class="bar"><button class="zb" id="tcmp" title="Sirf OI / Volume / OI Chg">📊</button><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
+        + '<div id="oc" class="' + _wc() + '"><div class="bar"><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
         + FS_JS + SCROLL_JS + TABLE_UPDATE_JS
     )
@@ -2579,7 +2560,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     _iv = iv_max_info(df, spot, n)
     if _iv:
         vm_txt = " · ".join(x for x in [vm_txt, f"IV max {fs(_iv['strike'])} ({_iv['iv']:.1f}%)"] if x)
-    components.html(push_html("table", {"html": build_table_body(df, spot, n, ana, show_summary, label, current_shift(), zone_marks(ana, df, spot), vm_txt, compact=st.session_state.get("oc_compact", False))}), height=0)
+    components.html(push_html("table", {"html": build_table_body(df, spot, n, ana, show_summary, label, current_shift(), zone_marks(ana, df, spot), vm_txt)}), height=0)
 
 
 def render_charts(df, spot, ana, n_strikes, height=440):
@@ -2677,10 +2658,6 @@ def _shift_past(delta):
     lo_ = datetime.combine(date.today(), dt_time(9, 15))
     hi_ = datetime.combine(date.today(), dt_time(15, 30))
     st.session_state["past_t"] = min(max(base, lo_), hi_).time()
-
-
-def _toggle_compact():
-    st.session_state["oc_compact"] = not st.session_state.get("oc_compact", False)
 
 
 def _toggle_play():
