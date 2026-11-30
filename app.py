@@ -2373,7 +2373,7 @@ def current_shift():
     return None
 
 
-def zone_marks(ana, df, spot):
+def zone_marks(ana, df, spot, levels_out=None):
     """Option chain ke labels (dono side ek hi strike par ho to cell mein 3 hisse):
     - Zone 1: SUPPORT - WTT (support) / RESISTANCE - WTB (resistance).
     - Baaki (75% rule): S / R, numbering 1,2.. (ek ho to bina number).
@@ -2405,6 +2405,11 @@ def zone_marks(ana, df, spot):
             target[fs(k)] = (word + extra_zone1, bg)                 # zone 1: SUPPORT / RESISTANCE
         # 75% wale extra strikes option chain mein nahi dikhte: sirf zone 1 (SUPPORT / RESISTANCE)
 
+    def _rec_lv(side, val):
+        if levels_out is not None:
+            levels_out[side] = val
+        return val
+
     def pick_z1(side):
         """Zone 1 = Volume wala ya OI wala zone, jo bhi samne (strike par) zyada % ka ho."""
         cols = "Put" if side == "demand" else "Call"
@@ -2418,13 +2423,13 @@ def zone_marks(ana, df, spot):
                     pv, po = pcts(rows_k.iloc[0], cols)
                     opts.append((round(max(pv, po), 6), -abs(k - spot), k))   # tie par market ke sabse paas wala
         if not opts:
-            return None
+            return _rec_lv(side, None)
         # Pehle market ke bilkul paas (3 strike ke andar) ka dekho: wahan 75%+ ho to wahi lo, door ka OI nahi
         _stp = float(pd.Series(sorted(d["Strike"].astype(float).unique())).diff().dropna().min() or 50.0)
         near_o = [o for o in opts if abs(o[2] - atm) <= 3 * _stp]
         if near_o and max(o[0] for o in near_o) >= 75:
-            return max(near_o)[2]
-        return max(opts)[2]
+            return _rec_lv(side, max(near_o)[2])
+        return _rec_lv(side, max(opts)[2])
 
     s1 = pick_z1("demand")
     if s1 is not None:
@@ -2560,7 +2565,13 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     _iv = iv_max_info(df, spot, n)
     if _iv:
         vm_txt = " · ".join(x for x in [vm_txt, f"IV max {fs(_iv['strike'])} ({_iv['iv']:.1f}%)"] if x)
-    components.html(push_html("table", {"html": build_table_body(df, spot, n, ana, show_summary, label, current_shift(), zone_marks(ana, df, spot), vm_txt)}), height=0)
+    _lv_out = {}
+    _marks = zone_marks(ana, df, spot, levels_out=_lv_out)
+    _tbl = build_table_body(df, spot, n, ana, show_summary, label, current_shift(), _marks, vm_txt)
+    st.session_state["oc_levels"] = {"inst": inst_name, "exp": expiry_date,
+                                     "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
+                                     "res": float(_lv_out["supply"]) if _lv_out.get("supply") is not None else None}
+    components.html(push_html("table", {"html": _tbl}), height=0)
 
 
 def render_charts(df, spot, ana, n_strikes, height=440):
@@ -2935,6 +2946,14 @@ def render_alert_panel():
     st.caption("Alert sirf tab dikhega jab ye app khula ho aur page refresh ho. Phone notification nahi bhejta. "
                "Reboot ya browser band hone par alerts khatam ho jate hain.")
     lv = scan_levels(inst_key) or {}
+    _ocl = st.session_state.get("oc_levels") or {}
+    _oc_opts = {}
+    if _ocl.get("inst") == inst_name:
+        if _ocl.get("sup") is not None:
+            _oc_opts["OC SUPPORT (option chain)"] = float(_ocl["sup"])
+        if _ocl.get("res") is not None:
+            _oc_opts["OC RESISTANCE (option chain)"] = float(_ocl["res"])
+    lv = {**_oc_opts, **lv}
     opts = list(lv.keys()) + ["Manual"]
     c1, c2, c3 = st.columns([1.4, 1, 1])
     pick = c1.selectbox("Level", opts, key="al_pick")
