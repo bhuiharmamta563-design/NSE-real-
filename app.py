@@ -883,11 +883,11 @@ var zs = 1, fitMode = false, pinch = null, pts = {};
 var tblHtml = '', tblCompact = false;
 function compactTable(t){
   Array.prototype.forEach.call(t.querySelectorAll('tr'), function(tr){
-    if (tr.classList.contains('spotrow')) { if (tr.firstElementChild) tr.firstElementChild.colSpan = 7; return; }
+    if (tr.classList.contains('spotrow')) { if (tr.firstElementChild) tr.firstElementChild.colSpan = 5; return; }
     var c1 = tr.querySelector('th.calls');
-    if (c1) { c1.colSpan = 3; var p1 = tr.querySelector('th.puts'); if (p1) p1.colSpan = 3; return; }
+    if (c1) { c1.colSpan = 2; var p1 = tr.querySelector('th.puts'); if (p1) p1.colSpan = 2; return; }
     var cells = Array.prototype.slice.call(tr.children);
-    var hide = [0, 1, 9];
+    var hide = [0, 1, 2, 8, 9];   // IV, LTP, OI Chg (call + put) hide; bache: OI, Volume, Strike
     if (cells.length >= 13) hide = hide.concat([10, 11, 12]); else if (cells.length === 11) hide.push(10);
     hide.sort(function(a, b){ return b - a; }).forEach(function(i){ if (cells[i]) cells[i].parentNode.removeChild(cells[i]); });
   });
