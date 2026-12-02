@@ -26,6 +26,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from upstox_feed import FeedClient, change_pct
+from dhan_feed import DhanLiveFeed
 from dotenv import load_dotenv
 
 st.set_page_config(page_title="Veer Zone Pro", layout="wide")
@@ -1258,7 +1259,7 @@ function obFit(){
 }
 function drawPrice(){
   var ZS0 = obOnly ? D.zones.filter(function(z){ return z.short === 'OB'; }) : D.zones;
-  var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['FVG','PREM','DISC'].indexOf(z.short) < 0; });
+  var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
   var LN = smcOn ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
   var a = view.a, b = view.b, lo = view.lo, hi = view.hi, span = b - a, slot = pw / span, rng = hi - lo;
   function Y(v){ return T + (hi - v) / rng * ph; }
@@ -1582,7 +1583,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zlab" class="g" title="OI chart par INT / TV labels">🏷 INT/TV</button><button id="zsmc" class="g" title="FVG, BOS/CHoCH, Premium/Discount dikhao ya chhupao">🧩 SMC</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button><button id="mB" class="g" title="Sirf OB BULL / OB BEAR">🟦 OB</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zlab" class="g" title="OI chart par INT / TV labels">🏷 INT/TV</button><button id="zsmc" class="g" title="BOS/CHoCH, Premium/Discount dikhao ya chhupao">🧩 SMC</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button><button id="mB" class="g" title="Sirf OB BULL / OB BEAR">🟦 OB</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:620px;margin:auto"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -1628,7 +1629,7 @@ def detect_ob(c, mult=1.5, keep=3):
 
 
 def smc_items(c):
-    """SMC (Price mode): FVG zones, BOS/CHoCH lines, Premium/Discount zones. Simple rules, anumaan."""
+    """SMC (Price mode): BOS/CHoCH lines aur Premium/Discount zones. Simple rules, anumaan."""
     c = c.reset_index(drop=True)
     h = c["high"].astype(float).values
     l = c["low"].astype(float).values
@@ -1637,16 +1638,6 @@ def smc_items(c):
     zones, lines = [], []
     if n < 6:
         return zones, lines
-    # FVG: teen candle ka gap; aakhri 4
-    fvgs = []
-    for i in range(2, n):
-        if l[i] > h[i - 2]:
-            fvgs.append({"lo": float(h[i - 2]), "hi": float(l[i]), "side": "demand", "lab": "FVG UP", "col": "#16a34a", "i": i})
-        elif h[i] < l[i - 2]:
-            fvgs.append({"lo": float(h[i]), "hi": float(l[i - 2]), "side": "supply", "lab": "FVG DOWN", "col": "#dc2626", "i": i})
-    for f in fvgs[-2:]:
-        zones.append({"label": "", "main": f["lab"], "sec": "", "seccol": "", "secK": None, "secT": "", "short": "FVG",
-                      "side": f["side"], "lo": f["lo"], "hi": f["hi"], "color": f["col"], "alpha": 0.10})
     # BOS / CHoCH: confirmed swing (2 candle dono taraf) ke toot-ne par
     trend, last_hi, last_lo, events = None, None, None, []
     for j in range(n):
@@ -2585,6 +2576,9 @@ def render_charts(df, spot, ana, n_strikes, height=440):
         st.caption(f"📅 {chart_day.strftime('%d-%m-%Y')} {cur_past_t():%H:%M} tak ka chart (candles, zones, OI us samay tak ke).")
     else:
         candles, src, err = fetch_candles(inst_key)
+        if not candles.empty:
+            st.session_state["day_hi"] = float(candles["high"].max())
+            st.session_state["day_lo"] = float(candles["low"].min())
     if candles.empty:
         st.warning(
             "Candle data nahi mila, isliye sirf zones aur levels dikha raha hoon. "
@@ -3074,6 +3068,244 @@ def live_option_overlay(df, spot, n):
     return out, f"live option: {len(got)}/{len(keys)} keys (WebSocket, OI Chg REST se)"
 
 
+@st.cache_resource
+def get_dhan_feed_v1():
+    """Dhan WebSocket feed (ek connection, app ke saath). Secrets: DHAN_CLIENT_ID, DHAN_ACCESS_TOKEN."""
+    cid = st.secrets.get("DHAN_CLIENT_ID")
+    tok = st.secrets.get("DHAN_ACCESS_TOKEN")
+    if not cid or not tok:
+        return None
+    return DhanLiveFeed(cid, tok, [("IDX_I", "13", "Ticker")])   # Nifty spot (security_id 13)
+
+
+def render_dhan_status():
+    """Dhan feed ka status + pehle kuch raw messages (format check ke liye)."""
+    try:
+        fd = get_dhan_feed_v1()
+    except Exception as e:
+        st.caption(f"Dhan feed start nahi hua: {str(e)[:140]}")
+        return
+    if fd is None:
+        st.caption("Dhan feed: Secrets mein DHAN_CLIENT_ID aur DHAN_ACCESS_TOKEN daalein.")
+        return
+    stt = fd.status()
+    st.caption(f"Dhan feed: connected={stt['connected']} · msgs={stt['msgs']} · keys={stt['keys']}"
+               + (f" · error={stt['last_error']}" if stt['last_error'] else ""))
+    smp = fd.samples()
+    if smp:
+        with st.expander("Dhan raw messages (format check)"):
+            for x in smp:
+                st.code(x)
+
+
+_HI_NAME = {"SUPPLY": "सप्लाई", "DEMAND": "डिमांड", "SUPPORT": "सपोर्ट", "RESISTANCE": "रेज़िस्टेंस"}
+
+
+def _zone_hindi(it, side):
+    """Chart label se naam: 'SUPPLY 2 · 100%' -> 'सप्लाई 2'. Na mile to generic naam."""
+    import re as _re
+    words = _re.sub(r"[^A-Za-z0-9 ]", " ", str(it.get("main", "")).split("·")[0]).split()
+    for i, w in enumerate(words):
+        if w.upper() in _HI_NAME:
+            num = words[i + 1] if i + 1 < len(words) and words[i + 1].isdigit() else ""
+            return f"{_HI_NAME[w.upper()]} {num}".strip()
+    return "डिमांड ज़ोन" if side == "demand" else "सप्लाई ज़ोन"
+
+
+def profile_sents(name, level, rows):
+    """Level ke neeche aur upar strikes ka % (rows: [{'k': strike, 'p': pct}]). Nearest pehle, phir range, trend, peak."""
+    out = []
+    if not rows or level is None:
+        return out
+    below = sorted([r for r in rows if r["k"] < level], key=lambda r: -r["k"])[:5]
+    above = sorted([r for r in rows if r["k"] > level], key=lambda r: r["k"])[:5]
+
+    def side_text(lst, word):
+        if not lst:
+            return None
+        first = lst[0]
+        parts = [f"{name} {level:,.0f} से {word} {first['k']:,.0f} पर {first['p']:.0f}%।"]
+        if len(lst) >= 2:
+            rest = lst[1:]
+            ps = [r["p"] for r in rest]
+            parts.append(f"उससे {word} {rest[-1]['k']:,.0f} से {rest[0]['k']:,.0f} तक {min(ps):.0f}% से {max(ps):.0f}% के बीच।")
+        trend = "बढ़ रहा है" if lst[-1]["p"] > lst[0]["p"] else "घट रहा है"
+        parts.append(f"{word} जाते % {trend}।")
+        peak = max(lst, key=lambda r: r["p"])
+        parts.append(f"{word} में सबसे ज़्यादा % {peak['k']:,.0f} पर {peak['p']:.0f}% है।")
+        return " ".join(parts)
+
+    for t_ in (side_text(below, "नीचे"), side_text(above, "ऊपर")):
+        if t_:
+            out.append(t_)
+    return out
+
+
+def voice_text_build(items, lines, spot, day_hi, day_lo, swings=None, oc=None, prof=None):
+    """Hindi text: swing high/low, zone (DEMAND 1, SUPPLY 2) aur liquidity ka status (toota / andar / door / aaj pahuncha ya nahi)."""
+    sents, events = [], []
+
+    def touched(lo, hi):
+        if day_hi is None or day_lo is None:
+            return None
+        return not (hi < day_lo or lo > day_hi)
+
+    if swings:
+        sh, sl = swings.get("sh"), swings.get("sl")
+        if sh is not None:
+            if spot > sh:
+                s_ = f"स्विंग हाई {sh:,.0f} टूट चुका है, प्राइस उससे {spot - sh:,.0f} पॉइंट ऊपर है।"
+                events.append(s_)
+            else:
+                s_ = f"स्विंग हाई {sh:,.0f} अभी नहीं टूटा, प्राइस उससे {sh - spot:,.0f} पॉइंट नीचे है।"
+            t_ = touched(sh, sh)
+            if t_ is True:
+                s_ += " आज यह लेवल तक प्राइस पहुँचा।"
+            elif t_ is False:
+                s_ += " आज यह लेवल तक प्राइस नहीं पहुँचा।"
+            sents.append(s_)
+        if sl is not None:
+            if spot < sl:
+                s_ = f"स्विंग लो {sl:,.0f} टूट चुका है, प्राइस उससे {sl - spot:,.0f} पॉइंट नीचे है।"
+                events.append(s_)
+            else:
+                s_ = f"स्विंग लो {sl:,.0f} अभी नहीं टूटा, प्राइस उससे {spot - sl:,.0f} पॉइंट ऊपर है।"
+            t_ = touched(sl, sl)
+            if t_ is True:
+                s_ += " आज यह लेवल तक प्राइस पहुँचा।"
+            elif t_ is False:
+                s_ += " आज यह लेवल तक प्राइस नहीं पहुँचा।"
+            sents.append(s_)
+
+    if oc:
+        sup, res = oc.get("sup"), oc.get("res")
+        if sup is not None:
+            sup = float(sup)
+            if spot >= sup:
+                s_ = f"ऑप्शन चेन सपोर्ट {sup:,.0f} पर है, प्राइस उससे {spot - sup:,.0f} पॉइंट ऊपर है।"
+            else:
+                s_ = f"ऑप्शन चेन सपोर्ट {sup:,.0f} टूट चुका है, प्राइस उससे {sup - spot:,.0f} पॉइंट नीचे है।"
+                events.append(s_)
+            t_ = touched(sup, sup)
+            if t_ is True:
+                s_ += " आज यह लेवल तक प्राइस पहुँचा।"
+            elif t_ is False:
+                s_ += " आज यह लेवल तक प्राइस नहीं पहुँचा।"
+            sents.append(s_)
+        if res is not None:
+            res = float(res)
+            if spot <= res:
+                s_ = f"ऑप्शन चेन रेजिस्टेंस {res:,.0f} पर है, प्राइस उससे {res - spot:,.0f} पॉइंट नीचे है।"
+            else:
+                s_ = f"ऑप्शन चेन रेजिस्टेंस {res:,.0f} टूट चुका है, प्राइस उससे {spot - res:,.0f} पॉइंट ऊपर है।"
+                events.append(s_)
+            t_ = touched(res, res)
+            if t_ is True:
+                s_ += " आज यह लेवल तक प्राइस पहुँचा।"
+            elif t_ is False:
+                s_ += " आज यह लेवल तक प्राइस नहीं पहुँचा।"
+            sents.append(s_)
+        if prof:
+            if sup is not None:
+                sents.extend(profile_sents("सपोर्ट", sup, prof[0]))
+            if res is not None:
+                sents.extend(profile_sents("रेजिस्टेंस", res, prof[1]))
+
+    for it in items:
+        lo, hi = float(it["lo"]), float(it["hi"])
+        side = it.get("key")
+        name = _zone_hindi(it, side)
+        band = f"{lo:,.0f} से {hi:,.0f}"
+        if it.get("broke"):
+            s_ = f"{name} {band} टूट चुका है।"
+            events.append(s_)
+        elif lo <= spot <= hi:
+            s_ = f"प्राइस अभी {name} {band} के अंदर है।"
+            events.append(s_)
+        elif spot > hi:
+            d_ = spot - hi
+            if side == "demand":
+                s_ = f"{name} {band} अभी नहीं टूटा, प्राइस उससे {d_:,.0f} पॉइंट ऊपर है।"
+            else:
+                s_ = f"प्राइस {name} {band} के ऊपर है, ब्रेक की पुष्टि नहीं हुई।"
+        else:
+            d_ = lo - spot
+            if side == "supply":
+                s_ = f"{name} {band} अभी नहीं टूटा, प्राइस उससे {d_:,.0f} पॉइंट नीचे है।"
+            else:
+                s_ = f"प्राइस {name} {band} के नीचे है, ब्रेक की पुष्टि नहीं हुई।"
+        t_ = touched(lo, hi)
+        if t_ is True:
+            s_ += " आज यह ज़ोन तक प्राइस पहुँचा।"
+        elif t_ is False:
+            s_ += " आज यह ज़ोन तक प्राइस नहीं पहुँचा।"
+        sents.append(s_)
+
+    for label, val, _c in lines:
+        v = float(val)
+        d_ = abs(spot - v)
+        dirn = "ऊपर" if spot > v else "नीचे"
+        s_ = f"लिक्विडिटी {v:,.0f} से प्राइस {d_:,.0f} पॉइंट {dirn} है।"
+        t_ = touched(v, v)
+        if t_ is True:
+            s_ += " आज यह लेवल तक प्राइस पहुँचा।"
+        elif t_ is False:
+            s_ += " आज यह लेवल तक प्राइस नहीं पहुँचा।"
+        sents.append(s_)
+
+    text = " ".join(sents)
+    ev = [e_ for e_ in events]
+    return text, ev
+
+
+def speech_js(text):
+    """Browser ki Hindi awaaz (hi-IN) se bolo. Phone par Hindi voice installed honi chahiye."""
+    import json as _j
+    t = _j.dumps(text, ensure_ascii=False)
+    return ("<script>(function(){ try { window.speechSynthesis.cancel(); "
+            "var u = new SpeechSynthesisUtterance(" + t + "); u.lang = 'hi-IN'; u.rate = 1.0; "
+            "window.speechSynthesis.speak(u); } catch(e) {} })();</script>")
+
+
+def eleven_tts(text):
+    """ElevenLabs se mp3. Secrets: ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID. Fail par None."""
+    try:
+        key = st.secrets.get("ELEVENLABS_API_KEY")
+        vid = st.secrets.get("ELEVENLABS_VOICE_ID")
+    except Exception:
+        return None
+    if not key or not vid:
+        return None
+    try:
+        r = requests.post(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{vid}",
+            headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg"},
+            json={"text": text, "model_id": "eleven_multilingual_v2"},
+            timeout=30)
+        return r.content if r.status_code == 200 else None
+    except Exception:
+        return None
+
+
+def render_voice_controls(text, events):
+    """Bolkar batao button + naye zone/liquidity event par apne aap bolna (ek baar)."""
+    c1, c2 = st.columns(2)
+    if c1.button("🔊 बोलकर बताओ", key="btn_voice_hi"):
+        components.html(speech_js(text), height=0)
+    if c2.button("🎙️ ElevenLabs आवाज़", key="btn_voice_el"):
+        mp3 = eleven_tts(text)
+        if mp3:
+            st.audio(mp3, format="audio/mpeg", autoplay=True)
+        else:
+            st.caption("ElevenLabs key ya voice ID Secrets mein nahi hai, ya call fail hui.")
+    seen = st.session_state.setdefault("voice_seen", [])
+    new = [e_ for e_ in events if e_ not in seen]
+    if new:
+        components.html(speech_js(" ".join(new)), height=0)
+        seen.extend(new)
+        del seen[:-60]
+
+
 def render_page():
     df, spot = fetch_option_chain(inst_key, expiry_date)
     if not df.empty and chart_day == date.today():
@@ -3097,6 +3329,22 @@ def render_page():
         zp_state = st.session_state.get("zone_prev") or {}
         prev_z = zp_state.get("z") if (zp_state.get("inst") == inst_name and zp_state.get("exp") == expiry_date) else None
         ana = analyze(df, spot, zone_pts, prev_z)
+        _vitems = zone_items(ana, breached=st.session_state.get("breaches"))
+        _vlines = [l_ for l_ in level_lines(ana, spot) if str(l_[0]).startswith("LIQ")]
+        _voc = st.session_state.get("oc_levels") or {}
+        _voc = _voc if _voc.get("inst") == inst_name else None
+        _vprof = None
+        if _voc:
+            _dfv = df.sort_values("Strike")
+            _pmax = float(_dfv["Put Vol"].max() or 0)
+            _cmax = float(_dfv["Call Vol"].max() or 0)
+            _vprof = (
+                [{"k": float(a), "p": 100.0 * float(b) / _pmax if _pmax else 0.0} for a, b in zip(_dfv["Strike"], _dfv["Put Vol"])],
+                [{"k": float(a), "p": 100.0 * float(b) / _cmax if _cmax else 0.0} for a, b in zip(_dfv["Strike"], _dfv["Call Vol"])],
+            )
+        _vtext, _vevents = voice_text_build(_vitems, _vlines, spot, st.session_state.get("day_hi"), st.session_state.get("day_lo"), oc=_voc, prof=_vprof)
+        if _vtext:
+            render_voice_controls(_vtext, _vevents)
         try:
             _dem = ana["zone_sets"]["oi"]["demand"]
             _sup = ana["zone_sets"]["oi"]["supply"]
@@ -3659,6 +3907,10 @@ with _banner_slot:
         st.fragment(run_every=0.5)(render_live_nifty_banner)()   # Nifty LIVE: har 0.5 second
     else:
         render_live_nifty_banner()
+
+
+with _banner_slot:
+    render_dhan_status()
 
 
 if auto_refresh and hasattr(st, "fragment"):
