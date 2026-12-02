@@ -239,9 +239,9 @@ def last_trading_days(n=5):
 chart_day = date.today()   # historical ab nahi; hamesha aaj ka data
 st.session_state.setdefault("past_t", dt_time(11, 0))   # pichhli date ka replay samay (page ke buttons se badalta hai)
 zone_pts_s = st.sidebar.number_input("Supply zone ki chaudai (points, 0 = auto)", min_value=0.0, value=0.0, step=5.0,
-                                     help="0 = auto: spot ka 0.16% (Nifty par lagbhag 40 points). Apni marzi ke points bhi likh sakte hain.")
+                                     help="0 = auto: spot ka 0.06% (Nifty par ~15 points; chaudai fixed, pressure se zone thoda upar-neeche khisakta hai). Apni marzi ke points bhi likh sakte hain.")
 zone_pts_d = st.sidebar.number_input("Demand zone ki chaudai (points, 0 = auto)", min_value=0.0, value=0.0, step=5.0,
-                                     help="0 = auto: spot ka 0.16% (Nifty par lagbhag 40 points). Apni marzi ke points bhi likh sakte hain.")
+                                     help="0 = auto: spot ka 0.06% (Nifty par ~15 points; chaudai fixed, pressure se zone thoda upar-neeche khisakta hai). Apni marzi ke points bhi likh sakte hain.")
 zone_pts = {"supply": zone_pts_s, "demand": zone_pts_d}
 show_vol_zones = st.sidebar.checkbox("📊 Volume zones chart par dikhao", value=True)
 show_oi_zones = st.sidebar.checkbox("📈 OI zones chart par dikhao", value=True)
@@ -282,6 +282,8 @@ def fetch_option_chain(inst_key, expiry):
                 "Call OI": cm.get("oi", 0),
                 "Call IV": cg.get("iv", 0),
                 "Call LTP": cm.get("ltp", 0),
+                "Call Bid": cm.get("bid_price", 0), "Call Ask": cm.get("ask_price", 0),
+                "Put Bid": pm.get("bid_price", 0), "Put Ask": pm.get("ask_price", 0),
                 "Strike": item.get("strike_price"),
                 "Call Key": c.get("instrument_key"),
                 "Put Key": p.get("instrument_key"),
@@ -322,15 +324,18 @@ def strength_label(score):
 NEAR_K = 10  # Zone 1 (Support/Resistance) spot ke sabse paas ke itne strikes mein se hi chuna jayega
 
 
+SHIFT_FRAC = 0.4      # zone pressure se kitna khisak sakta hai (chaudai ka 40%). 0 = band, 0.5 = zyada
+
+
 def analyze(df, spot, zone_pts=0.0, prev=None):
     d = df.sort_values("Strike").reset_index(drop=True).copy()
     diffs = np.diff(d["Strike"].astype(float).values)
     diffs = diffs[diffs > 0]
     step = float(diffs.min()) if len(diffs) else 50.0          # strike gap (Nifty 50, BankNifty 100, stock 2.5...)
 
-    # Zone ki chaudai (points): user ne di ho to wahi, warna auto = spot ka 0.16% (Nifty par ~40 points)
+    # Zone ki chaudai (points): user ne di ho to wahi, warna auto = spot ka 0.06% (Nifty par ~15 points)
     def _w_of(v):
-        w_ = float(v) if v and v > 0 else float(spot) * 0.0016
+        w_ = float(v) if v and v > 0 else float(spot) * 0.0006
         w_ = round(w_) if w_ >= 1 else round(w_, 2)
         return max(w_, 0.01)
     if isinstance(zone_pts, dict):
@@ -340,6 +345,7 @@ def analyze(df, spot, zone_pts=0.0, prev=None):
     w = w_side["supply"]
     half = w / 2
     colmax = {c: max(float(d[c].max()), 1.0) for c in ("Call OI", "Put OI", "Call Vol", "Put Vol")}
+    chgmax = {c: max(float(d[f"{c} OI Chg"].abs().max()), 1.0) for c in ("Call", "Put")}   # sabse bada OI badlav (pressure napne ke liye)
 
     def make_zone(basis, side, rank, row):
         c = "Call" if side == "supply" else "Put"
@@ -347,13 +353,18 @@ def analyze(df, spot, zone_pts=0.0, prev=None):
         k = float(row["Strike"])
         pct = float(row[f"{c} {base}"]) / colmax[f"{c} {base}"] * 100      # poori chain ke sabse zyada ka kitna %
         chg = float(row[f"{c} OI Chg"])
-        wz = w_side[side] if pct >= 60 else w_side[side] * 0.5    # side ki chaudai; 60% se neeche: aadha
+        wz = w_side[side]                                            # chaudai hamesha ek jaisi (kam/zyada pressure mein badalti nahi)
         hz = wz / 2
+        # Pressure se zone upar-neeche (chaudai wahi): naya OI judne (chg>0) par zone spot ki taraf khisakta hai,
+        # OI kam hone (chg<0) par spot se door. Max khisak = SHIFT_FRAC x chaudai (~15 par ~6 points).
+        _fr = max(-1.0, min(1.0, chg / chgmax[c]))
+        _sh = _fr * wz * SHIFT_FRAC
+        ctr = k - _sh if side == "supply" else k + _sh
         z = {
             "basis": basis, "side": side, "rank": rank, "strike": fs(k), "pct": pct,
             "primary": {"strike": fs(k), "score": pct, "oi": float(row[f"{c} OI"]),
                         "vol": float(row[f"{c} Vol"]), "chg": chg, "fresh": chg > 0},
-            "low": round(k - hz, 2), "high": round(k + hz, 2), "width": wz,     # strike ke aas-paas wz points ki patti
+            "low": round(ctr - hz, 2), "high": round(ctr + hz, 2), "width": wz, "shift": round(ctr - k, 2),     # strike ke aas-paas wz points ki patti (pressure se thoda upar/neeche)
         }
         z["dist"] = (z["low"] - spot) if side == "supply" else (spot - z["high"])  # spot se kitne points door
         return z
@@ -410,14 +421,49 @@ def analyze(df, spot, zone_pts=0.0, prev=None):
     supply = (zone_sets["oi"]["supply"] or zone_sets["vol"]["supply"] or [None])[0]    # bias ke liye (OI zone 1)
     demand = (zone_sets["oi"]["demand"] or zone_sets["vol"]["demand"] or [None])[0]
 
-    # Liquidity strikes: jahan Call+Put dono ka OI aur Volume sabse zyada
-    tot_oi, tot_vol = d["Call OI"] + d["Put OI"], d["Call Vol"] + d["Put Vol"]
-    liq_score = (0.5 * tot_oi / max(tot_oi.max(), 1) + 0.5 * tot_vol / max(tot_vol.max(), 1)) * 100
-    liq = [
-        {"strike": fs(d.loc[i, "Strike"]), "score": float(liq_score[i]),
-         "oi": float(tot_oi[i]), "vol": float(tot_vol[i])}
-        for i in liq_score.sort_values(ascending=False).index[:3]
-    ]
+    # Liquidity strikes (option chain): 4 cheezein milakar
+    #   1) Total OI (Call+Put)   - jama hui positioning        (35%)
+    #   2) Total Volume          - aaj ki activity              (25%)
+    #   3) Fresh OI (sirf badhta) - aaj naya paisa laga         (25%)
+    #   4) Bid-Ask spread tight  - asli tradable liquidity      (15%, data ho tabhi)
+    # Sirf ATM ke aas-paas (+-15 strike): door ke strike ka OI trade layak liquidity nahi hota.
+    call_oi, put_oi = d["Call OI"].astype(float), d["Put OI"].astype(float)
+    tot_oi = call_oi + put_oi
+    tot_vol = d["Call Vol"].astype(float) + d["Put Vol"].astype(float)
+    fresh = d["Call OI Chg"].astype(float).clip(lower=0) + d["Put OI Chg"].astype(float).clip(lower=0)
+
+    def _nrm(x_):
+        return x_ / max(float(x_.max()), 1.0)
+
+    parts = [(0.35, _nrm(tot_oi)), (0.25, _nrm(tot_vol)), (0.25, _nrm(fresh))]
+    sp_pct = None
+    if all(c_ in d.columns for c_ in ("Call Bid", "Call Ask", "Put Bid", "Put Ask")):
+        def _sp(bc, ac):
+            b_, a_ = d[bc].astype(float), d[ac].astype(float)
+            mid_ = (a_ + b_) / 2
+            ok_ = (b_ > 0) & (a_ >= b_) & (mid_ > 0)
+            return ((a_ - b_) / mid_).where(ok_)
+        sp_ = pd.concat([_sp("Call Bid", "Call Ask"), _sp("Put Bid", "Put Ask")], axis=1).mean(axis=1)
+        if int(sp_.notna().sum()) >= 3:             # quote mile hon tabhi spread ko score mein lo
+            sp_pct = sp_
+            parts.append((0.15, (1 - (sp_ / 0.10).clip(0, 1)).fillna(0)))   # spread 10% se upar = 0 number
+    liq_score = sum(w_ * x_ for w_, x_ in parts) / sum(w_ for w_, _ in parts) * 100
+    atm_l = float(d.loc[(d["Strike"] - spot).abs().idxmin(), "Strike"])
+    near_l = liq_score[(d["Strike"] - atm_l).abs() <= 15 * step]
+    if near_l.empty:
+        near_l = liq_score
+    liq = []
+    for i in near_l.sort_values(ascending=False).index[:3]:
+        cs_ = float(call_oi[i] / tot_oi[i]) if tot_oi[i] > 0 else 0.5
+        sc_ = float(liq_score[i])
+        liq.append({
+            "strike": fs(d.loc[i, "Strike"]), "score": sc_,
+            "oi": float(tot_oi[i]), "vol": float(tot_vol[i]), "fresh": float(fresh[i]),
+            "vol_oi": float(tot_vol[i] / tot_oi[i]) if tot_oi[i] > 0 else 0.0,
+            "spread": (float(sp_pct[i]) * 100 if sp_pct is not None and sp_pct[i] == sp_pct[i] else None),
+            "side": "Call wall" if cs_ >= 0.6 else "Put wall" if cs_ <= 0.4 else "Call+Put",
+            "grade": "Strong" if sc_ >= 70 else "Medium" if sc_ >= 45 else "Thin",
+        })
 
     # Max pain
     k = d["Strike"].values
@@ -631,7 +677,11 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             tags.setdefault(fs(g["level"]), []).append(
                 f'<span class="chip {cls}">{"⭐ " if both else ""}{"💧 " if drop else ""}{short}</span>')
         for lq in ana.get("liq") or []:
-            tags.setdefault(lq["strike"], []).append('<span class="chip l">💧 LIQUIDITY</span>')
+            _tip = (f"Liquidity {lq['score']:.0f}/100 ({lq['grade']}) | OI {lq['oi']:,.0f} | Vol {lq['vol']:,.0f} | "
+                    f"Fresh OI {lq['fresh']:,.0f} | Vol/OI {lq['vol_oi']:.2f}"
+                    + (f" | Spread {lq['spread']:.1f}%" if lq.get("spread") is not None else ""))
+            tags.setdefault(lq["strike"], []).append(
+                f'<span class="chip l" title="{_tip}">💧 LIQ {lq["score"]:.0f}% · {lq["side"]}</span>')
         tags.setdefault(ana["max_pain"], []).append('<span class="chip m">🎯 MAX PAIN</span>')
 
     ITM, NORM = "#fff7cc", "#ffffff"
@@ -1953,7 +2003,7 @@ WTT, WTB = "Weak towards top (WTT)", "Weak towards bottom (WTB)"
 
 # ---------------- Candles (price chart ke liye) ----------------
 EMPTY_ANA = {"hist": True, "zone_sets": {"vol": {"supply": [], "demand": []}, "oi": {"supply": [], "demand": []}},
-             "liq": [], "max_pain": None, "zone_width": 40, "step": 50}
+             "liq": [], "max_pain": None, "zone_width": 15, "step": 50}
 
 
 @st.cache_data(ttl=86400)
