@@ -233,7 +233,6 @@ show_vol_zones = st.sidebar.checkbox("📊 Volume zones chart par dikhao", value
 show_oi_zones = st.sidebar.checkbox("📈 OI zones chart par dikhao", value=True)
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
 chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
-alert_sound_on = st.sidebar.checkbox("🔊 Alert par sound / vibration", value=True, key="alert_sound_on")
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
 refresh_secs = 1
 if auto_refresh:
@@ -509,62 +508,6 @@ def iv_max_info(df, spot, n):
     return {"strike": float(r["Strike"]), "iv": float(r["iv"])}
 
 
-def build_rv(df, spot, n):
-    """Realized volatility per strike (Call aur Put): pichle window (9:17 se ab tak) mein (high-low) / avg close ka %."""
-    d = df.sort_values("Strike").reset_index(drop=True)
-    ai = int((d["Strike"] - spot).abs().idxmin())
-    view = d.iloc[max(ai - n, 0): ai + n + 1]
-    keys = [k for k in list(view["Call Key"]) + list(view["Put Key"]) if isinstance(k, str) and k]
-    if not keys:
-        return {"error": "Option ke instrument key nahi mile."}
-    hist, errs = {}, []
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        for key, h, e in ex.map(fetch_option_hist, keys):
-            if h is not None:
-                hist[key] = h
-            else:
-                errs.append(e)
-    if not hist:
-        return {"error": "Option ki history nahi aayi. Upstox ka jawab: " + (errs[0] if errs else "khali")}
-    end_t = max(h["time"].max() for h in hist.values()).time()
-    if end_t > dt_time(15, 30):
-        end_t = dt_time(15, 30)
-    rows = []
-    for _, r in view.iterrows():
-        for side, col in (("Call", "Call Key"), ("Put", "Put Key")):
-            h = hist.get(r.get(col))
-            if h is None or h.empty:
-                continue
-            tm = h["time"].dt.time
-            w = h[(tm >= PRESS_START) & (tm <= end_t)]
-            if w.empty or float(w["c"].mean()) <= 0:
-                continue
-            rv = (float(w["h"].max()) - float(w["l"].min())) / float(w["c"].mean()) * 100
-            rows.append({"Strike": float(r["Strike"]), "Side": side, "RV %": round(rv, 2)})
-    if not rows:
-        return {"error": "Volatility nikalne ke liye data kam hai. Market khulne ke baad dobara dabayein."}
-    res = pd.DataFrame(rows).sort_values("RV %", ascending=False).reset_index(drop=True)
-    return {"table": res, "end_label": end_t.strftime("%H:%M")}
-
-
-def volatility_zone_alert(rv_res, iv_info, breaches, step):
-    """Combined alert: sabse zyada RV (ya IV) wala strike kisi TOOTE zone ke andar / paas ho to alert."""
-    if not breaches:
-        return None
-    cands = []
-    if rv_res and rv_res.get("table") is not None and len(rv_res["table"]):
-        top = rv_res["table"].iloc[0]
-        cands.append(("RV", float(top["Strike"]), float(top["RV %"])))
-    if iv_info:
-        cands.append(("IV", float(iv_info["strike"]), float(iv_info["iv"])))
-    lines = []
-    for b in breaches:
-        for kind, k, v in cands:
-            if float(b["low"]) - step <= k <= float(b["high"]) + step:
-                lines.append(f"{kind} {fs(k)} ({v:.1f}%) · {b['short']} toota ({b['dir']})")
-    if not lines:
-        return None
-    return "⚠️ Volatility + zone break: " + " | ".join(lines) + ". Ye sirf jaankari hai, trade ki salah nahi."
 
 
 def fmt_vol(v):
@@ -626,50 +569,6 @@ def ltp_cell(ltp, bg, is_call, strike, spot):
             f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div></td>')
 
 
-def shift_analysis(view, hist, cutoff):
-    """cutoff se pehle (jaise 9:20 tak) aur uske baad ka fark: volume kahan shift hua, OI kahan jama hua.
-    view: chain ki rows (Strike, Call Key, Put Key); hist: {instrument_key: DataFrame[time, vol, oi]}"""
-    rows = []
-    for _, r in view.iterrows():
-        for side, kc in (("Call", "Call Key"), ("Put", "Put Key")):
-            h = hist.get(r.get(kc))
-            if h is None or h.empty:
-                continue
-            tm = h["time"].dt.time
-            before, after = h[tm < cutoff], h[tm >= cutoff]
-            oi_now = float(h["oi"].iloc[-1])
-            if len(before):
-                oi_b = float(before["oi"].iloc[-1])
-            elif len(after):
-                oi_b = float(after["oi"].iloc[0])
-            else:
-                continue
-            rows.append({"side": side, "strike": fs(r["Strike"]), "vol_before": float(before["vol"].sum()),
-                         "vol_after": float(after["vol"].sum()), "oi_before": oi_b, "oi_now": oi_now, "oi_chg": oi_now - oi_b})
-    t = pd.DataFrame(rows)
-    out = {}
-    for side in ("Call", "Put"):
-        x = t[t["side"] == side] if not t.empty else t
-        if x is None or x.empty:
-            out[side] = None
-            continue
-        vb = x.sort_values("vol_before", ascending=False).iloc[0]
-        va = x.sort_values("vol_after", ascending=False).head(2)
-        oa = x[x["oi_chg"] > 0].sort_values("oi_chg", ascending=False).head(2)
-        oc = x.sort_values("oi_chg").iloc[0]
-        va_l = [(fs(r["strike"]), float(r["vol_after"])) for _, r in va.iterrows() if r["vol_after"] > 0]
-        oa_l = [(fs(r["strike"]), float(r["oi_chg"])) for _, r in oa.iterrows()]
-        if len(va_l) > 1 and va_l[1][1] < 0.25 * va_l[0][1]:       # bahut chhota doosra naam mat dikhao
-            va_l = va_l[:1]
-        if len(oa_l) > 1 and oa_l[1][1] < 0.25 * oa_l[0][1]:
-            oa_l = oa_l[:1]
-        out[side] = {
-            "vol_before_top": (fs(vb["strike"]), float(vb["vol_before"])) if vb["vol_before"] > 0 else None,
-            "vol_after_top": va_l,
-            "oi_add_top": oa_l,
-            "oi_cut_top": (fs(oc["strike"]), float(oc["oi_chg"])) if oc["oi_chg"] < 0 else None,
-        }
-    return out
 
 
 def shift_header_html(sh, side):
@@ -844,7 +743,10 @@ TABLE_CSS = """
       body{margin:0;font-family:Arial,Helvetica,sans-serif;}
       .wrap{overflow-x:auto;touch-action:pan-x pan-y;}
       .zb{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:7px 11px;font-size:13px;font-weight:700;cursor:pointer;margin-right:6px;}
-      .bar{display:flex;justify-content:flex-end;padding:4px 2px 6px 2px;position:sticky;top:0;z-index:20;background:#fff;}
+      .bar{display:flex;flex-wrap:wrap;gap:4px 0;align-items:center;justify-content:flex-end;padding:4px 2px 6px 2px;position:sticky;top:0;z-index:20;background:#fff;}
+      .sb{background:#059669;}
+      .sx{background:#6b7280;padding:7px 9px;}
+      #shtime{font-size:13px;padding:5px 4px;border:1px solid #cbd5e1;border-radius:8px;margin-right:6px;background:#fff;color:#111;}
       #fsbtn{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;}
       #fsbtn:active{background:#1d4ed8;}
       #oc{background:#fff;}
@@ -919,10 +821,34 @@ def table_shell_html():
     """Ye hissa kabhi badalta nahi, isliye refresh par iframe reload nahi hota (Full Screen bana rehta hai)."""
     return (
         DARK_CSS + TABLE_CSS
-        + '<div id="oc" class="' + _wc() + '"><div class="bar"><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
+        + '<div id="oc" class="' + _wc() + '"><div class="bar"><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo">🔀 Shifting</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
-        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS
+        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS
     )
+
+
+SHIFT_BRIDGE_JS = r"""
+<script>
+(function(){
+  function bridge(val){
+    try {
+      var P = window.parent, d = P.document;
+      var inp = d.querySelector('input[aria-label="shift_bridge"]');
+      if (!inp) { alert('Shifting abhi shuru nahi ho paayi. Page ek baar refresh karke dobara try karein.'); return; }
+      var setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, 'value').set;
+      inp.focus();
+      setter.call(inp, val);
+      inp.dispatchEvent(new Event('input', {bubbles: true}));
+      inp.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true}));
+      inp.dispatchEvent(new KeyboardEvent('keypress', {key: 'Enter', code: 'Enter', keyCode: 13, charCode: 13, which: 13, bubbles: true}));
+      inp.blur();
+    } catch(e) { alert('Shifting abhi shuru nahi ho paayi. Page ek baar refresh karke dobara try karein.'); }
+  }
+  var go = document.getElementById('shgo'), clr = document.getElementById('shclr'), tm = document.getElementById('shtime');
+  if (go) go.onclick = function(){ bridge('go|' + (tm && tm.value ? tm.value : '09:16') + '|' + Date.now()); };
+  if (clr) clr.onclick = function(){ bridge('clear|' + Date.now()); };
+})();
+</script>"""
 
 
 PUSH_TEMPLATE = """
@@ -1073,10 +999,6 @@ def zone_items(ana, show_vol=True, show_oi=True, breached=None, legacy=False):
         sec_col = "#15803d" if g["side"] == "demand" else "#b91c1c"   # Support (demand) hara, Resistance (supply) laal
         if broke:
             color, alpha = "#6b7280", 0.06                       # toota zone: dhundhla slate rang
-        pa = (ana or {}).get("pressure_alert")
-        if pa is not None and g["side"] == "demand" and abs(float(g["level"]) - float(pa)) < 1e-6:
-            label = "⚠️ BEARISH PRESSURE · " + label
-            main_label = "⚠️ BEARISH PRESSURE · " + main_label
         sec_k = float(sec["strike"]) if sec_part else None
         sec_t = (f"2nd {sec['strike']:g} {pct_s(sec['pct'])}") if sec_part else ""
         items.append({"label": label, "main": main_label, "sec": "", "seccol": sec_col, "short": short,
@@ -1806,146 +1728,20 @@ def resample_candles(c, minutes):
 
 
 # ---------------- Optional: Claude AI commentary ----------------
-def get_anthropic_key():
-    try:
-        return st.secrets["ANTHROPIC_API_KEY"]
-    except Exception:
-        return os.getenv("ANTHROPIC_API_KEY")
-
-
-def ask_claude(summary_text):
-    key = get_anthropic_key()
-    if not key:
-        return None, "ANTHROPIC_API_KEY nahi mila. Streamlit Secrets ya .env mein add karein."
-    prompt = (
-        "Tum ek experienced Indian options market analyst ho. Neeche option chain ka analysis data hai. "
-        "Hinglish mein short, clear analysis do: market bias, supply zone (resistance), demand zone (support), "
-        "breakout/breakdown ke levels, aur risk. Last mein 1 line disclaimer do (financial advice nahi hai).\n\n"
-        + summary_text
-    )
-    try:
-        r = requests.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-            json={"model": "claude-sonnet-5-5", "max_tokens": 1000, "messages": [{"role": "user", "content": prompt}]},
-            timeout=60,
-        )
-        data = r.json()
-        return "".join(b.get("text", "") for b in data.get("content", [])), None
-    except Exception as e:
-        return None, str(e)
 
 
 
-def get_secret(name):
-    try:
-        v = st.secrets[name]
-    except Exception:
-        v = os.getenv(name)
-    if isinstance(v, str):                       # galti se aaye space / quotes hata do
-        v = v.strip().strip('"').strip("'").strip()
-    return v
 
 
-def ask_gemini(summary_text):
-    """FREE option: Google Gemini. Do tarah ki key chalti hai:
-       - 'AIza...'  : Google AI Studio key (generativelanguage endpoint)
-       - 'AQ.Ab8...': Vertex AI express-mode key (aiplatform endpoint)"""
-    key = get_secret("GEMINI_API_KEY")
-    if not key:
-        return None, "GEMINI_API_KEY nahi mila."
-    vertex = key.startswith("AQ.")
-    prompt = (
-        "Tum ek experienced Indian options market analyst ho. Neeche option chain ka analysis data hai. "
-        "Hinglish mein short, clear analysis do: market bias, supply zone (resistance), demand zone (support), "
-        "breakout/breakdown ke levels, aur risk. Last mein 1 line disclaimer do (financial advice nahi hai).\n\n"
-        + summary_text
-    )
-    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
-    models = [get_secret("GEMINI_MODEL"), "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
-    last = ""
-    for model in dict.fromkeys(m for m in models if m):
-        try:
-            if vertex:
-                r = requests.post(
-                    f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent",
-                    params={"key": key}, headers={"Content-Type": "application/json"}, json=body, timeout=60,
-                )
-            else:
-                r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                    headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=body, timeout=60,
-                )
-            data = r.json()
-        except Exception as e:
-            return None, str(e)
-        if "candidates" in data:
-            try:
-                parts = data["candidates"][0]["content"]["parts"]
-                return "".join(p.get("text", "") for p in parts), None
-            except Exception:
-                last = f"{model}: khali jawab"
-                continue
-        err = data.get("error", {}) if isinstance(data, dict) else {}
-        msg = str(err.get("message", data))[:220]
-        last = f"{model}: {msg}"
-        if err.get("code") in (400, 401, 403) and ("API key" in msg or "credentials" in msg or "authentication" in msg.lower()):
-            break                                # key ka masla hai, doosra model try karna bekaar
-    hint = ""
-    if "API key" in last or "credentials" in last:
-        hint = (" | Key sahi copy karein: AI Studio key 'AIza' se, Vertex express key 'AQ.' se shuru hoti hai. "
-                "Secrets mein double quotes ke andar daalein aur app Reboot karein.")
-    return None, f"Gemini error: {last}{hint}"
 
 
-def ask_ai(summary_text):
-    """Pehle free Gemini, phir Claude (jo key mili ho)."""
-    if get_secret("GEMINI_API_KEY"):
-        return ask_gemini(summary_text)
-    if get_secret("ANTHROPIC_API_KEY"):
-        return ask_claude(summary_text)
-    return None, ("Koi AI key nahi mila. Secrets mein GEMINI_API_KEY ya ANTHROPIC_API_KEY daalein.")
+
+
 
 
 # ---------------- Shifting: option ki intraday history (button dabane par) ----------------
-def fetch_option_hist(key):
-    try:
-        data = requests.get(f"https://api.upstox.com/v2/historical-candle/intraday/{enc(key)}/1minute",
-                            headers=HEADERS, timeout=20).json()
-        cs = (data.get("data") or {}).get("candles") or []
-        if not cs:
-            e = data.get("errors") or [{}]
-            return key, None, str(e[0].get("message") or ("aaj ka candle data khali aaya" if data.get("status") == "success" else (data.get("status") or "khali")))[:80]
-        c = pd.DataFrame(cs).iloc[:, :7]
-        c.columns = ["time", "o", "h", "l", "c", "vol", "oi"]
-        c["time"] = pd.to_datetime(c["time"], utc=True).dt.tz_convert("Asia/Kolkata").dt.tz_localize(None)
-        return key, c[["time", "vol", "oi", "h", "l", "c"]].sort_values("time").reset_index(drop=True), ""
-    except Exception as e:
-        return key, None, str(e)[:80]
 
 
-def build_shift(df, spot, n, cutoff):
-    d = df.sort_values("Strike").reset_index(drop=True)
-    ai = int((d["Strike"] - spot).abs().idxmin())
-    view = d.iloc[max(ai - n, 0): ai + n + 1]
-    if "Call Key" not in view.columns:
-        return {"error": "Option ke instrument key nahi mile."}
-    keys = [k for k in list(view["Call Key"]) + list(view["Put Key"]) if isinstance(k, str) and k]
-    if not keys:
-        return {"error": "Upstox chain mein option ke instrument key nahi aaye, isliye shifting nahi nikal sakta."}
-    hist, errs = {}, []
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        for key, h, e in ex.map(fetch_option_hist, keys):
-            if h is not None:
-                hist[key] = h
-            else:
-                errs.append(e)
-    if not hist:
-        return {"error": "Option ki history nahi aayi. Upstox ka jawab: " + (errs[0] if errs else "khali")}
-    res = shift_analysis(view, hist, cutoff)
-    res.update({"cut": cutoff.strftime("%H:%M"), "asof": max(h["time"].max() for h in hist.values()).strftime("%H:%M"),
-                "n_ok": len(hist), "n_all": len(keys)})
-    return res
 
 
 # ---------------- Pressure matrix (9:17 se 3 ghante, support/resistance ke tees) ----------------
@@ -2064,96 +1860,12 @@ def _timeline(view, hist, end_t, side, cand_k, zone_k, kind, state, spot):
 
 
 # Notes ke hisaab se: Resistance aur Support ka trend (volume %, pichle 30 min se) -> 9 column
-PRESS_MATRIX = {
-    ("UP", "FLAT"): (1, "Bullish"), ("DOWN", "FLAT"): (2, "Bearish"), ("FLAT", "FLAT"): (3, "Consolidated"),
-    ("UP", "UP"): (4, "Sideways (saaf nahi)"), ("DOWN", "UP"): (5, "Bearish"), ("FLAT", "UP"): (6, "Bearish"),
-    ("FLAT", "DOWN"): (7, "Bullish"), ("UP", "DOWN"): (8, "Bullish"), ("DOWN", "DOWN"): (9, "Consolidated"),
-}
-TREND_TXT = {"UP": "⬆ badh raha", "DOWN": "⬇ ghat raha", "FLAT": "↔ stable"}
 
 
-def _vol_trend(view, hist, end_t, side, k):
-    """Us side ke sab strike ka 15-min rolling volume; k ka share (max ke % mein) ab vs 30 min pehle."""
-    key_col = "Call Key" if side == "Call" else "Put Key"
-    rows = []
-    for _, r in view.iterrows():
-        h = hist.get(r.get(key_col))
-        if h is None or h.empty:
-            continue
-        tm = h["time"].dt.time
-        w = h[(tm >= PRESS_START) & (tm <= end_t)]
-        if w.empty:
-            continue
-        rows.append(w.assign(strike=float(r["Strike"]))[["time", "strike", "vol"]])
-    if not rows:
-        return None
-    allw = pd.concat(rows)
-    pv = allw.pivot_table(index="time", columns="strike", values="vol", aggfunc="sum").fillna(0).sort_index()
-    if float(k) not in pv.columns:
-        return None
-    roll = pv.rolling(15, min_periods=1).sum()
-    share = roll.div(roll.max(axis=1).replace(0, 1), axis=0) * 100
-    series = share[float(k)]
-    now = float(series.iloc[-1])
-    past = series[series.index <= series.index[-1] - pd.Timedelta(minutes=30)]
-    before = float(past.iloc[-1]) if len(past) else float(series.iloc[0])
-    diff = now - before
-    trend = "UP" if diff > 5 else "DOWN" if diff < -5 else "FLAT"
-    return {"strike": float(k), "share": now, "trend": trend, "diff": diff}
 
 
-def build_pressure_full(df, spot, n, ana):
-    vs = ana.get("zone_sets", {}).get("vol", {})
-    if not vs.get("supply") or not vs.get("demand"):
-        return {"error": "Volume zone nahi mila, pressure nahi nikal sakta."}
-    res_k = float(vs["supply"][0]["primary"]["strike"])
-    sup_k = float(vs["demand"][0]["primary"]["strike"])
-    d = df.sort_values("Strike").reset_index(drop=True)
-    ai = int((d["Strike"] - spot).abs().idxmin())
-    view = d.iloc[max(ai - n, 0): ai + n + 1]
-    view = pd.concat([view, d[d["Strike"].isin([sup_k, res_k])]]).drop_duplicates(subset=["Strike"])
-    keys = [k for k in list(view["Call Key"]) + list(view["Put Key"]) if isinstance(k, str) and k]
-    if not keys:
-        return {"error": "Option ke instrument key nahi mile, pressure nahi nikal sakta."}
-    hist, errs = {}, []
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        for key, h, e in ex.map(fetch_option_hist, keys):
-            if h is not None:
-                hist[key] = h
-            else:
-                errs.append(e)
-    if not hist:
-        return {"error": "Option ki history nahi aayi. Upstox ka jawab: " + (errs[0] if errs else "khali")}
-    end_t = max(h["time"].max() for h in hist.values()).time()
-    if end_t > dt_time(15, 30):
-        end_t = dt_time(15, 30)
-    rt = _vol_trend(view, hist, end_t, "Call", res_k)
-    st_ = _vol_trend(view, hist, end_t, "Put", sup_k)
-    if rt is None or st_ is None:
-        return {"error": f"{PRESS_START:%H:%M} se ab tak ka volume data abhi nahi hai. Market khulne ke baad dobara dabayein."}
-    col, result = PRESS_MATRIX[(rt["trend"], st_["trend"])]
-    return {
-        "support": {"state": st_["trend"], "zone": sup_k, "at": None, "tl": None, "share": st_["share"]},
-        "resistance": {"state": rt["trend"], "zone": res_k, "at": None, "tl": None, "share": rt["share"]},
-        "column": col, "result": result,
-        "alert": result == "Bearish",
-        "support_strike": sup_k,
-        "end_label": end_t.strftime("%H:%M"),
-        "n_ok": len(hist), "n_all": len(keys),
-    }
 
 
-def pressure_html(pr):
-    def row(name, d):
-        if d["zone"] is None:
-            return f"{name}: zone nahi mila"
-        strong = "मज़बूत" if d.get("share", 0) >= 60 else "कमज़ोर"
-        return (f"{name} <b>{fs(d['zone'])}</b> → {TREND_TXT[d['state']]} · {strong} "
-                f"({pct_s(d.get('share', 0))})")
-    return (f"🧭 <b>Pressure matrix</b> (Volume) · {PRESS_START:%H:%M}–{pr.get('end_label', '')} · "
-            f"Column <b>{pr['column']}</b> · <b>{pr['result']}</b><br>"
-            f"{row('Support', pr['support'])}<br>{row('Resistance', pr['resistance'])}<br>"
-            f"<span style='font-size:11px;color:#374151'>{pr['n_ok']}/{pr['n_all']} options ka data mila</span>")
 
 
 # ---------------- Price backtest: zone par price kitni baar ruka (sirf candles, koi alert nahi) ----------------
@@ -2217,81 +1929,12 @@ def zone_test_table_html(rows):
 
 # ---------------- Volume matrix (Volume + Zone wale notes ke hisaab se, sirf Volume, koi OI nahi) ----------------
 WTT, WTB = "Weak towards top (WTT)", "Weak towards bottom (WTB)"
-VM_MAP = {("↑", "↔"): (WTT, 1), ("↓", "↔"): (WTB, 2), ("↔", "↔"): ("Consolidated", 3),
-          ("↑", "↑"): ("Sideways (—)", 4), ("↓", "↑"): (WTB, 5), ("↔", "↑"): (WTB, 6),
-          ("↔", "↓"): (WTT, 7), ("↑", "↓"): (WTT, 8), ("↓", "↓"): ("Consolidated", 9)}
 
 
-def _vol_trend(view, hist, side, k, end_t):
-    """Volume share (max ke mukable %) pehle half aur doosre half mein; badh raha to ↑, ghat raha to ↓, warna ↔."""
-    key_col = "Call Key" if side == "Call" else "Put Key"
-    rows = []
-    for _, r in view.iterrows():
-        h = hist.get(r.get(key_col))
-        if h is None or h.empty:
-            continue
-        tm = h["time"].dt.time
-        w = h[(tm >= PRESS_START) & (tm <= end_t)]
-        if w.empty:
-            continue
-        mid = w["time"].iloc[len(w) // 2]
-        a = float(w[w["time"] < mid]["vol"].sum())
-        b = float(w[w["time"] >= mid]["vol"].sum())
-        rows.append((float(r["Strike"]), a, b))
-    t = pd.DataFrame(rows, columns=["k", "a", "b"])
-    if t.empty or not (t["k"] == k).any():
-        return None, "data nahi"
-    ma, mb = max(float(t["a"].max()), 1.0), max(float(t["b"].max()), 1.0)
-    row = t[t["k"] == k].iloc[0]
-    sa, sb = row["a"] / ma * 100, row["b"] / mb * 100
-    if sb >= 60 and sb > sa + 5:
-        arrow = "↑"
-    elif sa >= 60 and sb < sa - 5:
-        arrow = "↓"
-    else:
-        arrow = "↔"
-    return arrow, f"{fs(k)} par volume share {pct_s(sa)} → {pct_s(sb)}"
 
 
-def build_volume_matrix(df, spot, n, ana):
-    vs = (ana or {}).get("zone_sets", {}).get("vol", {})
-    if not vs.get("supply") or not vs.get("demand"):
-        return {"error": "Volume zone 1 nahi bana, matrix nahi nikal sakta."}
-    d = df.sort_values("Strike").reset_index(drop=True)
-    ai = int((d["Strike"] - spot).abs().idxmin())
-    view = d.iloc[max(ai - n, 0): ai + n + 1]
-    keys = [k for k in list(view["Call Key"]) + list(view["Put Key"]) if isinstance(k, str) and k]
-    if not keys:
-        return {"error": "Option ke instrument key nahi mile."}
-    hist, errs = {}, []
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        for key, h, e in ex.map(fetch_option_hist, keys):
-            if h is not None:
-                hist[key] = h
-            else:
-                errs.append(e)
-    if not hist:
-        return {"error": "Option ki history nahi aayi. Upstox ka jawab: " + (errs[0] if errs else "khali")}
-    end_t = max(h["time"].max() for h in hist.values()).time()
-    if end_t > dt_time(15, 30):
-        end_t = dt_time(15, 30)
-    r_k, s_k = float(vs["supply"][0]["strike"]), float(vs["demand"][0]["strike"])
-    ra, rtxt = _vol_trend(view, hist, "Call", r_k, end_t)
-    sa, stxt = _vol_trend(view, hist, "Put", s_k, end_t)
-    if ra is None or sa is None:
-        return {"error": "Volume ka trend nahi nikal paya (data kam hai). Market khulne ke baad dobara dabayein."}
-    label, col = VM_MAP[(ra, sa)]
-    return {"res_k": r_k, "sup_k": s_k, "res_arrow": ra, "sup_arrow": sa, "res_txt": rtxt, "sup_txt": stxt,
-            "label": label, "column": col, "end_label": end_t.strftime("%H:%M")}
 
 
-def volume_matrix_html(vm):
-    arrow_word = {"↑": "badh raha", "↓": "ghat raha", "↔": "stable"}
-    return (f"📋 <b>Volume matrix</b> (9:17–{vm['end_label']}) · Column <b>{vm['column']}</b> → <b>{vm['label']}</b><br>"
-            f"Resistance <b>{fs(vm['res_k'])}</b> → {vm['res_arrow']} {arrow_word[vm['res_arrow']]}"
-            f"<br><span style='font-size:12px;color:#374151'>↳ {vm['res_txt']}</span><br>"
-            f"Support <b>{fs(vm['sup_k'])}</b> → {vm['sup_arrow']} {arrow_word[vm['sup_arrow']]}"
-            f"<br><span style='font-size:12px;color:#374151'>↳ {vm['sup_txt']}</span>")
 
 
 # ---------------- Candles (price chart ke liye) ----------------
@@ -2550,8 +2193,7 @@ def render_past_chain(df, n, day, t_clock):
 
 def render_table(df, spot, n, ana, show_summary, label, height):
     components.html(table_shell_html(), height=height, scrolling=True)
-    vm = st.session_state.get("vmatrix") or {}
-    vm_txt = vm.get("label") if (vm and vm.get("inst") == inst_name and vm.get("exp") == expiry_date and not vm.get("error")) else None
+    vm_txt = None
     _iv = iv_max_info(df, spot, n)
     if _iv:
         vm_txt = " · ".join(x for x in [vm_txt, f"IV max {fs(_iv['strike'])} ({_iv['iv']:.1f}%)"] if x)
@@ -2562,6 +2204,12 @@ def render_table(df, spot, n, ana, show_summary, label, height):
                                      "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
                                      "res": float(_lv_out["supply"]) if _lv_out.get("supply") is not None else None}
     components.html(push_html("table", {"html": _tbl}), height=0)
+    _sh = st.session_state.get("shift")
+    if _sh and _sh.get("inst") == inst_name and _sh.get("exp") == expiry_date:
+        if _sh.get("error"):
+            st.warning(_sh["error"])
+        else:
+            st.caption(f"Shifting {_sh['cut']} se {_sh['asof']} tak. {_sh['n_ok']}/{_sh['n_all']} options ki history mili.")
 
 
 def render_charts(df, spot, ana, n_strikes, height=440):
@@ -2676,78 +2324,112 @@ def _advance_play():
     _shift_past(1)
 
 
-INDEX_SCAN_ALIASES = {
-    "NIFTY": "Nifty 50", "NIFTY 50": "Nifty 50", "NIFTY50": "Nifty 50",
-    "BANKNIFTY": "Bank Nifty", "BANK NIFTY": "Bank Nifty", "NIFTY BANK": "Bank Nifty",
-    "FINNIFTY": "Fin Nifty", "FIN NIFTY": "Fin Nifty",
-    "MIDCPNIFTY": "Midcap Nifty", "MIDCAP NIFTY": "Midcap Nifty",
-    "NIFTY NEXT 50": "Nifty Next 50", "SENSEX": "Sensex", "BANKEX": "Bankex",
-}
 
 
-def scan_key_for(sym):
-    """Index naam ho to uski direct key; warna stock (NSE EQ) ki key."""
-    name = INDEX_SCAN_ALIASES.get(sym.upper())
-    if name and name in INDEXES:
-        return INDEXES[name]
-    return resolve_stock(sym)
 
 
-ALERT_SOUND_HTML = """<script>
-(function(){
-  try { if (navigator.vibrate) navigator.vibrate([250, 120, 250]); } catch(e) {}
-  try {
-    var A = new (window.AudioContext || window.webkitAudioContext)();
-    var o = A.createOscillator(), g = A.createGain();
-    o.frequency.value = 880; o.connect(g); g.connect(A.destination);
-    g.gain.value = 0.25; o.start(); o.stop(A.currentTime + 0.5);
-  } catch(e) {}
-})();
-</script>"""
 
 
-def _alert_list():
-    return st.session_state.setdefault("alerts", [])
 
 
-def check_alert(a, spot):
-    """(hit, near): hit = level paar hua; near = level ke tol% ke andar, abhi paar nahi."""
-    lvl = a["level"]
-    tol = lvl * a["tol"] / 100.0
-    if a["dir"] == "up":
-        hit = spot >= lvl
-        near = (not hit) and spot >= lvl - tol
-    else:
-        hit = spot <= lvl
-        near = (not hit) and spot <= lvl + tol
-    return hit, near
 
 
-def render_alert_banner(spot, inst):
-    """Page par active alerts ka banner (live spot se)."""
-    for a in _alert_list():
-        if a["inst"] != inst:
+
+
+
+
+
+
+
+
+
+
+
+
+def shift_analysis(view, hist, cutoff):
+    """cutoff se pehle (jaise 9:20 tak) aur uske baad ka fark: volume kahan shift hua, OI kahan jama hua.
+    view: chain ki rows (Strike, Call Key, Put Key); hist: {instrument_key: DataFrame[time, vol, oi]}"""
+    rows = []
+    for _, r in view.iterrows():
+        for side, kc in (("Call", "Call Key"), ("Put", "Put Key")):
+            h = hist.get(r.get(kc))
+            if h is None or h.empty:
+                continue
+            tm = h["time"].dt.time
+            before, after = h[tm < cutoff], h[tm >= cutoff]
+            oi_now = float(h["oi"].iloc[-1])
+            if len(before):
+                oi_b = float(before["oi"].iloc[-1])
+            elif len(after):
+                oi_b = float(after["oi"].iloc[0])
+            else:
+                continue
+            rows.append({"side": side, "strike": fs(r["Strike"]), "vol_before": float(before["vol"].sum()),
+                         "vol_after": float(after["vol"].sum()), "oi_before": oi_b, "oi_now": oi_now, "oi_chg": oi_now - oi_b})
+    t = pd.DataFrame(rows)
+    out = {}
+    for side in ("Call", "Put"):
+        x = t[t["side"] == side] if not t.empty else t
+        if x is None or x.empty:
+            out[side] = None
             continue
-        hit, near = check_alert(a, spot)
-        dir_txt = "upar" if a["dir"] == "up" else "neeche"
-        if hit:
-            st.warning(f"🔔 {a['name']} ({a['level']:,.2f}) {dir_txt} hit ho gaya. LTP {spot:,.2f}")
-            _fired = st.session_state.setdefault("alert_fired", set())
-            if a["id"] not in _fired:                 # har alert par sirf ek baar
-                _fired.add(a["id"])
-                if st.session_state.get("alert_sound_on", True):
-                    components.html(ALERT_SOUND_HTML, height=0)
-        elif near:
-            st.info(f"⚠️ {a['name']} ({a['level']:,.2f}) ke paas hai. LTP {spot:,.2f}, {a['tol']}% ke andar")
+        vb = x.sort_values("vol_before", ascending=False).iloc[0]
+        va = x.sort_values("vol_after", ascending=False).head(2)
+        oa = x[x["oi_chg"] > 0].sort_values("oi_chg", ascending=False).head(2)
+        oc = x.sort_values("oi_chg").iloc[0]
+        va_l = [(fs(r["strike"]), float(r["vol_after"])) for _, r in va.iterrows() if r["vol_after"] > 0]
+        oa_l = [(fs(r["strike"]), float(r["oi_chg"])) for _, r in oa.iterrows()]
+        if len(va_l) > 1 and va_l[1][1] < 0.25 * va_l[0][1]:       # bahut chhota doosra naam mat dikhao
+            va_l = va_l[:1]
+        if len(oa_l) > 1 and oa_l[1][1] < 0.25 * oa_l[0][1]:
+            oa_l = oa_l[:1]
+        out[side] = {
+            "vol_before_top": (fs(vb["strike"]), float(vb["vol_before"])) if vb["vol_before"] > 0 else None,
+            "vol_after_top": va_l,
+            "oi_add_top": oa_l,
+            "oi_cut_top": (fs(oc["strike"]), float(oc["oi_chg"])) if oc["oi_chg"] < 0 else None,
+        }
+    return out
 
 
-def _del_alert(aid):
-    st.session_state["alerts"] = [a for a in _alert_list() if a["id"] != aid]
+def fetch_option_hist(key):
+    try:
+        data = requests.get(f"https://api.upstox.com/v2/historical-candle/intraday/{enc(key)}/1minute",
+                            headers=HEADERS, timeout=20).json()
+        cs = (data.get("data") or {}).get("candles") or []
+        if not cs:
+            e = data.get("errors") or [{}]
+            return key, None, str(e[0].get("message") or ("aaj ka candle data khali aaya" if data.get("status") == "success" else (data.get("status") or "khali")))[:80]
+        c = pd.DataFrame(cs).iloc[:, :7]
+        c.columns = ["time", "o", "h", "l", "c", "vol", "oi"]
+        c["time"] = pd.to_datetime(c["time"], utc=True).dt.tz_convert("Asia/Kolkata").dt.tz_localize(None)
+        return key, c[["time", "vol", "oi", "h", "l", "c"]].sort_values("time").reset_index(drop=True), ""
+    except Exception as e:
+        return key, None, str(e)[:80]
 
 
-def _add_alert(name, level, direction, tol, inst):
-    _alert_list().append({"id": int(time.time() * 1000), "inst": inst, "name": name,
-                          "level": float(level), "dir": direction, "tol": float(tol)})
+def build_shift(df, spot, n, cutoff):
+    d = df.sort_values("Strike").reset_index(drop=True)
+    ai = int((d["Strike"] - spot).abs().idxmin())
+    view = d.iloc[max(ai - n, 0): ai + n + 1]
+    if "Call Key" not in view.columns:
+        return {"error": "Option ke instrument key nahi mile."}
+    keys = [k for k in list(view["Call Key"]) + list(view["Put Key"]) if isinstance(k, str) and k]
+    if not keys:
+        return {"error": "Upstox chain mein option ke instrument key nahi aaye, isliye shifting nahi nikal sakta."}
+    hist, errs = {}, []
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for key, h, e in ex.map(fetch_option_hist, keys):
+            if h is not None:
+                hist[key] = h
+            else:
+                errs.append(e)
+    if not hist:
+        return {"error": "Option ki history nahi aayi. Upstox ka jawab: " + (errs[0] if errs else "khali")}
+    res = shift_analysis(view, hist, cutoff)
+    res.update({"cut": cutoff.strftime("%H:%M"), "asof": max(h["time"].max() for h in hist.values()).strftime("%H:%M"),
+                "n_ok": len(hist), "n_all": len(keys)})
+    return res
 
 
 def _run_shift():
@@ -2764,214 +2446,18 @@ def _clear_shift():
     st.session_state["shift"] = None
 
 
-def render_shift_section():
-    st.markdown("---")
-    st.subheader("🔀 Shifting")
-    ctx = st.session_state.get("chain_ctx")
-    if not ctx:
-        st.caption("Pehle option chain load hone dein, phir yahan shifting chalegi.")
-        return
-    st.caption("Option chain ke CALLS/PUTS mein shifting dikhega. Us samay se pehle ka data 'purana' maana jayega. Default samay 09:16.")
-    st.time_input("Shifting samay", value=dt_time(9, 16), step=60, key="shift_time")
-    c1, c2 = st.columns(2)
-    c1.button("🔀 Shifting dekho", on_click=_run_shift, key="btn_shift_go")
-    if current_shift():
-        c2.button("❌ Hatao", on_click=_clear_shift, key="btn_shift_clear")
-    sh = st.session_state.get("shift")
-    if sh and sh.get("inst") == ctx["inst"] and sh.get("exp") == ctx["exp"]:
-        if sh.get("error"):
-            st.warning(sh["error"])
-        else:
-            st.caption(f"Shifting {sh['cut']} se {sh['asof']} tak. {sh['n_ok']}/{sh['n_all']} options ki history mili.")
-
-
-@st.cache_data(ttl=600)
-def paper_daily(inst_key, months):
-    """Paper log ke liye daily candles (cache 10 minute)."""
-    today = date.today()
-    return fetch_hist_range(inst_key, "day", today - timedelta(days=31 * months + 5), today)
-
-
-PAPER_RULES = {
-    "BOS UP → long": ("BOS UP", "long"),
-    "BOS DOWN → short": ("BOS DOWN", "short"),
-    "CHoCH UP → long": ("CHoCH UP", "long"),
-    "CHoCH DOWN → short": ("CHoCH DOWN", "short"),
-}
-
-
-def paper_simulate(d, events, want, direction, hold, tp_pct, sl_pct):
-    """Har event par close par hypothetical entry; aage 'hold' din mein stop ya target jo pehle lage."""
-    d = d.reset_index(drop=True)
-    h_ = d["high"].astype(float).values
-    l_ = d["low"].astype(float).values
-    c_ = d["close"].astype(float).values
-    dates = pd.to_datetime(d["time"]).dt.date.values
-    n = len(d)
-    rows = []
-    for ts, kind, _px in events:
-        if not str(kind).startswith(want):
-            continue
-        day = pd.Timestamp(ts).date()
-        hit = [k for k in range(n) if dates[k] == day]
-        if not hit:
-            continue
-        i0 = hit[0]
-        last = min(i0 + int(hold), n - 1)
-        if last <= i0:
-            continue
-        entry = float(c_[i0])
-        if direction == "long":
-            stop, tgt = entry * (1 - sl_pct / 100), entry * (1 + tp_pct / 100)
-        else:
-            stop, tgt = entry * (1 + sl_pct / 100), entry * (1 - tp_pct / 100)
-        exit_px, why, exit_idx = None, None, None
-        for j in range(i0 + 1, last + 1):
-            if direction == "long":
-                if l_[j] <= stop:
-                    exit_px, why, exit_idx = stop, "stop", j
-                    break
-                if h_[j] >= tgt:
-                    exit_px, why, exit_idx = tgt, "target", j
-                    break
-            else:
-                if h_[j] >= stop:
-                    exit_px, why, exit_idx = stop, "stop", j
-                    break
-                if l_[j] <= tgt:
-                    exit_px, why, exit_idx = tgt, "target", j
-                    break
-        if exit_px is None:
-            exit_px, why, exit_idx = float(c_[last]), "time", last
-        pnl = (exit_px / entry - 1) * 100 if direction == "long" else (entry / exit_px - 1) * 100
-        rows.append({
-            "Signal date": pd.Timestamp(ts).strftime("%d-%m-%Y"),
-            "Entry (close)": round(entry, 2),
-            "Exit date": pd.Timestamp(dates[exit_idx]).strftime("%d-%m-%Y"),
-            "Exit": round(exit_px, 2),
-            "Kaise nikla": why,
-            "PnL %": round(pnl, 2),
-            "Reason": f"{kind}: close {entry:,.2f} par structure toota ({direction})",
-        })
-    return rows
-
-
-OC_RULES = {
-    "Support touch → long": ("OC SUPPORT TOUCH", "long", "sup"),
-    "Resistance touch → short": ("OC RESISTANCE TOUCH", "short", "res"),
-}
-
-
-def oc_touch_events(d, level, label, hold):
-    """Jis din price ne level ko chhua (high-low mein), wahan event. Do event ke beech 'hold' din ka gap."""
-    d = d.reset_index(drop=True)
-    h_ = d["high"].astype(float).values
-    l_ = d["low"].astype(float).values
-    c_ = d["close"].astype(float).values
-    tm = d["time"]
-    out, last = [], None
-    for i in range(len(d)):
-        if level is None or not (l_[i] <= level <= h_[i]):
-            continue
-        if last is not None and i - last < int(hold):
-            continue
-        out.append((tm.iloc[i], label, float(c_[i])))
-        last = i
-    return out
-
-
-def render_paper_section():
-    st.markdown("---")
-    st.subheader("📒 Paper log: rule ka historical test")
-    st.caption("Ye asli order nahi hai. Har event par hypothetical entry (us din ka close) maan kar dekha jata hai ki "
-               "aage ke din target pehle lagta hai ya stop. Fees, slippage aur gap ka hisaab nahi hai. "
-               "Past result future ki guarantee nahi, aur ye trade ki salah nahi.")
-    src = st.radio("Level source", ["Candle structure", "Option chain (OI zone 1)"], horizontal=True, key="pp_src")
-    c1, c2, c3 = st.columns(3)
-    rule_opts = list(PAPER_RULES.keys()) if src == "Candle structure" else list(OC_RULES.keys())
-    rule = c1.selectbox("Rule", rule_opts, key="pp_rule")
-    months = c2.selectbox("Range", [1, 2, 4], index=1, format_func=lambda m_: f"{m_} mahina", key="pp_months")
-    hold = c3.number_input("Max din", min_value=1, max_value=30, value=5, step=1, key="pp_hold")
-    c4, c5 = st.columns(2)
-    tp = c4.number_input("Target %", min_value=0.1, max_value=20.0, value=2.0, step=0.1, key="pp_tp")
-    sl = c5.number_input("Stop %", min_value=0.1, max_value=20.0, value=1.0, step=0.1, key="pp_sl")
-    d = paper_daily(inst_key, months)
-    if d is None or d.empty:
-        st.warning("Daily candle data nahi mila. Token ya instrument check karein.")
-        return
-    if src == "Candle structure":
-        _z, _l, events = daily_structure(d, pivot=2, keep=4)
-        want, direction = PAPER_RULES[rule]
-    else:
-        lv = st.session_state.get("oc_levels") or {}
-        if not lv or lv.get("inst") != inst_name:
-            st.info("Option chain ka OI zone abhi nahi mila. Pehle option chain load hone dein, phir yahan levels aayenge.")
-            return
-        label, direction, lkey = OC_RULES[rule]
-        level = lv.get(lkey)
-        if level is None:
-            st.info("Is side par OI zone 1 nahi mila.")
-            return
-        st.caption(f"Level {level:,.0f} = aaj ke option chain ka OI zone 1. Ye aaj ke OI se bana hai, purane din ke OI se nahi, "
-                   "isliye ye approximate test hai (look-ahead bias ho sakta hai).")
-        events = oc_touch_events(d, float(level), label, hold)
-        want = label
-    rows = paper_simulate(d, events, want, direction, hold, tp, sl)
-    if not rows:
-        st.info("Is range mein is rule par koi trade nahi bana.")
-        return
-    tdf = pd.DataFrame(rows)
-    wins = int((tdf["PnL %"] > 0).sum())
-    n_tr = len(tdf)
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Trades", n_tr)
-    m2.metric("Win rate", f"{wins / n_tr * 100:.0f}%")
-    m3.metric("Average PnL", f"{tdf['PnL %'].mean():+.2f}%")
-    m4.metric("Total (simple sum)", f"{tdf['PnL %'].sum():+.2f}%")
-    st.markdown(html_table(tdf.sort_values("Signal date", ascending=False), _dark()), unsafe_allow_html=True)
-    st.download_button("⬇️ Paper log CSV", tdf.to_csv(index=False).encode("utf-8"),
-                       file_name="paper_log.csv", mime="text/csv", key="dl_paper")
-
-
-def render_alert_panel():
-    st.markdown("---")
-    st.subheader("🔔 Price alerts")
-    st.caption("Alert sirf tab dikhega jab ye app khula ho aur page refresh ho. Phone notification nahi bhejta. "
-               "Reboot ya browser band hone par alerts khatam ho jate hain.")
-    lv = scan_levels(inst_key) or {}
-    _ocl = st.session_state.get("oc_levels") or {}
-    _oc_opts = {}
-    if _ocl.get("inst") == inst_name:
-        if _ocl.get("sup") is not None:
-            _oc_opts["OC SUPPORT (option chain)"] = float(_ocl["sup"])
-        if _ocl.get("res") is not None:
-            _oc_opts["OC RESISTANCE (option chain)"] = float(_ocl["res"])
-    lv = {**_oc_opts, **lv}
-    opts = list(lv.keys()) + ["Manual"]
-    c1, c2, c3 = st.columns([1.4, 1, 1])
-    pick = c1.selectbox("Level", opts, key="al_pick")
-    if pick == "Manual":
-        price = c2.number_input("Price", min_value=0.0, value=0.0, step=1.0, key="al_price")
-    else:
-        price = float(lv[pick])
-        c2.metric("Level", f"{price:,.2f}")
-    dir_pick = c3.selectbox("Jab", ["upar jaaye", "neeche jaaye"], key="al_dir")
-    tol = st.slider("Paas ka matlab (%)", 0.1, 1.0, 0.3, 0.1, key="al_tol")
-    if st.button("➕ Alert add karein"):
-        if price and price > 0:
-            _add_alert(pick, price, "up" if dir_pick == "upar jaaye" else "down", tol, inst_name)
-            st.success(f"Alert add ho gaya: {pick} {price:,.2f} {dir_pick}")
-        else:
-            st.warning("Price 0 se zyada daalein.")
-    mine = [a for a in _alert_list() if a["inst"] == inst_name]
-    if mine:
-        st.markdown(f"**Active alerts ({inst_name})**")
-        for a in mine:
-            cc1, cc2 = st.columns([5, 1])
-            cc1.write(f"{a['name']}: {a['level']:,.2f} {'upar' if a['dir'] == 'up' else 'neeche'} (paas {a['tol']}%)")
-            cc2.button("❌", key=f"al_del_{a['id']}", on_click=_del_alert, args=(a["id"],))
-    else:
-        st.caption("Is instrument ke liye koi alert nahi.")
+def _shift_bridge_cb():
+    """Option chain ki bar ke Shifting button se aaya sandesh: 'go|HH:MM|id' ya 'clear|id'."""
+    parts = str(st.session_state.get("shift_bridge") or "").split("|")
+    if parts[0] == "go" and len(parts) >= 2:
+        try:
+            hh, mm = parts[1].split(":")[:2]
+            st.session_state["shift_time"] = dt_time(int(hh), int(mm))
+        except Exception:
+            pass
+        _run_shift()
+    elif parts[0] == "clear":
+        _clear_shift()
 
 
 FEED_NIFTY_KEY = "NSE_INDEX|Nifty 50"
@@ -3065,36 +2551,6 @@ def live_option_overlay(df, spot, n):
                 out.at[idx, f"{side} OI"] = v["oi"]
                 out.at[idx, f"{side} IV"] = v["iv"]
     return out, f"live option: {len(got)}/{len(keys)} keys (WebSocket, OI Chg REST se)"
-
-
-@st.cache_resource
-def get_dhan_feed_v1():
-    """Dhan WebSocket feed (ek connection, app ke saath). Secrets: DHAN_CLIENT_ID, DHAN_ACCESS_TOKEN."""
-    cid = st.secrets.get("DHAN_CLIENT_ID")
-    tok = st.secrets.get("DHAN_ACCESS_TOKEN")
-    if not cid or not tok:
-        return None
-    return DhanLiveFeed(cid, tok, [("IDX_I", "13", "Ticker")])   # Nifty spot (security_id 13)
-
-
-def render_dhan_status():
-    """Dhan feed ka status + pehle kuch raw messages (format check ke liye)."""
-    try:
-        fd = get_dhan_feed_v1()
-    except Exception as e:
-        st.caption(f"Dhan feed start nahi hua: {str(e)[:140]}")
-        return
-    if fd is None:
-        st.caption("Dhan feed: Secrets mein DHAN_CLIENT_ID aur DHAN_ACCESS_TOKEN daalein.")
-        return
-    stt = fd.status()
-    st.caption(f"Dhan feed: connected={stt['connected']} · msgs={stt['msgs']} · keys={stt['keys']}"
-               + (f" · error={stt['last_error']}" if stt['last_error'] else ""))
-    smp = fd.samples()
-    if smp:
-        with st.expander("Dhan raw messages (format check)"):
-            for x in smp:
-                st.code(x)
 
 
 _HI_NAME = {"SUPPLY": "सप्लाई", "DEMAND": "डिमांड", "SUPPORT": "सपोर्ट", "RESISTANCE": "रेज़िस्टेंस"}
@@ -3310,8 +2766,6 @@ def render_page():
     if not df.empty and chart_day == date.today():
         df, _ov_msg = live_option_overlay(df, spot, n_strikes)
         st.caption(_ov_msg)
-    if not df.empty and spot:
-        render_alert_banner(spot, inst_name)
     is_past = chart_day != date.today()
     if is_past and st.session_state.get("play_on"):
         _advance_play()
@@ -3379,12 +2833,6 @@ def render_page():
         _br = st.session_state.get("breaches") or []
         if _br:
             st.markdown(breach_banner_html(_br), unsafe_allow_html=True)
-            _rv = st.session_state.get("rv") or {}
-            _rv = _rv if (_rv.get("inst") == inst_name and _rv.get("exp") == expiry_date and not _rv.get("error")) else None
-            _step = float(pd.Series(sorted(df["Strike"].astype(float).unique())).diff().dropna().min() or 50.0)
-            _alert = volatility_zone_alert(_rv, iv_max_info(df, spot, n_strikes), _br, _step)
-            if _alert:
-                st.warning(_alert)
         st.markdown(
             f'<div style="background:{bias_col};color:#111;padding:14px;border-radius:10px;font-size:18px;">'
             f'<b>Market Bias: {ana["bias"]}</b> &nbsp;|&nbsp; Score: {ana["points"]:+d} &nbsp;|&nbsp; PCR: {ana["pcr"]:.2f}'
@@ -3393,61 +2841,6 @@ def render_page():
         )
         st.write("")
 
-        # Pressure / Volume / Volatility / AI buttons hata diye gaye hain
-        pr_click = vm_click = rv_click = ai_click = False
-        if rv_click and not is_past:
-            with st.spinner("Volatility nikal raha hoon..."):
-                st.session_state["rv"] = {"inst": inst_name, "exp": expiry_date, **build_rv(df, spot, n_strikes)}
-        rv = st.session_state.get("rv")
-        if rv and rv.get("inst") == inst_name and rv.get("exp") == expiry_date:
-            if rv.get("error"):
-                st.warning(rv["error"])
-            else:
-                top3 = rv["table"].head(3)
-                st.markdown("📈 **Realized volatility** (9:17–" + rv["end_label"] + ") · sabse zyada: " +
-                            " | ".join(f"{fs(r['Strike'])} {r['Side']} {r['RV %']:.2f}%" for _, r in top3.iterrows()))
-                with st.expander("📈 Volatility table (top 10)", expanded=True):
-                    st.markdown(html_table(rv["table"].head(10), _dark()), unsafe_allow_html=True)
-                    st.download_button("⬇️ Volatility CSV", rv["table"].to_csv(index=False).encode("utf-8"),
-                                       file_name="volatility.csv", mime="text/csv", key="dl_rv")
-        if pr_click and not is_past:
-            with st.spinner("Pressure nikal raha hoon (option ki history)..."):
-                st.session_state["pressure"] = {"inst": inst_name, "exp": expiry_date,
-                                                **build_pressure_full(df, spot, n_strikes, ana)}
-        pr = st.session_state.get("pressure")
-        same = bool(pr) and pr.get("inst") == inst_name and pr.get("exp") == expiry_date
-        if same and pr.get("error"):
-            st.warning(pr["error"])
-        elif same:
-            with st.expander("🧭 Pressure matrix", expanded=True):
-                st.markdown(f'<div style="background:#f5f3ff;color:#111;padding:10px;border-radius:8px">{pressure_html(pr)}</div>',
-                            unsafe_allow_html=True)
-                if pr["alert"]:
-                    st.error("⚠️ Pressure result BEARISH hai. Chart par support zone par alert dikhega.")
-        if vm_click and not is_past:
-            with st.spinner("Volume trend nikal raha hoon..."):
-                st.session_state["vmatrix"] = {"inst": inst_name, "exp": expiry_date,
-                                               **build_volume_matrix(df, spot, n_strikes, ana)}
-        vm = st.session_state.get("vmatrix")
-        if vm and vm.get("inst") == inst_name and vm.get("exp") == expiry_date:
-            if vm.get("error"):
-                st.warning(vm["error"])
-            else:
-                with st.expander("📋 Volume matrix", expanded=True):
-                    st.markdown(f'<div style="background:#ecfdf5;color:#111;padding:10px;border-radius:8px">{volume_matrix_html(vm)}</div>',
-                                unsafe_allow_html=True)
-        if ai_click:
-            summary = {"instrument": inst_name, "spot": spot, "expiry": expiry_date, "bias": ana["bias"],
-                       "pcr": round(ana["pcr"], 2), "max_pain": ana["max_pain"], "zone_width_points": ana["zone_width"],
-                       "volume_zones": ana["zone_sets"]["vol"], "oi_zones": ana["zone_sets"]["oi"],
-                       "liquidity_strikes": ana["liq"]}
-            with st.spinner("AI analysis ho rahi hai..."):
-                text, err = ask_ai(json.dumps(summary, default=float))
-            st.session_state["ai_out"] = (inst_name, "warn" if err else "ok", err or text)
-        ai_out = st.session_state.get("ai_out")
-        if ai_out and ai_out[0] == inst_name:
-            (st.warning if ai_out[1] == "warn" else st.markdown)(ai_out[2])
-        ana["pressure_alert"] = pr["support_strike"] if (same and not pr.get("error") and pr.get("alert")) else None
         # ---- Table ----
         st.markdown("---")
         if is_past:
@@ -3496,17 +2889,8 @@ def render_page():
             ob.markdown(zone_card("🟢 DEMAND (Put OI)", zs_["oi"]["demand"], "demand", "#f0fdf4", "#16a34a"), unsafe_allow_html=True)
 
 
-SCAN_NEAR_PCT = 0.3
 
 
-@st.cache_data(ttl=120)
-def scan_candles(inst_key):
-    c, src, err = fetch_candles(inst_key)
-    if c is None or c.empty:
-        return None
-    if src == "intraday":
-        c = resample_candles(c, 5)
-    return c
 
 
 @st.cache_data(ttl=600)
@@ -3527,102 +2911,10 @@ def fetch_hist_range(inst_key, interval, start_d, end_d):
         return pd.DataFrame()
 
 
-@st.cache_data(ttl=600)
-def scan_levels(inst_key):
-    """5-din high/low, pichhle din high/low, aur 4-ghante (30-min se) ka latest high/low."""
-    today = date.today()
-    out = {}
-    d = fetch_hist_range(inst_key, "day", today - timedelta(days=12), today)
-    if not d.empty:
-        d = d[d["time"].dt.date < today]
-        if len(d):
-            last5 = d.tail(5)
-            out["5D High"] = float(last5["high"].max())
-            out["5D Low"] = float(last5["low"].min())
-            out["Prev High"] = float(d["high"].iloc[-1])
-            out["Prev Low"] = float(d["low"].iloc[-1])
-    m = fetch_hist_range(inst_key, "30minute", today - timedelta(days=4), today)
-    if not m.empty:
-        m4 = m.set_index("time").resample("4h", origin="start_day", offset="9h15min").agg({"high": "max", "low": "min"}).dropna()
-        if len(m4):
-            out["4H High"] = float(m4["high"].iloc[-1])
-            out["4H Low"] = float(m4["low"].iloc[-1])
-    return out
 
 
-def level_note(ltp, levels):
-    """Har level ke mukable price: upar toota / neeche toota / paas (0.3% ke andar)."""
-    notes = []
-    for name, val in levels.items():
-        if val is None or val != val:
-            continue
-        pct = (ltp - val) / val * 100
-        if abs(pct) <= SCAN_NEAR_PCT:
-            notes.append(f"{name} paas")
-        elif pct > 0 and ("High" in name or "H" in name.split()[-1]):
-            notes.append(f"{name} ke upar")
-        elif pct < 0 and ("Low" in name or "L" in name.split()[-1]):
-            notes.append(f"{name} ke neeche")
-    return "; ".join(notes) if notes else "—"
 
 
-def scan_stock(sym, key=None):
-    """Ek stock: pichhle 20 candles ka high/low; status BREAKOUT / BREAKDOWN / paas / Range."""
-    if key is None:
-        key = resolve_stock(sym)
-    if not key:
-        return None
-    c = scan_candles(key)
-    if c is None or len(c) < 22:
-        return None
-    h = c["high"].astype(float).values
-    l = c["low"].astype(float).values
-    cl = c["close"].astype(float).values
-    v = c["volume"].astype(float).values if "volume" in c.columns else np.ones(len(c))
-    ltp = float(cl[-1])
-    hi = float(h[-21:-1].max())
-    lo = float(l[-21:-1].min())
-    up_pct = (hi - ltp) / ltp * 100
-    dn_pct = (ltp - lo) / ltp * 100
-    if ltp > hi:
-        status = "BREAKOUT"
-    elif ltp < lo:
-        status = "BREAKDOWN"
-    elif up_pct <= SCAN_NEAR_PCT:
-        status = "Breakout ke paas"
-    elif dn_pct <= SCAN_NEAR_PCT:
-        status = "Breakdown ke paas"
-    else:
-        status = "Range"
-    base = float(v[-25:-5].mean()) if len(v) >= 25 else 0.0
-    vol_x = float(v[-5:].mean()) / base if base > 0 else float("nan")
-    chg = (ltp - float(cl[-2])) / float(cl[-2]) * 100
-    # aakhri breakout/breakdown candle: uska time aur price = entry
-    ev_type, ev_time, ev_px = None, None, None
-    has_t = "time" in c.columns
-    for i in range(21, len(cl)):
-        hi_i = float(h[i - 20:i].max())
-        lo_i = float(l[i - 20:i].min())
-        if cl[i] > hi_i:
-            ev_type, ev_px = "BREAKOUT", float(cl[i])
-            ev_time = pd.Timestamp(c["time"].iloc[i]).strftime("%H:%M") if has_t else "—"
-        elif cl[i] < lo_i:
-            ev_type, ev_px = "BREAKDOWN", float(cl[i])
-            ev_time = pd.Timestamp(c["time"].iloc[i]).strftime("%H:%M") if has_t else "—"
-    if ev_type:
-        since = (ltp - ev_px) / ev_px * 100 * (1 if ev_type == "BREAKOUT" else -1)
-        entry_txt = {"Signal": ev_type, "Signal time": ev_time, "Entry price": round(ev_px, 2), "Entry se %": round(since, 2)}
-    else:
-        entry_txt = {"Signal": "—", "Signal time": "—", "Entry price": None, "Entry se %": None}
-    levels = dict(scan_levels(key) or {})
-    levels["Day High"] = float(h.max())
-    levels["Day Low"] = float(l.min())
-    lv_cols = {k: (round(levels[k], 2) if k in levels else None) for k in
-               ["5D High", "5D Low", "Prev High", "Prev Low", "4H High", "4H Low", "Day High", "Day Low"]}
-    return {"Stock": sym, "LTP": round(ltp, 2), "Chg %": round(chg, 2),
-            "Resistance (20)": round(hi, 2), "Support (20)": round(lo, 2),
-            "Status": status, "Vol x": (round(vol_x, 2) if vol_x == vol_x else None), **entry_txt,
-            **lv_cols, "Level note": level_note(ltp, levels)}
 
 
 def daily_structure(d, pivot=2, keep=4):
@@ -3844,60 +3136,8 @@ def html_table(df, dark):
             f"<thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
 
 
-@st.cache_data(ttl=120)
-def run_scan(pairs):
-    """Poora scan ek hi baar (120 second cache). pairs = ((symbol, instrument_key), ...); keys bahar se aati hain."""
-    rows = []
-    for sym, key in pairs:
-        try:
-            r = scan_stock(sym, key)
-        except Exception:
-            r = None
-        if r:
-            rows.append(r)
-    return rows
 
 
-def render_scanner():
-    st.markdown("---")
-    st.subheader("🔎 Stock Scanner: breakout / breakdown")
-    st.caption("Har stock ke aaj ke 5-minute candles par: pichhle 20 candles ka high (resistance) aur low (support). "
-               "BREAKOUT = price high ke upar band, BREAKDOWN = low ke neeche band. 'Paas' = 0.3% ke andar. "
-               "Signal time = aakhri breakout/breakdown candle ka time, Entry price = us candle ka close. "
-               "Entry se % = entry se ab tak ka move (breakdown par ulta). 5D = pichhle 5 din, Prev = pichhla din, 4H = 4-ghante bar. "
-               "Level note = price kis level ke paas / upar / neeche hai. Ye data hai, trade ki salah nahi.")
-    txt = st.text_area("Stocks (comma se, jaise RELIANCE, TCS, INFY). 50 ya poori F&O list bhi paste kar sakte hain.",
-                       value=", ".join(["NIFTY 50"] + STOCKS), height=110, key="scan_syms")
-    syms = []
-    for x in txt.replace("\n", ",").split(","):
-        x = x.strip().upper()
-        if x and x not in syms:
-            syms.append(x)
-    st.caption(f"{len(syms)} stock chune gaye. Har stock par 3-4 API calls lagti hain, isliye bade list mein time lag sakta hai.")
-    if st.button("🔍 Scan chalao"):
-        st.session_state["scan_on"] = True
-    if not st.session_state.get("scan_on"):
-        return
-    with st.spinner("Scan ho raha hai (pehli baar kuch second lagenge, phir cache se fast)..."):
-        pairs = tuple((sym, scan_key_for(sym)) for sym in syms)
-        rows = run_scan(pairs)
-    if not rows:
-        st.warning("Koi stock ka data nahi mila. Token ya market hours check karein.")
-        return
-    sdf = pd.DataFrame(rows)
-    groups = [("🚀 BREAKOUT (abhi toota)", "BREAKOUT"),
-              ("⚠️ Breakout ke paas", "Breakout ke paas"),
-              ("🔻 BREAKDOWN (abhi toota)", "BREAKDOWN"),
-              ("🟠 Breakdown ke paas", "Breakdown ke paas")]
-    for title, status in groups:
-        part = sdf[sdf["Status"] == status].sort_values("Vol x", ascending=False)
-        with st.expander(f"{title} · {len(part)} stock", expanded=(len(part) > 0 and status in ("BREAKOUT", "BREAKDOWN"))):
-            if len(part):
-                st.markdown(html_table(part, _dark()), unsafe_allow_html=True)
-            else:
-                st.caption("Koi nahi.")
-    st.download_button("⬇️ Scanner CSV (sab stock)", sdf.to_csv(index=False).encode("utf-8"),
-                       file_name="scanner.csv", mime="text/csv", key="dl_scan")
 
 
 # Auto refresh: sirf data wala hissa dobara bante hai (fragment), poora page nahi, isliye screen smooth rehti hai
@@ -3906,10 +3146,6 @@ with _banner_slot:
         st.fragment(run_every=0.5)(render_live_nifty_banner)()   # Nifty LIVE: har 0.5 second
     else:
         render_live_nifty_banner()
-
-
-with _banner_slot:
-    render_dhan_status()
 
 
 if auto_refresh and hasattr(st, "fragment"):
@@ -3923,13 +3159,13 @@ else:
         st.rerun()
 
 
-render_scanner()
+st.markdown(
+    '<style>div[data-testid="stElementContainer"]:has(input[aria-label="shift_bridge"]),'
+    'div[data-testid="stTextInput"]:has(input[aria-label="shift_bridge"])'
+    '{position:absolute !important;left:-9999px;width:1px;height:1px;overflow:hidden;opacity:0;}</style>',
+    unsafe_allow_html=True)
+st.text_input("shift_bridge", key="shift_bridge", label_visibility="collapsed", on_change=_shift_bridge_cb)
 
 
-render_alert_panel()
 
 
-render_shift_section()
-
-
-render_paper_section()
