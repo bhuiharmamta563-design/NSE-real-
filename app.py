@@ -26,7 +26,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from upstox_feed import FeedClient, change_pct
-from dhan_feed import DhanLiveFeed
+from upstox_feed import upstoxLiveFeed
 from dotenv import load_dotenv
 
 st.set_page_config(page_title="Veer Zone Pro", layout="wide")
