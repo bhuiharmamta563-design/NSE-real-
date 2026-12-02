@@ -167,13 +167,22 @@ _banner_slot = st.container()   # Nifty LIVE banner yahin dikhega (fragment nich
 
 
 # ---------------- Expiry dates (auto) ----------------
-@st.cache_data(ttl=3600)
+def nifty_fallback_expiries(n=6):
+    """API na chale to Nifty ki weekly expiry (har Mangalwar) khud nikalo. Holiday shift ka check nahi."""
+    out, d = [], date.today()
+    while len(out) < n:
+        if d.weekday() == 1:          # 1 = Tuesday
+            out.append(str(d))
+        d += timedelta(days=1)
+    return out
+
+
 @st.cache_data(ttl=300)
 def fetch_expiries(inst_key):
     """Expiry list (5 minute cache). Failure par exception: cache mein nahi jata, agli run mein dobara try hota hai."""
     url = f"https://api.upstox.com/v2/option/contract?instrument_key={enc(inst_key)}"
     last_msg = "koi jawab nahi"
-    for attempt in range(2):
+    for attempt in range(3):
         try:
             resp = requests.get(url, headers=HEADERS, timeout=20)
             try:
@@ -204,6 +213,11 @@ try:
 except Exception as _e:
     expiry_options = []
     st.session_state["expiry_err"] = str(_e)[:200]
+    if inst_key == "NSE_INDEX|Nifty 50":
+        expiry_options = nifty_fallback_expiries()
+        st.warning(f"⚠️ Upstox se Nifty ki expiry list nahi aayi ({st.session_state['expiry_err']}). "
+                   "Abhi Mangalwar wali weekly expiry khud nikaal kar dikha raha hoon (holiday par date badal sakti hai). "
+                   "Pehle Access Token check karein, wo roz naya chahiye.")
 if not expiry_options:
     st.error(f"⚠️ {inst_name} ki expiry dates load nahi hui! Access Token check karein, ya is instrument ke F&O options na hon (ya symbol badal gaya ho, jaise Tata Motors ab TMPV/TMCV). Upstox ka jawab: {st.session_state.get('expiry_err') or '—'}")
     st.stop()
