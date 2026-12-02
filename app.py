@@ -1497,6 +1497,7 @@ window.__update = function(p){
   if (p.price) DS.price = p.price;
   if (p.vol) DS.vol = p.vol;
   if (p.oi) DS.oi = p.oi;
+  if (typeof p.poi === 'string') { var pb = document.getElementById('poibar'); if (pb) pb.innerHTML = p.poi; }
   if (p.mode && p.mode !== MODE) {
     switchMode(p.mode);
   } else if (MODE === 'vol' || MODE === 'oi') {
@@ -1554,6 +1555,7 @@ def _zoom_shell_html_base(kind):
         ".btns button:active{opacity:.8}"
         "#info{font-size:11px;color:#334155;min-height:16px;padding:4px 10px 4px 10px;line-height:1.35}"
         "#wait{font-size:13px;color:#6b7280;padding:14px 10px}"
+        "#poibar:empty{display:none}#poibar{padding:6px 8px 8px 8px;line-height:1.3}"
         "#stage{position:relative;line-height:0;user-select:none;-webkit-user-select:none}"
         ".ov{position:absolute}"
         "#zp{touch-action:pan-y;cursor:crosshair}#za,#zt{touch-action:none}#za{cursor:ns-resize}#zt{cursor:ew-resize}"
@@ -1575,7 +1577,9 @@ def _zoom_shell_html_base(kind):
         f'<div id="zp" class="ov" style="left:{pc(L, W)};top:{pc(T, H)};width:{pc(pw, W)};height:{pc(ph, H)}"></div>'
         f'<div id="za" class="ov" style="left:{pc(ax0, W)};top:{pc(T, H)};width:{pc(ax1 - ax0, W)};height:{pc(ph, H)}"></div>'
         f'<div id="zt" class="ov" style="left:{pc(L, W)};top:{pc(T + ph, H)};width:{pc(pw, W)};height:{pc(H - T - ph, H)}"></div>'
-        '</div></div></div></div>'
+        '</div></div>'
+        + ('<div id="poibar"></div>' if kind == "price" else "")
+        + '</div></div>'
     )
     return DARK_CSS + html + ZOOM_JS.replace("__CFG__", json.dumps(cfg)) + FS_JS + SCROLL_JS
 
@@ -2334,7 +2338,11 @@ def render_charts(df, spot, ana, n_strikes, height=880):
     _prev_mode = st.session_state.get("_cmode")
     send_mode = mode if _prev_mode != mode else None
     st.session_state["_cmode"] = mode
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode}), height=0)
+    try:
+        _poi_html = poi_bar_html(df, spot, ana, candles, _dark())
+    except Exception:
+        _poi_html = ""
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi_html}), height=0)
     with st.expander("📅 Structure events (SH/SL, BOS, CHoCH)", expanded=False):
         ev_df = structure_events_df(inst_key, months_s)
         _sw = st.session_state.get("struct_sw", True)
@@ -3183,9 +3191,12 @@ def structure_chart_sets(months, sw_on, bos_on):
 
 
 # ---------------- POI + Confluence (option chain level vs chart zone) ----------------
-def poi_levels(df, spot, ana):
-    """Option chain se: POI (Call+Put OI max), top Call/Put OI strikes, OI-zone (ana) ke strikes."""
+def poi_levels(df, spot, ana, n=None):
+    """Option chain se: POI (Call+Put OI max), top Call/Put OI strikes. Sirf ATM ke upar/niche n strikes (jo table me dikhte hain)."""
     d = df.sort_values("Strike").reset_index(drop=True).copy()
+    if n:
+        i0 = int((d["Strike"].astype(float) - spot).abs().idxmin())
+        d = d.iloc[max(0, i0 - n): i0 + n + 1].reset_index(drop=True)
     d["Total OI"] = d["Call OI"].astype(float) + d["Put OI"].astype(float)
     poi = float(d.loc[d["Total OI"].idxmax(), "Strike"])
     top_c = d.nlargest(3, "Call OI")["Strike"].astype(float).tolist()
@@ -3223,8 +3234,28 @@ def poi_confluence(lv, zones, tol):
     return hits
 
 
+def poi_bar_html(df, spot, ana, candles, dark):
+    """Chart ke neeche ki bottom bar: POI, Range, OI Range, chain+chart match (chhote chips)."""
+    lv = poi_levels(df, spot, ana, n_strikes)
+    zones = chart_zones_15m(candles)
+    tol = max(float(ana.get("step", 50)), spot * 0.0006)
+    hits = poi_confluence(lv, zones, tol)
+    sup, res = ana.get("demand"), ana.get("supply")
+    zr = f"{fs(sup['primary']['strike'])}–{fs(res['primary']['strike'])}" if sup and res else "—"
+    orng = f"{fs(lv['top_put'][0])}–{fs(lv['top_call'][0])}"
+    bg, fg, bd = ("#1e293b", "#e5e7eb", "#334155") if dark else ("#f1f5f9", "#111827", "#cbd5e1")
+    chip = lambda k, v, col="": (f"<span style='display:inline-block;margin:2px 4px 2px 0;padding:3px 8px;border-radius:999px;"
+                                 f"background:{bg};color:{fg};border:1px solid {col or bd};font-size:12px'>{k} <b>{v}</b></span>")
+    out = (chip("🎯 POI", f"{fs(lv['poi'])} ({lv['poi'] - spot:+.0f})", "#f59e0b")
+           + chip("Range", zr) + chip("OI Range", orng)
+           + chip("R", fs(lv["top_call"][0]), "#ef4444") + chip("S", fs(lv["top_put"][0]), "#16a34a"))
+    if hits:
+        out += "".join(chip("✅", h, "#16a34a") for h in hits[:3])
+    return out
+
+
 def render_poi_panel(df, spot, ana):
-    lv = poi_levels(df, spot, ana)
+    lv = poi_levels(df, spot, ana, n_strikes)
     try:
         if chart_day == date.today():
             candles, _s, _e = fetch_candles(inst_key)
@@ -3236,24 +3267,31 @@ def render_poi_panel(df, spot, ana):
     tol = max(float(ana.get("step", 50)), spot * 0.0006)
     hits = poi_confluence(lv, zones, tol)
 
-    st.subheader("🎯 POI (Point of Interest)")
-    c1, c2, c3 = st.columns(3)
-    c1.metric("POI strike", fs(lv["poi"]), f"{lv['poi'] - spot:+.0f} pts spot se")
-    c2.metric("Resistance (Call OI)", fs(lv["top_call"][0]))
-    c3.metric("Support (Put OI)", fs(lv["top_put"][0]))
-    st.caption(
-        f"Top Call OI: {', '.join(str(fs(k)) for k in lv['top_call'])} · "
-        f"Top Put OI: {', '.join(str(fs(k)) for k in lv['top_put'])} · "
-        f"Naya Call writing: {fs(lv['fresh_call'])} · Naya Put writing: {fs(lv['fresh_put'])}"
-    )
-    if hits:
-        st.success("✅ Option chain + chart match (strong level):\n\n" + "\n\n".join(f"- {h}" for h in hits))
-    elif zones:
-        st.info("Abhi option chain ka koi level chart ke fresh zone se match nahi kar raha.")
-    else:
-        st.info("Chart zone nahi nikle (candle data kam/nahi).")
-    st.caption("⚠️ Sirf support tool hai, trade advice nahi. OI se buyer/seller pakka nahi pata chalta.")
+    # Range: (1) app ke zone 1 (support - resistance), (2) OI range (top Put OI - top Call OI, ATM ke aas-paas)
+    sup, res = ana.get("demand"), ana.get("supply")
+    zr = (f"{fs(sup['primary']['strike'])} – {fs(res['primary']['strike'])}" if sup and res else "—")
+    orng = f"{fs(lv['top_put'][0])} – {fs(lv['top_call'][0])}"
 
+    dark = st.session_state.get("theme_dark", False)
+    bg, fg, bd = ("#1e293b", "#e5e7eb", "#334155") if dark else ("#f8fafc", "#111827", "#e2e8f0")
+    ok_bg = "#14532d" if dark else "#dcfce7"
+    row = lambda k, v: (f"<div style='display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid {bd}'>"
+                        f"<span style='opacity:.75'>{k}</span><b>{v}</b></div>")
+    html = (f"<div style='background:{bg};color:{fg};border:1px solid {bd};border-radius:10px;padding:8px 12px;font-size:13px'>"
+            f"<div style='font-weight:700;margin-bottom:4px'>🎯 POI &amp; Range</div>"
+            + row("POI", f"{fs(lv['poi'])} ({lv['poi'] - spot:+.0f} pts)")
+            + row("Range (Support–Resistance)", zr)
+            + row("OI Range (Put OI – Call OI)", orng)
+            + row("Top Call OI", ", ".join(str(fs(k)) for k in lv["top_call"]))
+            + row("Top Put OI", ", ".join(str(fs(k)) for k in lv["top_put"]))
+            + row("Naya writing (Call / Put)", f"{fs(lv['fresh_call'])} / {fs(lv['fresh_put'])}")
+            + "</div>")
+    st.markdown(html, unsafe_allow_html=True)
+    if hits:
+        items = "".join(f"<div>• {h}</div>" for h in hits)
+        st.markdown(f"<div style='background:{ok_bg};color:{fg};border-radius:8px;padding:6px 10px;margin-top:6px;font-size:13px'>"
+                    f"✅ <b>Chain + chart match</b>{items}</div>", unsafe_allow_html=True)
+    st.caption("Sirf support tool, trade advice nahi. Levels ATM ke ±" + str(n_strikes) + " strikes se.")
 
 
 def html_table(df, dark):
