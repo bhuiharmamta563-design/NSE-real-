@@ -229,3 +229,4 @@ class FeedClient:
         self.last_event = f"closed code={code} msg={msg}"
         if code not in (None, 1000):
             self.last_error = f"closed code={code} msg={str(msg)[:120]}"
+    
