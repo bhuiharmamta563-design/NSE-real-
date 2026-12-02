@@ -2904,6 +2904,10 @@ def render_page():
             unsafe_allow_html=True,
         )
         st.write("")
+        try:
+            render_poi_panel(df, spot, ana)
+        except Exception as _e:
+            st.caption(f"POI panel nahi bana: {_e}")
 
         # ---- Table ----
         st.markdown("---")
@@ -3176,6 +3180,80 @@ def structure_chart_sets(months, sw_on, bos_on):
             out_p["60"] = data
             out_v["60"] = data
     return out_p, out_v
+
+
+# ---------------- POI + Confluence (option chain level vs chart zone) ----------------
+def poi_levels(df, spot, ana):
+    """Option chain se: POI (Call+Put OI max), top Call/Put OI strikes, OI-zone (ana) ke strikes."""
+    d = df.sort_values("Strike").reset_index(drop=True).copy()
+    d["Total OI"] = d["Call OI"].astype(float) + d["Put OI"].astype(float)
+    poi = float(d.loc[d["Total OI"].idxmax(), "Strike"])
+    top_c = d.nlargest(3, "Call OI")["Strike"].astype(float).tolist()
+    top_p = d.nlargest(3, "Put OI")["Strike"].astype(float).tolist()
+    fresh_c = float(d.loc[d["Call OI Chg"].idxmax(), "Strike"])
+    fresh_p = float(d.loc[d["Put OI Chg"].idxmax(), "Strike"])
+    return {"poi": poi, "top_call": top_c, "top_put": top_p,
+            "fresh_call": fresh_c, "fresh_put": fresh_p}
+
+
+def chart_zones_15m(candles):
+    """Chart ke zones: 15 min candles par detect_ob (bull = demand, bear = supply). Sirf jo abhi tak touch na hue (fresh)."""
+    if candles is None or candles.empty:
+        return []
+    c15 = resample_candles(candles, 15).reset_index(drop=True)
+    if len(c15) < 10:
+        return []
+    out = []
+    for kind, lo, hi in detect_ob(c15, mult=1.5, keep=6):
+        out.append({"type": "demand" if kind == "bull" else "supply", "lo": lo, "hi": hi})
+    return out
+
+
+def poi_confluence(lv, zones, tol):
+    """Option chain ka level chart zone ke andar (ya tol points ke paas) ho to STRONG."""
+    hits = []
+    chain = [("POI", lv["poi"])] + [("Call OI", k) for k in lv["top_call"]] + [("Put OI", k) for k in lv["top_put"]]
+    for name, k in chain:
+        for z in zones:
+            if z["lo"] - tol <= k <= z["hi"] + tol:
+                # Call OI resistance hai -> supply se match; Put OI support hai -> demand se match; POI dono
+                ok = (name == "POI") or (name == "Call OI" and z["type"] == "supply") or (name == "Put OI" and z["type"] == "demand")
+                if ok:
+                    hits.append(f"{name} {fs(k)} + {z['type'].upper()} zone {fs(round(z['lo']))}–{fs(round(z['hi']))}")
+    return hits
+
+
+def render_poi_panel(df, spot, ana):
+    lv = poi_levels(df, spot, ana)
+    try:
+        if chart_day == date.today():
+            candles, _s, _e = fetch_candles(inst_key)
+        else:
+            candles, _s, _e = fetch_candles_for_day(inst_key, chart_day)
+    except Exception:
+        candles = pd.DataFrame()
+    zones = chart_zones_15m(candles)
+    tol = max(float(ana.get("step", 50)), spot * 0.0006)
+    hits = poi_confluence(lv, zones, tol)
+
+    st.subheader("🎯 POI (Point of Interest)")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("POI strike", fs(lv["poi"]), f"{lv['poi'] - spot:+.0f} pts spot se")
+    c2.metric("Resistance (Call OI)", fs(lv["top_call"][0]))
+    c3.metric("Support (Put OI)", fs(lv["top_put"][0]))
+    st.caption(
+        f"Top Call OI: {', '.join(str(fs(k)) for k in lv['top_call'])} · "
+        f"Top Put OI: {', '.join(str(fs(k)) for k in lv['top_put'])} · "
+        f"Naya Call writing: {fs(lv['fresh_call'])} · Naya Put writing: {fs(lv['fresh_put'])}"
+    )
+    if hits:
+        st.success("✅ Option chain + chart match (strong level):\n\n" + "\n\n".join(f"- {h}" for h in hits))
+    elif zones:
+        st.info("Abhi option chain ka koi level chart ke fresh zone se match nahi kar raha.")
+    else:
+        st.info("Chart zone nahi nikle (candle data kam/nahi).")
+    st.caption("⚠️ Sirf support tool hai, trade advice nahi. OI se buyer/seller pakka nahi pata chalta.")
+
 
 
 def html_table(df, dark):
