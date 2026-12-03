@@ -2400,33 +2400,6 @@ def render_charts(df, spot, ana, n_strikes, height=880):
     except Exception:
         _poi = None
     components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi}), height=0)
-    with st.expander("📅 Structure events (SH/SL, BOS, CHoCH)", expanded=False):
-        ev_df = structure_events_df(inst_key, months_s)
-        _sw = st.session_state.get("struct_sw", True)
-        _bos = st.session_state.get("struct_bos", True)
-        if not ev_df.empty:
-            _is_sw = ev_df["Event"].str.startswith("Swing")
-            ev_df = ev_df[(_is_sw & _sw) | ((~_is_sw) & _bos)].reset_index(drop=True)
-        if ev_df.empty:
-            st.caption("Is range mein (toggles ke hisaab se) structure events nahi hain.")
-        else:
-            st.markdown(html_table(ev_df.head(40), _dark()), unsafe_allow_html=True)
-            st.download_button("⬇️ Structure events CSV", ev_df.to_csv(index=False).encode("utf-8"),
-                               file_name="structure_events.csv", mime="text/csv", key="dl_struct_ev")
-    zb_c1, zb_c2 = st.columns(2)
-    if zb_c2.button("📊 Zone cards dekho / chhupao"):
-        st.session_state["zc_show"] = not st.session_state.get("zc_show", False)
-    if zb_c1.button("📊 Zone price test (aaj ke candles par)"):
-        st.session_state["zbt"] = {"inst": inst_name, "rows": zone_backtest(candles, ana, 12), "tf": tf}
-    zb = st.session_state.get("zbt")
-    if zb and zb["inst"] == inst_name:
-        if zb["rows"]:
-            st.markdown(zone_test_table_html(zb["rows"]), unsafe_allow_html=True)
-            st.caption(f"{zb['tf']} min candles par, zone mein aane ke baad aage 12 candles dekhe gaye. "
-                       "Ruka = zone se wapas palta. Toota = 2 candle lagatar zone ke bahar. "
-                       "Sample chhota hai, isliye ye sirf ek jhalak hai, pakka saboot nahi.")
-        else:
-            st.info("Test ke liye candles ya zone kam hain.")
 
 
 # ---------------- Page ----------------
@@ -3224,37 +3197,6 @@ def render_page():
         st.markdown("---")
         st.subheader("📈 Charts – Supply / Demand Zones")
         render_charts(df, spot, ana, n_strikes)
-
-        def zone_card(title, zs, side, bg, border):
-            html = (f'<div style="background:{bg};color:#111;border-left:6px solid {border};padding:10px;'
-                    f'border-radius:8px;margin-bottom:6px"><b>{title}</b><br>')
-            if not zs:
-                return html + 'Zone nahi mila</div>'
-            for z in zs:
-                p = z["primary"]
-                other = ana["zone_sets"]["oi" if z["basis"] == "vol" else "vol"][side]
-                both = any(abs(float(o["strike"]) - float(z["strike"])) < z["width"] for o in other)
-                html += (
-                    f'{"💧 " if z["rank"] == 2 else ""}<b>Zone {z["rank"]}:</b> '
-                    f'<span style="font-size:18px;font-weight:800">{fs(z["low"])} – {fs(z["high"])}</span> '
-                    f'(strike {p["strike"]}, {pct_s(z["pct"])})<br>'
-                    f'📏 {zone_size_txt(z)} • Spot se {zone_dist_txt(z, side)}<br>'
-                    f'OI {p["oi"] / 1e5:.1f}L • Chg {p["chg"] / 1e5:+.1f}L • Vol {fmt_vol(p["vol"])}<br>'
-                    + ('⭐ OI aur Volume dono ka zone yahin<br>' if both else '')
-                )
-            return html + '</div>'
-
-        if st.session_state.get("zc_show"):
-            zs_ = ana["zone_sets"]
-            st.markdown("**📊 Volume ke hisaab se zone**")
-            va, vb = st.columns(2)
-            va.markdown(zone_card("🔴 SUPPLY (Call Volume)", zs_["vol"]["supply"], "supply", "#fff1f2", "#9f1239"), unsafe_allow_html=True)
-            vb.markdown(zone_card("🟢 DEMAND (Put Volume)", zs_["vol"]["demand"], "demand", "#f7fee7", "#4d7c0f"), unsafe_allow_html=True)
-            st.markdown("**📈 OI ke hisaab se zone**")
-            oa, ob = st.columns(2)
-            oa.markdown(zone_card("🔴 SUPPLY (Call OI)", zs_["oi"]["supply"], "supply", "#fef2f2", "#ef4444"), unsafe_allow_html=True)
-            ob.markdown(zone_card("🟢 DEMAND (Put OI)", zs_["oi"]["demand"], "demand", "#f0fdf4", "#16a34a"), unsafe_allow_html=True)
-
 
 
 
