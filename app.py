@@ -177,7 +177,7 @@ def nifty_fallback_expiries(n=6):
     return out
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=300, show_spinner=False)
 def fetch_expiries(inst_key):
     """Expiry list (5 minute cache). Failure par exception: cache mein nahi jata, agli run mein dobara try hota hai."""
     url = f"https://api.upstox.com/v2/option/contract?instrument_key={enc(inst_key)}"
@@ -250,15 +250,16 @@ chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
 refresh_secs = 1
 if auto_refresh:
-    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=1)
+    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=2)
     if refresh_secs < 5:
         st.sidebar.caption("⚠️ 1-4 sec par Upstox ki limit ya slow net se dikkat ho to 5+ rakhein.")
+break_step = st.sidebar.number_input("🔔 Break ke baad OI/Volume % kitna badhe to bole", 1.0, 50.0, 3.0, 1.0)
 if st.sidebar.button("🔄 Refresh now"):
     st.cache_data.clear()
 
 
 # ---------------- Option chain data ----------------
-@st.cache_data(ttl=1)
+@st.cache_data(ttl=1, show_spinner=False)
 def fetch_option_chain(inst_key, expiry):
     url = (
         "https://api.upstox.com/v2/option/chain"
@@ -2066,7 +2067,7 @@ EMPTY_ANA = {"hist": True, "zone_sets": {"vol": {"supply": [], "demand": []}, "o
              "liq": [], "max_pain": None, "zone_width": 15, "step": 50}
 
 
-@st.cache_data(ttl=86400)
+@st.cache_data(ttl=86400, show_spinner=False)
 def fetch_candles_for_day(inst_key, day):
     """Ek trading din ke 1-minute candles (Upstox historical-candle)."""
     key = enc(inst_key)
@@ -2084,7 +2085,7 @@ def fetch_candles_for_day(inst_key, day):
         return pd.DataFrame(), "error", str(e)[:150]
 
 
-@st.cache_data(ttl=3)
+@st.cache_data(ttl=3, show_spinner=False)
 def fetch_candles(inst_key):
     key = enc(inst_key)
 
@@ -2241,7 +2242,7 @@ def _iv_txt(v):
         return "—"
 
 
-@st.cache_data(ttl=86400)
+@st.cache_data(ttl=86400, show_spinner=False)
 def fetch_option_day(key, day_str):
     """Ek option ke ek trading din ke 1-minute candles (time, open, high, low, close, volume, oi)."""
     try:
@@ -2841,13 +2842,53 @@ def voice_text_build(items, lines, spot, day_hi, day_lo, swings=None, oc=None, p
     return text, ev
 
 
-def speech_js(text):
-    """Browser ki Hindi awaaz (hi-IN) se bolo. Phone par Hindi voice installed honi chahiye."""
+def speech_js(text, uid=0, cut=True):
+    """Browser ki Hindi awaaz (hi-IN). Awaaz main page par chalti hai, isliye refresh se beech mein nahi katti.
+    uid: ek command ek hi baar bole. cut=False ho to pehle wali baat poori hone ke baad bole. text khali = chup."""
     import json as _j
     t = _j.dumps(text, ensure_ascii=False)
-    return ("<script>(function(){ try { window.speechSynthesis.cancel(); "
-            "var u = new SpeechSynthesisUtterance(" + t + "); u.lang = 'hi-IN'; u.rate = 1.0; "
-            "window.speechSynthesis.speak(u); } catch(e) {} })();</script>")
+    return ("<script>(function(){ try { var P = window.parent; var id = " + _j.dumps(str(uid)) + ";"
+            " if (P.__veerVoice === id) return; P.__veerVoice = id;"
+            " var S = P.speechSynthesis, t = " + t + ";"
+            " if (!t || " + ("true" if cut else "false") + ") S.cancel(); if (!t) return;"
+            " var u = new P.SpeechSynthesisUtterance(t); u.lang = 'hi-IN'; u.rate = 1.0; S.speak(u); } catch(e) {} })();</script>")
+
+
+def break_oi_alerts(df, spot, levels, step):
+    """Support ke neeche ya Resistance ke upar nikalne par, us strike ka Call/Put OI% ya Volume% `step` point badhe to bolo."""
+    if df is None or df.empty or not levels:
+        return []
+    key = (levels.get("inst"), levels.get("exp"))
+    state = st.session_state.get("brk_watch")
+    if not state or state.get("key") != key:
+        state = st.session_state["brk_watch"] = {"key": key}
+    cols = (("Call OI", "कॉल ओआई"), ("Put OI", "पुट ओआई"), ("Call Vol", "कॉल वॉल्यूम"), ("Put Vol", "पुट वॉल्यूम"))
+    out = []
+    for side, name, lv_key, broke in (("sup", "सपोर्ट", "sup", lambda k: spot < k), ("res", "रेजिस्टेंस", "res", lambda k: spot > k)):
+        w = state.get(side)
+        if w and not broke(w["k"]):                      # price wapas aa gaya
+            state.pop(side)
+            w = None
+        k = w["k"] if w else levels.get(lv_key)          # tootne ke baad wahi level pakde rakho
+        if k is None or not broke(k):
+            continue
+        row = df[df["Strike"].astype(float) == float(k)]
+        if row.empty:
+            continue
+        pct = {c: 100.0 * float(row.iloc[0][c] or 0) / max(float(df[c].max() or 0), 1.0) for c, _ in cols}
+        where = "के नीचे" if side == "sup" else "के ऊपर"
+        if not w:
+            state[side] = {"k": float(k), "base": pct}
+            out.append(f"ध्यान दें, प्राइस {name} {k:,.0f} {where} निकल गया है। " +
+                       ", ".join(f"{h} {pct[c]:.0f} प्रतिशत" for c, h in cols) + "।")
+            continue
+        up = [(c, h) for c, h in cols if pct[c] - w["base"][c] >= step]
+        if up:
+            out.append(f"{name} {k:,.0f} {where}, " +
+                       ", ".join(f"{h} {w['base'][c]:.0f} से बढ़कर {pct[c]:.0f} प्रतिशत" for c, h in up) + " हो गया है।")
+            for c, _ in up:
+                w["base"][c] = pct[c]
+    return out
 
 
 def eleven_tts(text):
@@ -2870,23 +2911,52 @@ def eleven_tts(text):
         return None
 
 
-def render_voice_controls(text, events):
-    """Bolkar batao button + naye zone/liquidity event par apne aap bolna (ek baar)."""
-    c1, c2 = st.columns(2)
-    if c1.button("🔊 बोलकर बताओ", key="btn_voice_hi"):
-        components.html(speech_js(text), height=0)
-    if c2.button("🎙️ ElevenLabs आवाज़", key="btn_voice_el"):
+def render_voice_controls(text, events, alerts=()):
+    """Bolkar batao, ElevenLabs, Mute/Unmute + naye event/break alert par apne aap bolna.
+    Har refresh par utne hi element bante hain, isliye neeche ka chart/table hilta ya reload nahi hota."""
+    ss = st.session_state
+    c1, c2, c3 = st.columns(3)
+    muted = c3.toggle("🔇 आवाज़ म्यूट", key="voice_muted")
+    manual = c1.button("🔊 बोलकर बताओ", key="btn_voice_hi", disabled=muted)
+    eleven = c2.button("🎙️ ElevenLabs आवाज़", key="btn_voice_el", disabled=muted)
+    audio_slot = st.empty()
+    # event ki pehchaan mein "kitne point door" nahi ginte, warna har refresh par wahi baat dobara bolta
+    seen = ss.setdefault("voice_seen", [])
+    new = []
+    for e_ in events:
+        k_ = e_.split(" प्राइस उससे ")[0]
+        if k_ not in seen:
+            new.append(e_)
+            seen.append(k_)
+    del seen[:-60]
+    if alerts:
+        ss["voice_last_alert"] = " ".join(alerts)
+    say = list(alerts) + new
+    n_ = ss.get("voice_n", 0)
+    if muted:
+        if not ss.get("voice_was_muted"):
+            n_ += 1
+            ss["voice_cmd"] = (n_, "", True)
+    elif manual:
+        n_ += 1
+        ss["voice_cmd"] = (n_, text, True)
+    elif say:
+        n_ += 1
+        ss["voice_cmd"] = (n_, " ".join(say), False)
+    elif ss.get("voice_was_muted"):
+        n_ += 1
+        ss["voice_cmd"] = (n_, "", False)
+    ss["voice_n"], ss["voice_was_muted"] = n_, muted
+    cmd = ss.get("voice_cmd") or (0, "", False)
+    sid = ss.setdefault("voice_sid", str(time.time()))
+    components.html(speech_js(cmd[1], f"{sid}-{cmd[0]}", cmd[2]), height=0)
+    if eleven:
         mp3 = eleven_tts(text)
         if mp3:
-            st.audio(mp3, format="audio/mpeg", autoplay=True)
+            audio_slot.audio(mp3, format="audio/mpeg", autoplay=True)
         else:
-            st.caption("ElevenLabs key ya voice ID Secrets mein nahi hai, ya call fail hui.")
-    seen = st.session_state.setdefault("voice_seen", [])
-    new = [e_ for e_ in events if e_ not in seen]
-    if new:
-        components.html(speech_js(" ".join(new)), height=0)
-        seen.extend(new)
-        del seen[:-60]
+            audio_slot.caption("ElevenLabs key ya voice ID Secrets mein nahi hai, ya call fail hui.")
+    st.caption("🔔 " + ss["voice_last_alert"] if ss.get("voice_last_alert") else "🔔 Support/Resistance break alert: abhi koi nahi")
 
 
 def render_page():
@@ -2924,8 +2994,8 @@ def render_page():
                 [{"k": float(a), "p": 100.0 * float(b) / _cmax if _cmax else 0.0} for a, b in zip(_dfv["Strike"], _dfv["Call Vol"])],
             )
         _vtext, _vevents = voice_text_build(_vitems, _vlines, spot, st.session_state.get("day_hi"), st.session_state.get("day_lo"), oc=_voc, prof=_vprof)
-        if _vtext:
-            render_voice_controls(_vtext, _vevents)
+        _alerts = break_oi_alerts(df, spot, _voc, break_step)
+        render_voice_controls(_vtext, _vevents, _alerts)
         try:
             _dem = ana["zone_sets"]["oi"]["demand"]
             _sup = ana["zone_sets"]["oi"]["supply"]
@@ -2959,8 +3029,9 @@ def render_page():
 
         bias_col = "#dcfce7" if "BULL" in ana["bias"] else "#fee2e2" if "BEAR" in ana["bias"] else "#fef9c3"
         _br = st.session_state.get("breaches") or []
+        _br_slot = st.empty()
         if _br:
-            st.markdown(breach_banner_html(_br), unsafe_allow_html=True)
+            _br_slot.markdown(breach_banner_html(_br), unsafe_allow_html=True)
         st.markdown(
             f'<div style="background:{bias_col};color:#111;padding:10px 14px;border-radius:10px;font-size:15px;line-height:1.5;min-height:65px;box-sizing:border-box;">'
             f'<b>Market Bias: {ana["bias"]}</b> &nbsp;|&nbsp; Score: {ana["points"]:+d} &nbsp;|&nbsp; PCR: {ana["pcr"]:.2f}'
@@ -3025,7 +3096,7 @@ def render_page():
 
 
 
-@st.cache_data(ttl=600)
+@st.cache_data(ttl=600, show_spinner=False)
 def fetch_hist_range(inst_key, interval, start_d, end_d):
     """Upstox historical-candle (day / 30minute) ek range ke liye."""
     key = enc(inst_key)
@@ -3140,7 +3211,7 @@ def trend_from_swings(sh, sl):
     return "RANGE / MIXED", "swings ka order saaf nahi"
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=300, show_spinner=False)
 def structure_trend(inst_key, tf_pick, months):
     """Chune hue timeframe aur range ke liye trend. Returns dict ya None."""
     today = date.today()
@@ -3163,7 +3234,7 @@ def structure_trend(inst_key, tf_pick, months):
             "sh": sh[-1][1] if sh else None, "sl": sl[-1][1] if sl else None}
 
 
-@st.cache_data(ttl=600)
+@st.cache_data(ttl=600, show_spinner=False)
 def structure_events_df(inst_key, months):
     """1 दिन aur 1 घंटा ke SH/SL, BOS, CHoCH events ek table mein (latest pehle)."""
     today = date.today()
@@ -3215,7 +3286,7 @@ def _struct_filter(lines, sw_on, bos_on):
     return out
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=300, show_spinner=False)
 def structure_chart_sets_cached(inst_key_, months, sw_on, bos_on):
     """Structure chart ke price/volume sets: 5 minute cache (har rerun par dobara na banein)."""
     return structure_chart_sets(months, sw_on, bos_on)
