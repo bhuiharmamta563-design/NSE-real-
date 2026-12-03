@@ -871,10 +871,24 @@ window.addEventListener('resize', function(){ if (fitMode) applyZoom(); });
 function onTableFS(){ fitMode = !!(document.fullscreenElement || document.webkitFullscreenElement); setTimeout(applyZoom, 120); }
 document.addEventListener('fullscreenchange', onTableFS);
 document.addEventListener('webkitfullscreenchange', onTableFS);
+function morph(a, b){                       // purane DOM me sirf badla hua text/rang badlo (blink nahi hota)
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { a.parentNode.replaceChild(b, a); return; }
+  if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  var i, at;
+  for (i = a.attributes.length - 1; i >= 0; i--) { at = a.attributes[i].name; if (!b.hasAttribute(at)) a.removeAttribute(at); }
+  for (i = 0; i < b.attributes.length; i++) { at = b.attributes[i]; if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value); }
+  morphKids(a, b);
+}
+function morphKids(a, b){
+  var x = Array.prototype.slice.call(a.childNodes), y = Array.prototype.slice.call(b.childNodes), i;
+  for (i = 0; i < y.length; i++) { if (i < x.length) morph(x[i], y[i]); else a.appendChild(y[i]); }
+  for (i = y.length; i < x.length; i++) a.removeChild(x[i]);
+}
 window.__update = function(p){
   if (p.v === lastV) return;
   var first = (lastV === null); lastV = p.v;
-  wrapEl.innerHTML = p.html;
+  if (first) wrapEl.innerHTML = p.html;
+  else { var nx = document.createElement('div'); nx.innerHTML = p.html; morphKids(wrapEl, nx); }
   applyZoom();
   if (first && window.__restoreScroll) window.__restoreScroll();
 };
@@ -1149,6 +1163,7 @@ var DEF = {a: 0, b: 1, lo: 0, hi: 1}, view = {a: 0, b: 1, lo: 0, hi: 1};
 function copyDef(){ return {a: DEF.a, b: DEF.b, lo: DEF.lo, hi: DEF.hi}; }
 function setData(nd){
   var oldN = n, same = (D !== null) && D.sig === nd.sig;
+  var held = (same && !touched) ? {lo: view.lo, hi: view.hi} : null;
   D = nd; n = D.n;
   DEF = {a: D.defA, b: D.defB, lo: D.lo, hi: D.hi};
   if (!same) {
@@ -1162,6 +1177,10 @@ function setData(nd){
     var sh = n - oldN; view.a += sh; view.b += sh;
   } else { view = copyDef(); }
   if (!touched) fitPoi();
+  if (held) {                                  // sirf candle/price hile, poora chart upar-neeche na ho
+    var last = D.c && D.c.length ? D.c[D.c.length - 1] : null, r = held.hi - held.lo, nr = view.hi - view.lo;
+    if (last && last[1] < held.hi - r * 0.03 && last[2] > held.lo + r * 0.03 && nr > r * 0.75 && nr < r * 1.3) { view.lo = held.lo; view.hi = held.hi; }
+  }
   clampView(); draw();
 }
 
@@ -2943,7 +2962,7 @@ def render_page():
         if _br:
             st.markdown(breach_banner_html(_br), unsafe_allow_html=True)
         st.markdown(
-            f'<div style="background:{bias_col};color:#111;padding:14px;border-radius:10px;font-size:18px;">'
+            f'<div style="background:{bias_col};color:#111;padding:10px 14px;border-radius:10px;font-size:15px;line-height:1.5;min-height:65px;box-sizing:border-box;">'
             f'<b>Market Bias: {ana["bias"]}</b> &nbsp;|&nbsp; Score: {ana["points"]:+d} &nbsp;|&nbsp; PCR: {ana["pcr"]:.2f}'
             f' &nbsp;|&nbsp; Spot: {spot:,.2f}</div>',
             unsafe_allow_html=True,
@@ -3408,7 +3427,8 @@ else:
 st.markdown(
     '<style>div[data-testid="stElementContainer"]:has(input[aria-label="shift_bridge"]),'
     'div[data-testid="stTextInput"]:has(input[aria-label="shift_bridge"])'
-    '{position:absolute !important;left:-9999px;width:1px;height:1px;overflow:hidden;opacity:0;}</style>',
+    '{position:absolute !important;left:-9999px;width:1px;height:1px;overflow:hidden;opacity:0;}'
+    '[data-stale="true"],.stale-element{opacity:1 !important;transition:none !important;filter:none !important;}</style>',
     unsafe_allow_html=True)
 st.text_input("shift_bridge", key="shift_bridge", label_visibility="collapsed", on_change=_shift_bridge_cb)
 
