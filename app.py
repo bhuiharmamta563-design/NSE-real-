@@ -1161,6 +1161,7 @@ function setData(nd){
   } else if (touched) {
     var sh = n - oldN; view.a += sh; view.b += sh;
   } else { view = copyDef(); }
+  if (!touched) fitPoi();
   clampView(); draw();
 }
 
@@ -1204,6 +1205,15 @@ var obOnly = false;
 var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null};
 var smcOn = false;
 var labOn = false;
+var poiOn = false, poiD = null;
+function poiLine(){ return (poiOn && poiD) ? poiD.levels.map(function(l){ return {val: l.val, lab: l.lab.replace(/ \(.*\)/, '').replace('🎯 ', ''), color: l.color, dash: '8 3'}; }) : []; }
+function fitPoi(){
+  if (!poiOn || !poiD || !D || MODE === 'oi') return;
+  var vals = poiD.levels.map(function(l){ return l.val; });
+  poiD.zones.forEach(function(z){ vals.push(z.lo, z.hi); });
+  var lo = Math.min.apply(null, [view.lo].concat(vals)), hi = Math.max.apply(null, [view.hi].concat(vals)), r = hi - lo;
+  view.lo = lo - r * 0.04; view.hi = hi + r * 0.14;
+}
 function getDS(m){ var k = modeKey(m); if (k === 'oi') return DS.oi; var bucket = (k === 'vol') ? DS.vol : DS.price; return (bucket && bucket[TF]) || null; }
 function markTFBtns(){ [1,5,15,60,1440].forEach(function(t){ var e = document.getElementById('t' + t); if (e) e.style.outline = (t === TF) ? '2px solid #facc15' : 'none'; }); }
 function modeKey(m){ return (m === 'vol') ? 'vol' : (m === 'oi') ? 'oi' : 'price'; }
@@ -1221,6 +1231,7 @@ function switchMode(m){
   view = copyDef(); touched = false; sel = -1;
   setOverlaysVisible(m !== 'oi');
   markModeBtns();
+  fitPoi();
   draw();
 }
 function switchTF(t){
@@ -1231,6 +1242,7 @@ function switchTF(t){
   DEF = {a: D.defA, b: D.defB, lo: D.lo, hi: D.hi};
   view = copyDef(); touched = false; sel = -1;
   markTFBtns();
+  fitPoi();
   draw();
 }
 function obFit(){
@@ -1243,9 +1255,10 @@ function obFit(){
   return [lo - pad, hi + pad];
 }
 function drawPrice(){
-  var ZS0 = obOnly ? D.zones.filter(function(z){ return z.short === 'OB'; }) : D.zones;
+  var ZS0 = poiOn ? D.zones.filter(function(z){ return z.short !== 'OB'; }) : D.zones;   // POI on: OB BULL / OB BEAR chhup jate hain
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
-  var LN = smcOn ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
+  var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
+  LN = LN.concat(poiLine());
   var a = view.a, b = view.b, lo = view.lo, hi = view.hi, span = b - a, slot = pw / span, rng = hi - lo;
   function Y(v){ return T + (hi - v) / rng * ph; }
   function X(i){ return L + (i - a + 0.5) * slot; }
@@ -1289,6 +1302,27 @@ function drawPrice(){
     var y = Y(l.val);
     cl.push('<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + f1(y) + '" y2="' + f1(y) + '" stroke="' + l.color + '" stroke-width="1.4" stroke-dasharray="' + l.dash + '"/>');
   });
+  if (poiOn && poiD) {
+    var txt = function(x, y, s, col, anc){              // rangeen patti par safed likhawat
+      var w = s.length * 5.7 + 10, bx = anc === 'end' ? x - w : x;
+      cl.push('<rect x="' + f1(bx) + '" y="' + f1(y - 9.5) + '" width="' + f1(w) + '" height="13" rx="4" fill="' + col + '"/>' +
+              '<text x="' + f1(bx + w / 2) + '" y="' + f1(y) + '" font-size="9.5" font-weight="700" fill="#fff" text-anchor="middle">' + s + '</text>');
+    };
+    var marks = [];
+    poiD.zones.forEach(function(z){
+      var y1 = Y(z.hi), y2 = Y(z.lo);
+      if (y2 < T || y1 > T + ph) return;
+      cl.push('<rect x="' + L + '" y="' + f1(y1) + '" width="' + pw + '" height="' + f1(Math.max(y2 - y1, 2)) + '" fill="' + z.color + '" fill-opacity="0.16" stroke="' + z.color + '" stroke-width="1.2" stroke-dasharray="3 3"/>');
+      if (!marks.some(function(m){ return m.s === z.lab; })) marks.push({y: (y1 + y2) / 2 + 4, s: z.lab, c: z.color, left: z.side === 'demand'});
+    });
+    poiD.levels.forEach(function(l){ var y = Y(l.val); if (y >= T && y <= T + ph) marks.push({y: y - 4, s: l.lab, c: l.color}); });
+    [true, false].forEach(function(left){                 // demand baayein, supply (aur POI/R/S) daayein
+      var side = marks.filter(function(m){ return !!m.left === left; });
+      var my = spread(side.map(function(m){ return Math.max(m.y, T + 38); }), 15);
+      side.forEach(function(m, k){ txt(left ? L + 62 : L + pw - 2, Math.min(my[k], T + ph - 3), m.s, m.c, left ? 'start' : 'end'); });
+    });
+    poiD.head.forEach(function(h, k){ txt(L + 6, T + 12 + k * 16, h, k ? '#7c3aed' : '#2563eb', 'start'); });
+  }
   out.push('<g clip-path="url(#cp)">' + cl.join('') + '</g>', ticks.join(''));
   var tg = LN.map(function(l){
     var y = Y(l.val), arrow = '';
@@ -1355,7 +1389,7 @@ function drawOI(){
   }
   if (sel >= 0 && sel < n) { var xs = X(sel); cl.push('<line x1="' + f1(xs) + '" x2="' + f1(xs) + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="#2563eb" stroke-width="1" stroke-dasharray="3 3"/>'); }
   var tags = [];
-  D.lines.forEach(function(l){
+  D.lines.concat(poiLine()).forEach(function(l){
     var x = XS(l.val);
     if (x < L || x > L + pw) return;
     cl.push('<line x1="' + f1(x) + '" x2="' + f1(x) + '" y1="' + (T - 52) + '" y2="' + (T + ph) + '" stroke="' + l.color + '" stroke-width="1.6" stroke-dasharray="' + l.dash + '"/>');
@@ -1434,17 +1468,23 @@ document.getElementById('zp').addEventListener('wheel', function(e){
   else if (e.shiftKey) { e.preventDefault(); zoomY(wheelF(e), valAt((e.clientY - r.top) * k)); changed(); }
 }, {passive: false});
 
-function reset(){ view.a = DEF.a; view.b = DEF.b; view.lo = DEF.lo; view.hi = DEF.hi; sel = -1; info.textContent = HINT; persist(true); draw(); }
+function reset(){ view.a = DEF.a; view.b = DEF.b; view.lo = DEF.lo; view.hi = DEF.hi; sel = -1; info.textContent = HINT; persist(true); fitPoi(); draw(); }
 if (document.getElementById('zrs')) document.getElementById('zrs').addEventListener('click', reset);
 var zall = document.getElementById('zall');
 if (zall) zall.addEventListener('click', function(){ if (D) { var r = obOnly ? obFit() : null; view.lo = r ? r[0] : D.flo; view.hi = r ? r[1] : D.fhi; changed(); } });
 var MB = {mP:'price', mO:'oi', mV:'vol', mB:'ob'};
 Object.keys(MB).forEach(function(id){ var e = document.getElementById(id); if (e) e.addEventListener('click', function(){ switchMode(MB[id]); }); });
 [1,5,15,60,1440].forEach(function(t){ var e = document.getElementById('t' + t); if (e) e.addEventListener('click', function(){ switchTF(t); }); });
-var zsmc = document.getElementById('zsmc');
-if (zsmc) zsmc.addEventListener('click', function(){ smcOn = !smcOn; zsmc.textContent = smcOn ? '🧩 SMC ✓' : '🧩 SMC'; draw(); });
-var zlab = document.getElementById('zlab');
-if (zlab) zlab.addEventListener('click', function(){ labOn = !labOn; zlab.textContent = labOn ? '🏷 INT/TV ✓' : '🏷 INT/TV'; draw(); });
+var zpoi = document.getElementById('zpoi');
+try { var o2 = JSON.parse(window.name || '{}') || {}; poiOn = (o2.poi === 1); } catch(e) {}
+function applyPoi(){
+  if (zpoi) { zpoi.textContent = poiOn ? '🎯 POI ✓' : '🎯 POI'; zpoi.style.background = poiOn ? '#d97706' : '#475569'; }
+}
+if (zpoi) zpoi.addEventListener('click', function(){
+  poiOn = !poiOn; applyPoi(); if (D) { if (!touched) view = copyDef(); fitPoi(); } draw();
+  try { var o = JSON.parse(window.name || '{}') || {}; o.poi = poiOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
+});
+applyPoi();
 markTFBtns();
 var zm = document.getElementById('zm'), zp = document.getElementById('zp'), zoomOn = true;
 try { var o1 = JSON.parse(window.name || '{}') || {}; if (o1.zm === 0) zoomOn = false; } catch(e) {}
@@ -1497,7 +1537,7 @@ window.__update = function(p){
   if (p.price) DS.price = p.price;
   if (p.vol) DS.vol = p.vol;
   if (p.oi) DS.oi = p.oi;
-  if (typeof p.poi === 'string') { var pb = document.getElementById('poibar'); if (pb) pb.innerHTML = p.poi; }
+  if (p.poi !== undefined) poiD = p.poi;
   if (p.mode && p.mode !== MODE) {
     switchMode(p.mode);
   } else if (MODE === 'vol' || MODE === 'oi') {
@@ -1553,9 +1593,8 @@ def _zoom_shell_html_base(kind):
         ".btns button{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:13px;font-weight:700;cursor:pointer}"
         ".btns button.g{background:#475569;padding:6px 10px}"
         ".btns button:active{opacity:.8}"
-        "#info{font-size:11px;color:#334155;min-height:16px;padding:4px 10px 4px 10px;line-height:1.35}"
+        "#info{font-size:11px;color:#334155;min-height:16px;padding:4px 10px 4px 10px;line-height:1.35}#info:empty{display:none}"
         "#wait{font-size:13px;color:#6b7280;padding:14px 10px}"
-        "#poibar:empty{display:none}#poibar{padding:6px 8px 8px 8px;line-height:1.3}"
         "#stage{position:relative;line-height:0;user-select:none;-webkit-user-select:none}"
         ".ov{position:absolute}"
         "#zp{touch-action:pan-y;cursor:crosshair}#za,#zt{touch-action:none}#za{cursor:ns-resize}#zt{cursor:ew-resize}"
@@ -1565,21 +1604,19 @@ def _zoom_shell_html_base(kind):
         "#oc:fullscreen #info,#oc:-webkit-full-screen #info,#oc:fullscreen .top>div:first-child,#oc:-webkit-full-screen .top>div:first-child{display:none!important}"
         "</style>"
     )
-    hint = "2 ungli pinch = zoom | khinchein = chart khiskao | Axis par khinchein = price/time zoom | tap = data | double tap = reset"
+    hint = ""
     html = (
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zlab" class="g" title="OI chart par INT / TV labels">🏷 INT/TV</button><button id="zsmc" class="g" title="BOS/CHoCH, Premium/Discount dikhao ya chhupao">🧩 SMC</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button><button id="mB" class="g" title="Sirf OB BULL / OB BEAR">🟦 OB</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:900px;margin:auto"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
         f'<div id="zp" class="ov" style="left:{pc(L, W)};top:{pc(T, H)};width:{pc(pw, W)};height:{pc(ph, H)}"></div>'
         f'<div id="za" class="ov" style="left:{pc(ax0, W)};top:{pc(T, H)};width:{pc(ax1 - ax0, W)};height:{pc(ph, H)}"></div>'
         f'<div id="zt" class="ov" style="left:{pc(L, W)};top:{pc(T + ph, H)};width:{pc(pw, W)};height:{pc(H - T - ph, H)}"></div>'
-        '</div></div>'
-        + ('<div id="poibar"></div>' if kind == "price" else "")
-        + '</div></div>'
+        + '</div></div></div></div>'
     )
     return DARK_CSS + html + ZOOM_JS.replace("__CFG__", json.dumps(cfg)) + FS_JS + SCROLL_JS
 
@@ -2339,10 +2376,10 @@ def render_charts(df, spot, ana, n_strikes, height=880):
     send_mode = mode if _prev_mode != mode else None
     st.session_state["_cmode"] = mode
     try:
-        _poi_html = poi_bar_html(df, spot, ana, candles, _dark())
+        _poi = poi_chart_data(df, spot, ana, candles)
     except Exception:
-        _poi_html = ""
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi_html}), height=0)
+        _poi = None
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi}), height=0)
     with st.expander("📅 Structure events (SH/SL, BOS, CHoCH)", expanded=False):
         ev_df = structure_events_df(inst_key, months_s)
         _sw = st.session_state.get("struct_sw", True)
@@ -3234,24 +3271,37 @@ def poi_confluence(lv, zones, tol):
     return hits
 
 
-def poi_bar_html(df, spot, ana, candles, dark):
-    """Chart ke neeche ki bottom bar: POI, Range, OI Range, chain+chart match (chhote chips)."""
+def number_zones(zones, spot):
+    """Demand aur Supply ki alag ginti: spot ke sabse paas wala zone 1."""
+    out, count = [], {"demand": 0, "supply": 0}
+    for z in sorted(zones, key=lambda z: abs((z["lo"] + z["hi"]) / 2 - spot)):
+        count[z["type"]] += 1
+        out.append(dict(z, no=count[z["type"]]))
+    return out
+
+
+def poi_chart_data(df, spot, ana, candles):
+    """POI button ka data: POI/R/S levels, Range aur chain+chart match, sab chart ke andar banta hai."""
     lv = poi_levels(df, spot, ana, n_strikes)
     zones = chart_zones_15m(candles)
     tol = max(float(ana.get("step", 50)), spot * 0.0006)
-    hits = poi_confluence(lv, zones, tol)
     sup, res = ana.get("demand"), ana.get("supply")
     zr = f"{fs(sup['primary']['strike'])}–{fs(res['primary']['strike'])}" if sup and res else "—"
-    orng = f"{fs(lv['top_put'][0])}–{fs(lv['top_call'][0])}"
-    bg, fg, bd = ("#1e293b", "#e5e7eb", "#334155") if dark else ("#f1f5f9", "#111827", "#cbd5e1")
-    chip = lambda k, v, col="": (f"<span style='display:inline-block;margin:2px 4px 2px 0;padding:3px 8px;border-radius:999px;"
-                                 f"background:{bg};color:{fg};border:1px solid {col or bd};font-size:12px'>{k} <b>{v}</b></span>")
-    out = (chip("🎯 POI", f"{fs(lv['poi'])} ({lv['poi'] - spot:+.0f})", "#f59e0b")
-           + chip("Range", zr) + chip("OI Range", orng)
-           + chip("R", fs(lv["top_call"][0]), "#ef4444") + chip("S", fs(lv["top_put"][0]), "#16a34a"))
-    if hits:
-        out += "".join(chip("✅", h, "#16a34a") for h in hits[:3])
-    return out
+    poi, r, s_ = lv["poi"], lv["top_call"][0], lv["top_put"][0]
+    levels = {}                                            # ek hi strike par POI/R/S ho to ek hi line
+    for name, k, col in (("🎯 POI", poi, "#d97706"), ("R", r, "#dc2626"), ("S", s_, "#15803d")):
+        it = levels.setdefault(k, {"names": [], "color": col})
+        it["names"].append(name)
+    out_l = [{"val": float(k), "color": it["color"],
+              "lab": f"{' + '.join(it['names'])} {fs(k)}" + (f" ({k - spot:+.0f})" if k == poi else "")}
+             for k, it in levels.items()]
+    matched = []
+    for z in number_zones([z for z in zones if poi_confluence(lv, [z], tol)], spot):
+        matched.append({"lo": z["lo"], "hi": z["hi"], "side": z["type"],
+                        "lab": f"{z['type'].upper()} {z['no']} · {fs(round(z['lo']))}–{fs(round(z['hi']))}",
+                        "color": "#15803d" if z["type"] == "demand" else "#dc2626"})
+    return {"levels": out_l, "zones": matched,
+            "head": [f"Range {zr}", f"OI Range {fs(s_)}–{fs(r)}"]}
 
 
 def render_poi_panel(df, spot, ana):
@@ -3288,9 +3338,25 @@ def render_poi_panel(df, spot, ana):
             + "</div>")
     st.markdown(html, unsafe_allow_html=True)
     if hits:
-        items = "".join(f"<div>• {h}</div>" for h in hits)
-        st.markdown(f"<div style='background:{ok_bg};color:{fg};border-radius:8px;padding:6px 10px;margin-top:6px;font-size:13px'>"
-                    f"✅ <b>Chain + chart match</b>{items}</div>", unsafe_allow_html=True)
+        def col(kind, title, bg_, bd_):
+            by_zone = {}                                   # ek zone ek baar, uske saath match hue levels
+            for h in hits:
+                level, zone = h.split(" + ", 1)
+                if zone.startswith(kind):
+                    by_zone.setdefault(zone.split(" zone ", 1)[1], []).append(level)
+            num = {f"{fs(round(z['lo']))}–{fs(round(z['hi']))}": z["no"]
+                   for z in number_zones([z for z in zones if poi_confluence(lv, [z], tol)], spot) if z["type"].upper() == kind}
+            items = "".join(f"<div style='margin-top:6px'><span style='background:{bd_};color:#fff;border-radius:6px;padding:1px 6px;"
+                            f"font-size:11px;font-weight:700'>{kind} {num.get(rng, '')}</span><div><b>{rng}</b></div>"
+                            f"<div style='font-size:11px;opacity:.8'>{', '.join(lv_)}</div></div>"
+                            for rng, lv_ in sorted(by_zone.items(), key=lambda kv: num.get(kv[0], 99))) or "<div style='margin-top:6px'>—</div>"
+            return (f"<div style='flex:1;min-width:0;background:{bg_};border:1px solid {bd_};border-radius:8px;padding:6px 8px'>"
+                    f"<b>{title}</b>{items}</div>")
+        no_bg = "#7f1d1d" if dark else "#fee2e2"
+        st.markdown(f"<div style='color:{fg};font-size:13px;margin-top:6px'>✅ <b>Chain + chart match</b>"
+                    f"<div style='display:flex;gap:6px;margin-top:4px;align-items:stretch'>"
+                    + col("DEMAND", "🟢 DEMAND", ok_bg, "#16a34a") + col("SUPPLY", "🔴 SUPPLY", no_bg, "#dc2626")
+                    + "</div></div>", unsafe_allow_html=True)
     st.caption("Sirf support tool, trade advice nahi. Levels ATM ke ±" + str(n_strikes) + " strikes se.")
 
 
