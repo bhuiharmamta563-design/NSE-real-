@@ -250,7 +250,7 @@ chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
 refresh_secs = 1
 if auto_refresh:
-    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=2)
+    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=1)
     if refresh_secs < 5:
         st.sidebar.caption("⚠️ 1-4 sec par Upstox ki limit ya slow net se dikkat ho to 5+ rakhein.")
 break_step = st.sidebar.number_input("🔔 Break ke baad OI/Volume % kitna badhe to bole", 1.0, 50.0, 3.0, 1.0)
@@ -259,7 +259,7 @@ if st.sidebar.button("🔄 Refresh now"):
 
 
 # ---------------- Option chain data ----------------
-@st.cache_data(ttl=1, show_spinner=False)
+@st.cache_data(ttl=0.7, show_spinner=False)
 def fetch_option_chain(inst_key, expiry):
     url = (
         "https://api.upstox.com/v2/option/chain"
@@ -2911,6 +2911,162 @@ def eleven_tts(text):
         return None
 
 
+# ---------------- Advanced: OI speed, S/R shifting, Fake breakout ----------------
+@st.cache_resource
+def oi_history_store():
+    """OI/Volume ke snapshot server ki memory mein (page refresh par bane rehte hain, app restart par saaf)."""
+    return {}
+
+
+def oi_snapshot(df, key, now):
+    hist = oi_history_store().setdefault(key, [])
+    if not hist or now - hist[-1]["t"] >= 5:
+        hist.append({"t": now, "d": {float(r["Strike"]): (float(r["Call OI"] or 0), float(r["Put OI"] or 0),
+                                                          float(r["Call Vol"] or 0), float(r["Put Vol"] or 0))
+                                     for _, r in df.iterrows()}})
+        while hist and now - hist[0]["t"] > 17 * 60:
+            hist.pop(0)
+    return hist
+
+
+def snap_ago(hist, now, secs):
+    """`secs` pehle ka snapshot. Utna purana data na ho (ya beech mein bada gap ho) to None."""
+    for h in reversed(hist):
+        if now - h["t"] >= secs:
+            return h if now - h["t"] <= secs + 90 else None
+    return None
+
+
+def volume_between(a, b):
+    """Do snapshot ke beech trade hua volume (sirf dono mein maujood strikes)."""
+    return sum(max(b["d"][k][2] - a["d"][k][2], 0) + max(b["d"][k][3] - a["d"][k][3], 0) for k in a["d"] if k in b["d"])
+
+
+def shift_alerts(df, key, now):
+    """Sabse bada Call OI (resistance) / Put OI (support) doosri strike par jaye to batao.
+    Baar-baar palatne se bachne ke liye: naya strike 2% bada ho aur 15 second tika rahe."""
+    ss = st.session_state
+    state = ss.get("shift_watch")
+    if not state or state["key"] != key:
+        state = ss["shift_watch"] = {"key": key, "log": []}
+    out = []
+    for side, col, name in (("res", "Call OI", "रेजिस्टेंस"), ("sup", "Put OI", "सपोर्ट")):
+        top = df.loc[df[col].astype(float).idxmax()]
+        k, v = float(top["Strike"]), float(top[col] or 0)
+        w = state.get(side)
+        if v <= 0:
+            continue
+        if not w:
+            state[side] = {"k": k, "cand": None, "t": now}
+            continue
+        old = df[df["Strike"].astype(float) == w["k"]]
+        old_v = float(old.iloc[0][col] or 0) if not old.empty else 0.0
+        if k == w["k"] or v < old_v * 1.02:
+            w["cand"] = None
+            continue
+        if w["cand"] != k:
+            w["cand"], w["t"] = k, now
+        elif now - w["t"] >= 15:
+            way = "ऊपर" if k > w["k"] else "नीचे"
+            out.append(f"{name} शिफ्ट हुआ, {w['k']:,.0f} से {way} {k:,.0f} पर।")
+            en = "Resistance" if side == "res" else "Support"
+            state["log"].append(f"{datetime.utcfromtimestamp(now + 19800):%H:%M} · {en} {w['k']:,.0f} → {k:,.0f} "
+                                f"{'⬆️' if k > w['k'] else '⬇️'}")
+            del state["log"][:-5]
+            w["k"], w["cand"] = k, None
+    return out
+
+
+def fake_breakout_alerts(hist, key, now):
+    """Level tootne ke 60 second baad volume ki raftaar, tootne se pehle ke 5 minute se milao.
+    1.2 guna se kam = volume saath nahi de raha. 5 minute ke andar price wapas aaye = breakout fail."""
+    ss = st.session_state
+    state = ss.get("fake_watch")
+    if not state or state["key"] != key:
+        state = ss["fake_watch"] = {"key": key, "last": ""}
+    broken = ss.get("brk_watch") or {}
+    broken = broken if broken.get("key") == key else {}
+    out = []
+    for side, name in (("sup", "सपोर्ट"), ("res", "रेजिस्टेंस")):
+        w, b = state.get(side), broken.get(side)
+        if w and (not b or b["k"] != w["k"]):                 # price wapas aa gaya
+            if not b and w["say"] and now - w["t0"] <= 300:
+                out.append(f"सावधान, {name} {w['k']:,.0f} का ब्रेक फेल हुआ, प्राइस वापस आ गया है।")
+            w["end"] = now
+            state["old_" + side] = state.pop(side)
+            w = None
+        if not b:
+            continue
+        if not w:
+            prev = state.get("old_" + side)
+            again = bool(prev and prev["k"] == b["k"] and now - prev["end"] < 300)   # level ke aas-paas jhoolna
+            w = state[side] = {"k": b["k"], "t0": now, "done": again, "say": not again,
+                               "base": snap_ago(hist, now, 300), "start": hist[-1] if hist else None}
+        if w["done"] or now - w["t0"] < 60:
+            continue
+        w["done"] = True
+        base, start, end = w["base"], w["start"], hist[-1]
+        before = volume_between(base, start) / (start["t"] - base["t"]) if base and start and start["t"] > base["t"] else 0
+        if before <= 0 or end["t"] <= start["t"]:
+            out.append(f"{name} {w['k']:,.0f} के ब्रेक पर वॉल्यूम जाँचने के लिए पूरा डेटा नहीं है।")
+            continue
+        ratio = volume_between(start, end) / (end["t"] - start["t"]) / before
+        if ratio < 1.2:
+            out.append(f"सावधान, {name} {w['k']:,.0f} टूटा है पर वॉल्यूम साथ नहीं दे रहा, फेक ब्रेकआउट हो सकता है।")
+            tag = "⚠️ Fake breakout ho sakta hai"
+        else:
+            out.append(f"{name} {w['k']:,.0f} के ब्रेक पर वॉल्यूम साथ दे रहा है।")
+            tag = "✅ Volume saath de raha hai"
+        state["last"] = f"{'Support' if side == 'sup' else 'Resistance'} {w['k']:,.0f}: {tag} (volume {ratio:.1f} guna)"
+    return out
+
+
+def advanced_alerts(df, key, now=None):
+    if df is None or df.empty:
+        return []
+    now = time.time() if now is None else now
+    hist = oi_snapshot(df, key, now)
+    return shift_alerts(df, key, now) + fake_breakout_alerts(hist, key, now)
+
+
+def advanced_panel_html(key, dark, now=None):
+    """OI speed table + shifting aur breakout ki jaankari. Lines hamesha utni hi, taaki screen na hile."""
+    now = time.time() if now is None else now
+    hist = oi_history_store().get(key) or []
+    fg = "#e5e7eb" if dark else "#111827"
+    bd = "#334155" if dark else "#e5e7eb"
+    blocks = ""
+    for mins in (5, 15):
+        old = snap_ago(hist, now, mins * 60)
+        rows = ""
+        for idx, label in ((0, "Call OI"), (1, "Put OI")):
+            up, down = [], []
+            if old:
+                cur = hist[-1]["d"]
+                ch = sorted(((cur[k][idx] - old["d"][k][idx], k) for k in cur if k in old["d"]), reverse=True)
+                up = [c for c in ch if c[0] > 0][:2]
+                down = [c for c in ch[::-1] if c[0] < 0][:2]
+            for arrow, items, col in (("▲", up, "#16a34a"), ("▼", down, "#dc2626")):
+                txt = " &nbsp; ".join(f"<b>{k:,.0f}</b> {v / 1e5:+.1f}L" for v, k in items) or "—"
+                rows += (f"<div style='display:flex;justify-content:space-between;gap:8px;white-space:nowrap;overflow:hidden'>"
+                         f"<span style='color:{col}'>{arrow} {label}</span><span>{txt}</span></div>")
+        if old:
+            head = f"{mins} minute"
+        else:
+            have = int((now - hist[0]["t"]) // 60) if hist else 0
+            head = f"{mins} minute (data jama ho raha hai: {min(have, mins)}/{mins})"
+        blocks += f"<div style='margin-top:6px'><b>{head}</b>{rows}</div>"
+    sw = st.session_state.get("shift_watch") or {}
+    log = sw.get("log", []) if sw.get("key") == key else []
+    fw = st.session_state.get("fake_watch") or {}
+    last = fw.get("last", "") if fw.get("key") == key else ""
+    return (f"<div style='border:1px solid {bd};border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.6;color:{fg};margin:8px 0'>"
+            f"<b>⚡ OI Speed</b>{blocks}"
+            f"<div style='margin-top:6px;border-top:1px solid {bd};padding-top:4px'><b>🔀 Shifting:</b> "
+            f"{' | '.join(log[::-1][:3]) or 'abhi koi nahi'}</div>"
+            f"<div><b>🚧 Breakout:</b> {last or 'abhi koi nahi'}</div></div>")
+
+
 def render_voice_controls(text, events, alerts=()):
     """Bolkar batao, ElevenLabs, Mute/Unmute + naye event/break alert par apne aap bolna.
     Har refresh par utne hi element bante hain, isliye neeche ka chart/table hilta ya reload nahi hota."""
@@ -2995,6 +3151,12 @@ def render_page():
             )
         _vtext, _vevents = voice_text_build(_vitems, _vlines, spot, st.session_state.get("day_hi"), st.session_state.get("day_lo"), oc=_voc, prof=_vprof)
         _alerts = break_oi_alerts(df, spot, _voc, break_step)
+        _akey = (inst_name, expiry_date)
+        if not is_past:
+            try:
+                _alerts += advanced_alerts(df, _akey)
+            except Exception as _e:
+                st.caption(f"Advanced alert nahi bana: {_e}")
         render_voice_controls(_vtext, _vevents, _alerts)
         try:
             _dem = ana["zone_sets"]["oi"]["demand"]
@@ -3043,6 +3205,8 @@ def render_page():
             render_poi_panel(df, spot, ana)
         except Exception as _e:
             st.caption(f"POI panel nahi bana: {_e}")
+        if not is_past:
+            st.markdown(advanced_panel_html(_akey, _dark()), unsafe_allow_html=True)
 
         # ---- Table ----
         st.markdown("---")
