@@ -125,6 +125,7 @@ SIDEBAR_FIX = """<style>
   display: flex !important; visibility: visible !important; opacity: 1 !important; z-index: 999999 !important;
 }
 [data-testid="stHeader"] {display: flex !important; visibility: visible !important;}
+@media (max-width: 640px) {.block-container, [data-testid="stMainBlockContainer"] {padding-left: 0.4rem !important; padding-right: 0.4rem !important;}}
 </style>"""
 INPUT_CSS_LIGHT = """<style>
 html, body, textarea, input {color-scheme: light;}
@@ -1573,7 +1574,7 @@ window.__update = function(p){
 
 
 _CHART_CFG = {
-    "price": {"kind": "price", "W": 440, "H": 540, "L": 6, "R": 74, "T": 10, "B": 26, "panY": True, "anchorBottom": False},
+    "price": {"kind": "price", "W": 440, "H": 760, "L": 6, "R": 74, "T": 10, "B": 26, "panY": True, "anchorBottom": False},
     "oi": {"kind": "oi", "W": 440, "H": 354, "L": 32, "R": 6, "T": 70, "B": 34, "panY": False, "anchorBottom": True},
 }
 
@@ -2337,7 +2338,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
             st.caption(f"Shifting {_sh['cut']} se {_sh['asof']} tak. {_sh['n_ok']}/{_sh['n_all']} options ki history mili.")
 
 
-def render_charts(df, spot, ana, n_strikes, height=880):
+def render_charts(df, spot, ana, n_strikes, height=820):
     mode = "price"          # mode aur timeframe ab chart ke toolbar (Price / OI / Vol / OB, 1m / 5m / 15m) se badalte hain
     tf = 5                  # zone test ke liye default timeframe
     is_hist = chart_day != date.today()
