@@ -1087,7 +1087,8 @@ def zone_items(ana, show_vol=True, show_oi=True, breached=None, legacy=False):
                       "secK": sec_k, "secT": sec_t,
                       "shortp": f"{short} · {prim_pct}{sec_part}",
                       "lo": float(g["low"]), "hi": float(g["high"]), "color": color,
-                      "alpha": alpha, "level": fs(g["level"]), "key": g["side"], "single": True, "broke": broke, "pct": float(prim["pct"])})
+                      "alpha": alpha, "level": fs(g["level"]), "key": g["side"], "single": True, "broke": broke, "pct": float(prim["pct"]),
+                      "volonly": all(m["basis"] == "vol" for m in g["members"])})
     return items
 
 
@@ -1180,6 +1181,7 @@ function setData(nd){
   } else if (touched) {
     var sh = n - oldN; view.a += sh; view.b += sh;
   } else { view = copyDef(); }
+  markModeBtns();
   if (!touched) fitPoi();
   if (held) {                                  // sirf candle/price hile, poora chart upar-neeche na ho
     var last = D.c && D.c.length ? D.c[D.c.length - 1] : null, r = held.hi - held.lo, nr = view.hi - view.lo;
@@ -1228,7 +1230,7 @@ var obOnly = false;
 var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null};
 var smcOn = false;
 var labOn = false;
-var poiOn = false, poiD = null;
+var poiOn = false, poiD = null, zonesOff = false;
 function poiLine(){ return (poiOn && poiD) ? poiD.levels.map(function(l){ return {val: l.val, lab: l.lab.replace(/ \(.*\)/, '').replace('🎯 ', ''), color: l.color, dash: '8 3'}; }) : []; }
 function fitPoi(){
   if (!poiOn || !poiD || !D || MODE === 'oi') return;
@@ -1238,12 +1240,13 @@ function fitPoi(){
   view.lo = lo - r * 0.04; view.hi = hi + r * 0.14;
 }
 function getDS(m){ var k = modeKey(m); if (k === 'oi') return DS.oi; var bucket = (k === 'vol') ? DS.vol : DS.price; return (bucket && bucket[TF]) || null; }
-function markTFBtns(){ [1,5,15,60,1440].forEach(function(t){ var e = document.getElementById('t' + t); if (e) e.style.outline = (t === TF) ? '2px solid #facc15' : 'none'; }); }
+function tick(e, on){ if (e) e.textContent = e.textContent.replace(' ✓', '') + (on ? ' ✓' : ''); }
+function markTFBtns(){ [1,5,15,60,1440].forEach(function(t){ var e = document.getElementById('t' + t); if (e) { e.style.outline = (t === TF) ? '2px solid #facc15' : 'none'; tick(e, t === TF); } }); }
 function modeKey(m){ return (m === 'vol') ? 'vol' : (m === 'oi') ? 'oi' : 'price'; }
 function setOverlaysVisible(v){ ['zp','za','zt'].forEach(function(id){ var e = document.getElementById(id); if (e) e.style.display = v ? '' : 'none'; }); }
 function markModeBtns(){
   var act = {price:'mP', oi:'mO', vol:'mV', ob:'mB'}[MODE];
-  ['mP','mO','mV','mB'].forEach(function(id){ var e = document.getElementById(id); if (e) e.style.outline = (id === act) ? '2px solid #facc15' : 'none'; });
+  ['mP','mO','mV','mB'].forEach(function(id){ var e = document.getElementById(id), on = (id === act) && !(id === 'mP' && zonesOff); if (e) { e.style.outline = on ? '2px solid #facc15' : 'none'; tick(e, on); } });
 }
 function switchMode(m){
   var nd = getDS(m);
@@ -1278,9 +1281,11 @@ function obFit(){
   return [lo - pad, hi + pad];
 }
 function drawPrice(){
-  var ZS0 = poiOn ? D.zones.filter(function(z){ return z.short !== 'OB'; }) : D.zones;   // POI on: OB BULL / OB BEAR chhup jate hain
+  var clean = zonesOff && MODE === 'price';           // Price ka ✓ hataya: zone chart se hat jate hain
+  var ZS0 = clean ? [] : poiOn ? D.zones.filter(function(z){ return z.short !== 'OB' && !z.vo; }) : D.zones;   // POI on: OB aur sirf-Volume wale zone chhup jate hain
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
   var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
+  if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0; });
   LN = LN.concat(poiLine());
   var a = view.a, b = view.b, lo = view.lo, hi = view.hi, span = b - a, slot = pw / span, rng = hi - lo;
   function Y(v){ return T + (hi - v) / rng * ph; }
@@ -1494,7 +1499,13 @@ if (document.getElementById('zrs')) document.getElementById('zrs').addEventListe
 var zall = document.getElementById('zall');
 if (zall) zall.addEventListener('click', function(){ if (D) { var r = obOnly ? obFit() : null; view.lo = r ? r[0] : D.flo; view.hi = r ? r[1] : D.fhi; changed(); } });
 var MB = {mP:'price', mO:'oi', mV:'vol', mB:'ob'};
-Object.keys(MB).forEach(function(id){ var e = document.getElementById(id); if (e) e.addEventListener('click', function(){ switchMode(MB[id]); }); });
+Object.keys(MB).forEach(function(id){ var e = document.getElementById(id); if (e) e.addEventListener('click', function(){
+  var m = MB[id];
+  if (m === 'price' && MODE === 'price') zonesOff = !zonesOff;      // ✓ wala Price dobara: zone hatao / lao
+  else { zonesOff = false; if (m === MODE) m = 'price'; }           // ✓ wala OI / Vol dobara: chart se hatao
+  if (m === 'vol' && poiOn) zpoi.click();                          // Vol aur POI ek saath nahi
+  switchMode(m); markModeBtns(); draw();
+}); });
 [1,5,15,60,1440].forEach(function(t){ var e = document.getElementById('t' + t); if (e) e.addEventListener('click', function(){ switchTF(t); }); });
 var zpoi = document.getElementById('zpoi');
 try { var o2 = JSON.parse(window.name || '{}') || {}; poiOn = (o2.poi === 1); } catch(e) {}
@@ -1502,7 +1513,7 @@ function applyPoi(){
   if (zpoi) { zpoi.textContent = poiOn ? '🎯 POI ✓' : '🎯 POI'; zpoi.style.background = poiOn ? '#d97706' : '#475569'; }
 }
 if (zpoi) zpoi.addEventListener('click', function(){
-  poiOn = !poiOn; applyPoi(); if (D) { if (!touched) view = copyDef(); fitPoi(); } draw();
+  poiOn = !poiOn; applyPoi(); if (poiOn && MODE === 'vol') { switchMode('price'); } if (D) { if (!touched) view = copyDef(); fitPoi(); } draw();
   try { var o = JSON.parse(window.name || '{}') || {}; o.poi = poiOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
 });
 applyPoi();
@@ -1799,7 +1810,7 @@ def price_chart_data(c, spot, ana, xfmt="%H:%M", sig="", fit_all=False, show_vol
         "tips": [f"{r.time:%d %b %H:%M}  O {r.open:.2f}  H {r.high:.2f}  L {r.low:.2f}  C {r.close:.2f}" for r in rows],
         "zones": [{"label": i["label"], "main": i.get("main", i["label"]), "sec": i.get("sec", ""), "seccol": i.get("seccol", ""),
                    "secK": i.get("secK"), "secT": i.get("secT", ""),
-                   "short": i["short"], "side": i["key"], "lo": i["lo"], "hi": i["hi"], "color": i["color"], "alpha": i["alpha"]} for i in items] + ob_zones + smc_zones,
+                   "short": i["short"], "side": i["key"], "lo": i["lo"], "hi": i["hi"], "color": i["color"], "alpha": i["alpha"], "vo": bool(i.get("volonly"))} for i in items] + ob_zones + smc_zones,
         "lines": [{"lab": lab, "val": float(val), "color": col, "dash": "2 3" if lab.startswith("LIQ") else "5 4"} for lab, val, col in lines] + [{"lab": lab, "val": float(val), "color": col, "dash": "4 3"} for lab, val, col in smc_lines],
         "lo": lo, "hi": hi, "flo": flo, "fhi": fhi, "defA": max(0, len(rows) - 90), "defB": len(rows) + 1,
     }
