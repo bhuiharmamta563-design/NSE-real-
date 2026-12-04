@@ -1278,7 +1278,7 @@ function obFit(){
   return [lo - pad, hi + pad];
 }
 function drawPrice(){
-  var ZS0 = poiOn ? D.zones.filter(function(z){ return z.short !== 'OB'; }) : D.zones;   // POI on: OB BULL / OB BEAR chhup jate hain
+  var ZS0 = poiOn ? [] : D.zones;   // POI on: sirf POI wale zone dikhein, baaki sab pattiyan (OB, 15 point wali) chhup jayein
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
   var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
   LN = LN.concat(poiLine());
@@ -1306,7 +1306,6 @@ function drawPrice(){
     cl.push('<g><title>' + D.tips[i] + '</title><line x1="' + f1(x) + '" x2="' + f1(x) + '" y1="' + f1(Y(c[1])) + '" y2="' + f1(Y(c[2])) + '" stroke="' + col + '"/>' +
             '<rect x="' + f1(x - cw / 2) + '" y="' + f1(Math.min(yo, yc)) + '" width="' + f1(cw) + '" height="' + f1(Math.max(Math.abs(yo - yc), 1)) + '" fill="' + col + '"/></g>');
   }
-  if (sel >= 0 && sel < n) { var xs = X(sel); cl.push('<line x1="' + f1(xs) + '" x2="' + f1(xs) + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="#2563eb" stroke-width="1" stroke-dasharray="3 3"/>'); }
   var zv = zl.filter(function(q){ return !(q[2] < T || q[1] > T + ph); });
   var zy = zv.map(function(q){ var t = (q[2] - q[1]) >= 20 ? (q[0].side === 'demand' ? q[2] - 6 : q[1] + 13) : q[1] - 4; return Math.min(Math.max(t, T + 12), T + ph - 4); });
   zy = spread(zy, 13);
@@ -1410,7 +1409,6 @@ function drawOI(){
             '<rect x="' + f1(x - bw - 0.5) + '" y="' + f1(Y(D.call[i])) + '" width="' + f1(bw) + '" height="' + f1(Math.max(Y(0) - Y(D.call[i]), 0)) + '" fill="#ef4444"/>' +
             '<rect x="' + f1(x + 0.5) + '" y="' + f1(Y(D.put[i])) + '" width="' + f1(bw) + '" height="' + f1(Math.max(Y(0) - Y(D.put[i]), 0)) + '" fill="#22c55e"/></g>');
   }
-  if (sel >= 0 && sel < n) { var xs = X(sel); cl.push('<line x1="' + f1(xs) + '" x2="' + f1(xs) + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="#2563eb" stroke-width="1" stroke-dasharray="3 3"/>'); }
   var tags = [];
   D.lines.concat(poiLine()).forEach(function(l){
     var x = XS(l.val);
