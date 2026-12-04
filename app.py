@@ -257,6 +257,7 @@ if auto_refresh:
     if refresh_secs < 5:
         st.sidebar.caption("⚠️ 1-4 sec par Upstox ki limit ya slow net se dikkat ho to 5+ rakhein.")
 break_step = st.sidebar.number_input("🔔 Break ke baad OI/Volume % kitna badhe to bole", 1.0, 50.0, 3.0, 1.0)
+zone_cap = st.sidebar.number_input("📏 Match zone ki max range (points, 0 = poori candle)", 0, 500, 25, 5)
 if st.sidebar.button("🔄 Refresh now"):
     st.cache_data.clear()
 
@@ -3152,7 +3153,7 @@ def backtest_summary(tests, shifts):
 
 
 def render_backtest():
-    up = st.file_uploader("Purani CSV (khali chhodo to aaj ka data)", type="csv", key="bt_file")
+    up = st.file_uploader("Purani CSV (khali chhodo to aaj ka data)", key="bt_file")
     run = st.button("🧪 Backtest chalao", key="bt_run")
     if run:
         try:
@@ -3611,6 +3612,12 @@ def chart_zones_15m(candles):
         return []
     out = []
     for kind, lo, hi in detect_ob(c15, mult=1.5, keep=6):
+        cap = globals().get("zone_cap", 25)
+        if cap and hi - lo > cap:                          # range chhoti: price ki taraf wala kinara rakho
+            if kind == "bull":
+                lo = hi - cap                              # demand: upar ka hissa (price pehle yahin aata hai)
+            else:
+                hi = lo + cap                              # supply: neeche ka hissa
         out.append({"type": "demand" if kind == "bull" else "supply", "lo": lo, "hi": hi})
     return out
 
