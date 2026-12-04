@@ -258,6 +258,11 @@ if auto_refresh:
         st.sidebar.caption("⚠️ 1-4 sec par Upstox ki limit ya slow net se dikkat ho to 5+ rakhein.")
 break_step = st.sidebar.number_input("🔔 Break ke baad OI/Volume % kitna badhe to bole", 1.0, 50.0, 3.0, 1.0)
 zone_cap = st.sidebar.number_input("📏 Match zone ki max range (points, 0 = poori candle)", 0, 500, 25, 5)
+zone_min = st.sidebar.number_input("📏 Match zone ki min range / bottom (points, 0 = koi minimum nahi)", 0, 500, 8, 1)
+vol_zone = st.sidebar.checkbox("🌊 Auto zone chaudai volatility (ATR) se badle", value=True,
+                               help="Zone chaudai 0 (auto) ho to: 15 min ATR x 0.3, par neeche wale min% aur upar wale max% ke beech hi. Shaant market mein patla, tez mein chauda.")
+vol_min_pct = st.sidebar.number_input("Auto zone minimum (spot ka %)", 0.01, 1.0, 0.04, 0.01)
+vol_max_pct = st.sidebar.number_input("Auto zone maximum (spot ka %)", 0.02, 2.0, 0.12, 0.01)
 if st.sidebar.button("🔄 Refresh now"):
     st.cache_data.clear()
 
@@ -3253,7 +3258,21 @@ def render_page():
     else:
         zp_state = st.session_state.get("zone_prev") or {}
         prev_z = zp_state.get("z") if (zp_state.get("inst") == inst_name and zp_state.get("exp") == expiry_date) else None
-        ana = analyze(df, spot, zone_pts, prev_z)
+        zp_eff = dict(zone_pts)
+        if vol_zone and (zp_eff["supply"] <= 0 or zp_eff["demand"] <= 0):
+            try:
+                if chart_day == date.today():
+                    _vc, _s1, _e1 = fetch_candles(inst_key)
+                else:
+                    _vc, _s1, _e1 = fetch_candles_for_day(inst_key, chart_day)
+                _vw = vol_zone_width(_vc, spot)
+            except Exception:
+                _vw = None
+            if _vw:
+                for _sd in ("supply", "demand"):
+                    if zp_eff[_sd] <= 0:                   # sirf auto (0) wali side; manual points ko chhedna nahi
+                        zp_eff[_sd] = _vw
+        ana = analyze(df, spot, zp_eff, prev_z)
         _vitems = zone_items(ana, breached=st.session_state.get("breaches"))
         _vlines = [l_ for l_ in level_lines(ana, spot) if str(l_[0]).startswith("LIQ")]
         _voc = st.session_state.get("oc_levels") or {}
@@ -3602,6 +3621,26 @@ def with_prev_days(candles):
     return pd.concat([prev, new], ignore_index=True)
 
 
+ATR_K = 0.3   # auto zone chaudai = 15 min ATR x ATR_K (phir min/max % ke beech clamp)
+
+
+def vol_zone_width(candles, spot):
+    """Volatility (15 min ATR) se zone chaudai. Bottom = spot x min%, top = spot x max%. Data kam ho to None (purana 0.06% chalega)."""
+    if candles is None or candles.empty:
+        return None
+    c15 = resample_candles(with_prev_days(candles), 15).reset_index(drop=True)
+    if len(c15) < 15:
+        return None
+    h, l, cl = (c15[k].astype(float) for k in ("high", "low", "close"))
+    tr = pd.concat([h - l, (h - cl.shift()).abs(), (l - cl.shift()).abs()], axis=1).max(axis=1)
+    atr = float(tr.rolling(14).mean().iloc[-1])
+    if not atr == atr or atr <= 0:
+        return None
+    lo_w, hi_w = float(spot) * vol_min_pct / 100, float(spot) * vol_max_pct / 100
+    w = min(max(atr * ATR_K, lo_w), hi_w)
+    return round(w) if w >= 1 else round(w, 2)
+
+
 def chart_zones_15m(candles):
     """Chart ke zones: 15 min candles par detect_ob (bull = demand, bear = supply). Sirf jo abhi tak touch na hue (fresh)."""
     if candles is None or candles.empty:
@@ -3618,6 +3657,12 @@ def chart_zones_15m(candles):
                 lo = hi - cap                              # demand: upar ka hissa (price pehle yahin aata hai)
             else:
                 hi = lo + cap                              # supply: neeche ka hissa
+        fl = globals().get("zone_min", 0)
+        if fl and hi - lo < fl:                            # bottom: bahut patli candle ho to bhi itni chaudai
+            if kind == "bull":
+                lo = hi - fl                               # demand: upar ka kinara fix, neeche badhao
+            else:
+                hi = lo + fl                               # supply: neeche ka kinara fix, upar badhao
         out.append({"type": "demand" if kind == "bull" else "supply", "lo": lo, "hi": hi})
     return out
 
