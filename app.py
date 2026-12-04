@@ -1306,6 +1306,7 @@ function drawPrice(){
     cl.push('<g><title>' + D.tips[i] + '</title><line x1="' + f1(x) + '" x2="' + f1(x) + '" y1="' + f1(Y(c[1])) + '" y2="' + f1(Y(c[2])) + '" stroke="' + col + '"/>' +
             '<rect x="' + f1(x - cw / 2) + '" y="' + f1(Math.min(yo, yc)) + '" width="' + f1(cw) + '" height="' + f1(Math.max(Math.abs(yo - yc), 1)) + '" fill="' + col + '"/></g>');
   }
+  if (sel >= 0 && sel < n) { var xs = X(sel); cl.push('<line x1="' + f1(xs) + '" x2="' + f1(xs) + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="#2563eb" stroke-width="1" stroke-dasharray="3 3"/>'); }
   var zv = zl.filter(function(q){ return !(q[2] < T || q[1] > T + ph); });
   var zy = zv.map(function(q){ var t = (q[2] - q[1]) >= 20 ? (q[0].side === 'demand' ? q[2] - 6 : q[1] + 13) : q[1] - 4; return Math.min(Math.max(t, T + 12), T + ph - 4); });
   zy = spread(zy, 13);
@@ -1409,6 +1410,7 @@ function drawOI(){
             '<rect x="' + f1(x - bw - 0.5) + '" y="' + f1(Y(D.call[i])) + '" width="' + f1(bw) + '" height="' + f1(Math.max(Y(0) - Y(D.call[i]), 0)) + '" fill="#ef4444"/>' +
             '<rect x="' + f1(x + 0.5) + '" y="' + f1(Y(D.put[i])) + '" width="' + f1(bw) + '" height="' + f1(Math.max(Y(0) - Y(D.put[i]), 0)) + '" fill="#22c55e"/></g>');
   }
+  if (sel >= 0 && sel < n) { var xs = X(sel); cl.push('<line x1="' + f1(xs) + '" x2="' + f1(xs) + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="#2563eb" stroke-width="1" stroke-dasharray="3 3"/>'); }
   var tags = [];
   D.lines.concat(poiLine()).forEach(function(l){
     var x = XS(l.val);
@@ -3211,6 +3213,82 @@ def render_backtest():
                "Ek din ka sample chhota hai, ye pakka saboot ya trade advice nahi hai.")
 
 
+# ---------------- Claude Sonnet 5.5 se analysis ----------------
+AI_MODEL = "claude-sonnet-5-5"
+AI_SYSTEM = ("Tum Indian market ke option chain data ko samjhane wale sahayak ho. Jawab aasaan Hinglish/Hindi mein, chhota aur saaf do. "
+             "Sirf diye gaye data se bolo; jo data mein nahi hai wo mat gadho. Support, resistance, OI badlav aur risk batao. "
+             "Pakka buy/sell signal mat do aur yaad dilao ki ye salah nahi, sirf analysis hai.")
+
+
+def secret_value(name):
+    try:
+        return st.secrets.get(name)
+    except Exception:
+        return None
+
+
+def ai_request(job, key, prompt):
+    """Background thread mein chalta hai, taaki 1 second wala refresh call ko na roke. Yahan koi st.* nahi."""
+    try:
+        r = requests.post("https://api.anthropic.com/v1/messages",
+                          headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                          json={"model": AI_MODEL, "max_tokens": 3000, "system": AI_SYSTEM,
+                                "thinking": {"type": "between_tools"}, "output_config": {"effort": "low"},
+                                "messages": [{"role": "user", "content": prompt}]},
+                          timeout=90)
+        body = r.json()
+        if r.status_code != 200:
+            job["error"] = f"API error {r.status_code}: {(body.get('error') or {}).get('message', '')}"
+            return
+        text = "".join(b.get("text", "") for b in body.get("content", []) if b.get("type") == "text").strip()
+        stop = body.get("stop_reason")
+        if stop == "refusal":
+            job["error"] = "Is sawaal ka jawab model ne nahi diya. Sawaal badal kar poochhein."
+        elif not text:
+            job["error"] = "Khali jawab aaya, dobara try karein."
+        else:
+            job["text"] = text + ("\n\n(Jawab lambai ki wajah se adhoora hai.)" if stop == "max_tokens" else "")
+    except Exception as e:
+        job["error"] = f"Call fail hui: {type(e).__name__}"
+    finally:
+        job["done"] = True
+
+
+def render_ai(df, spot, ana, inst, expiry):
+    key = secret_value("ANTHROPIC_API_KEY")
+    if not key:
+        st.info('Streamlit ke Secrets mein ANTHROPIC_API_KEY = "..." daalein (aur AI_PIN = "..." bhi).')
+        return
+    pin = secret_value("AI_PIN")
+    typed = st.text_input("AI PIN", type="password", key="ai_pin") if pin else ""
+    q = st.text_input("Sawaal (khali chhodo to poora analysis)", key="ai_q")
+    job = st.session_state.get("ai_job")
+    busy = bool(job and not job["done"])
+    if st.button("🤖 Sonnet 5.5 se poochho", key="ai_go", disabled=busy):
+        if pin and typed != str(pin):
+            st.warning("PIN galat hai.")
+        else:
+            sup, res = ana.get("demand"), ana.get("supply")
+            prompt = (f"Instrument: {inst}\nExpiry: {expiry}\nData ka samay (IST): {ist_now():%d-%m-%Y %H:%M}\nSpot: {spot}\n"
+                      f"Max pain: {ana.get('max_pain')}\n"
+                      f"Support strike: {sup['primary']['strike'] if sup else '-'}\n"
+                      f"Resistance strike: {res['primary']['strike'] if res else '-'}\n\n"
+                      f"Option chain (CSV):\n{df.to_csv(index=False, float_format='%.2f')}\n"
+                      f"Sawaal: {q.strip() or 'Is data ka analysis karo.'}")
+            job = st.session_state["ai_job"] = {"done": False, "at": f"{ist_now():%H:%M}"}
+            threading.Thread(target=ai_request, args=(job, key, prompt), daemon=True).start()
+    if not job:
+        return
+    if not job["done"]:
+        st.caption("⏳ Sonnet 5.5 soch raha hai…")
+        st.button("Jawab dekho", key="ai_check")          # auto refresh band ho tab kaam aata hai
+    elif "error" in job:
+        st.warning(job["error"])
+    else:
+        st.caption(f"{job['at']} IST ke data par jawab")
+        st.markdown(job["text"])
+
+
 def render_voice_controls(text, events, alerts=()):
     """Bolkar batao, ElevenLabs, Mute/Unmute + naye event/break alert par apne aap bolna.
     Har refresh par utne hi element bante hain, isliye neeche ka chart/table hilta ya reload nahi hota."""
@@ -3355,6 +3433,8 @@ def render_page():
                 render_day_data(df, spot, inst_name, expiry_date)
             except Exception as _e:
                 st.caption(f"Data save nahi hua: {_e}")
+        with st.expander("🤖 AI Analysis (Claude Sonnet 5.5)", expanded=False):
+            render_ai(df, spot, ana, inst_name, expiry_date)
         with st.expander("🧪 Backtest", expanded=False):
             render_backtest()
 
