@@ -258,11 +258,6 @@ if auto_refresh:
         st.sidebar.caption("⚠️ 1-4 sec par Upstox ki limit ya slow net se dikkat ho to 5+ rakhein.")
 break_step = st.sidebar.number_input("🔔 Break ke baad OI/Volume % kitna badhe to bole", 1.0, 50.0, 3.0, 1.0)
 zone_cap = st.sidebar.number_input("📏 Match zone ki max range (points, 0 = poori candle)", 0, 500, 25, 5)
-zone_min = st.sidebar.number_input("📏 Match zone ki min range / bottom (points, 0 = koi minimum nahi)", 0, 500, 8, 1)
-vol_zone = st.sidebar.checkbox("🌊 Auto zone chaudai volatility (ATR) se badle", value=True,
-                               help="Zone chaudai 0 (auto) ho to: 15 min ATR x 0.3, par neeche wale min% aur upar wale max% ke beech hi. Shaant market mein patla, tez mein chauda.")
-vol_min_pct = st.sidebar.number_input("Auto zone minimum (spot ka %)", 0.01, 1.0, 0.04, 0.01)
-vol_max_pct = st.sidebar.number_input("Auto zone maximum (spot ka %)", 0.02, 2.0, 0.12, 0.01)
 if st.sidebar.button("🔄 Refresh now"):
     st.cache_data.clear()
 
@@ -628,20 +623,25 @@ def plain_cell(text, bg, bold=False):
     return f'<td style="background-color:{bg};{w}">{text}</td>'
 
 
-def ltp_cell(ltp, bg, is_call, strike, spot, bp=None):
+def ltp_cell(ltp, bg, is_call, strike, spot, vpct=None):
     """LTP ke neeche do label: 1) INT = Intrinsic, 2) TV = Time value (LTP - INT).
-    Call: INT = max(Spot - Strike, 0); Put: INT = max(Strike - Spot, 0). TV negative ho to '—'."""
+    Call: INT = max(Spot - Strike, 0); Put: INT = max(Strike - Spot, 0). TV negative ho to '—'.
+    vpct = is strike ka Volume poori chain ke sabse zyada Volume ka kitna % (100% = sabse zyada trade, 🔥)."""
     intrinsic = max(float(spot) - float(strike), 0.0) if is_call else max(float(strike) - float(spot), 0.0)
     tv = float(ltp) - intrinsic
     tv_txt = f"TV {tv:.1f}" if tv >= 0 else "TV —"
-    return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}'
+    vol_html, ring = "", ""
+    if vpct is not None:
+        vp = float(vpct)
+        cls = "hi" if vp >= 99.5 else "mid" if vp >= 74.5 else "cy" if vp >= 59.5 else ""
+        icon = "🔥 " if vp >= 99.5 else ""
+        vol_html = (f'<div class="pb {cls}" title="Is LTP wale option ka Volume poori chain ke sabse zyada ka {pct_s(vp)}">'
+                    f'{icon}VOL {pct_s(vp)}</div>')
+        if vp >= 99.5:
+            ring = f"box-shadow:inset 0 0 0 2px {HI_COLOR};"       # sabse zyada trade wale LTP par mota border
+    return (f'<td style="background-color:{bg};font-weight:700;{ring}">{float(ltp):.2f}'
             f'<div style="font-size:9px;font-weight:600;color:#64748b">INT {intrinsic:.1f}</div>'
-            f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div>'
-            + (f'<div style="font-size:9px;font-weight:700;color:{"#15803d" if bp[0] >= 60 else "#b91c1c" if bp[0] <= 40 else "#64748b"}">'
-               f'{"🛒 " if bp[1] else ""}Buy {bp[0]:.0f}%</div>' if bp else "")
-            + '</td>')
-
-
+            f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div>{vol_html}</td>')
 
 
 def shift_header_html(sh, side):
@@ -697,15 +697,6 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
                 f'<span class="chip l" title="{_tip}">💧 LIQ {lq["score"]:.0f}% · {lq["side"]}</span>')
         tags.setdefault(ana["max_pain"], []).append('<span class="chip m">🎯 MAX PAIN</span>')
 
-    _bf = (st.session_state.get("buy_flow") or {}).get("d") or {}
-    _top_bf = max(_bf, key=lambda k_: _bf[k_]["buy"], default=None) if _bf else None
-
-    def _bp(strike, side):
-        e_ = _bf.get((float(strike), side))
-        if not e_ or e_["buy"] + e_["sell"] <= 0:
-            return None
-        return (100.0 * e_["buy"] / (e_["buy"] + e_["sell"]), (float(strike), side) == _top_bf)
-
     ITM, NORM = "#fff7cc", "#ffffff"
     ncols = 7 if compact else (13 if show_summary else 11)
     rows, spot_done = [], False
@@ -739,7 +730,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             f'<tr class="{"atm" if is_atm else ""}">'
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
             + ("" if compact else plain_cell(_iv_txt(r["Call IV"]), cbg))
-            + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot, _bp(s, "CE")))
+            + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot, r["Call Vol"] / mx["Call Vol"] * 100))
             + chg_cell(r["Call OI Chg"], cbg)
             + bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red")
             + bar_cell(fmt_vol(r["Call Vol"]), r["Call Vol"] / mx["Call Vol"] * 100, cbg, "rgba(251,146,60,.35)", "to left", "red")
@@ -751,7 +742,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             + bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green")
             + bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green")
             + chg_cell(r["Put OI Chg"], pbg)
-            + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot, _bp(s, "PE")))
+            + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot, r["Put Vol"] / mx["Put Vol"] * 100))
             + zone_td
             + pcr_td
             + ("" if compact else plain_cell(_iv_txt(r["Put IV"]), pbg))
@@ -2346,6 +2337,21 @@ def render_past_chain(df, n, day, t_clock):
     components.html(push_html("table", {"html": body}), height=0)
 
 
+def max_volume_ltp_txt(df):
+    """Poori chain mein jis Call aur Put mein sabse zyada Volume (trade) hai: strike, LTP aur Volume."""
+    parts = []
+    for side, icon in (("Call", "🔴"), ("Put", "🟢")):
+        try:
+            vols = df[f"{side} Vol"].astype(float)
+            if vols.empty or vols.max() <= 0:
+                continue
+            r = df.loc[vols.idxmax()]
+            parts.append(f"{icon} {side} {fs(r['Strike'])} · LTP {float(r[f'{side} LTP']):.2f} · Vol {fmt_vol(r[f'{side} Vol'])} (100%)")
+        except Exception:
+            continue
+    return ("🔥 Sabse zyada trade: " + "  |  ".join(parts)) if parts else ""
+
+
 def render_table(df, spot, n, ana, show_summary, label, height):
     components.html(table_shell_html(), height=height, scrolling=True)
     vm_txt = None
@@ -2359,6 +2365,9 @@ def render_table(df, spot, n, ana, show_summary, label, height):
                                      "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
                                      "res": float(_lv_out["supply"]) if _lv_out.get("supply") is not None else None}
     components.html(push_html("table", {"html": _tbl}), height=0)
+    _mv = max_volume_ltp_txt(df)
+    if _mv:
+        st.caption(_mv)
     _sh = st.session_state.get("shift")
     if _sh and _sh.get("inst") == inst_name and _sh.get("exp") == expiry_date:
         if _sh.get("error"):
@@ -3270,21 +3279,7 @@ def render_page():
     else:
         zp_state = st.session_state.get("zone_prev") or {}
         prev_z = zp_state.get("z") if (zp_state.get("inst") == inst_name and zp_state.get("exp") == expiry_date) else None
-        zp_eff = dict(zone_pts)
-        if vol_zone and (zp_eff["supply"] <= 0 or zp_eff["demand"] <= 0):
-            try:
-                if chart_day == date.today():
-                    _vc, _s1, _e1 = fetch_candles(inst_key)
-                else:
-                    _vc, _s1, _e1 = fetch_candles_for_day(inst_key, chart_day)
-                _vw = vol_zone_width(_vc, spot)
-            except Exception:
-                _vw = None
-            if _vw:
-                for _sd in ("supply", "demand"):
-                    if zp_eff[_sd] <= 0:                   # sirf auto (0) wali side; manual points ko chhedna nahi
-                        zp_eff[_sd] = _vw
-        ana = analyze(df, spot, zp_eff, prev_z)
+        ana = analyze(df, spot, zone_pts, prev_z)
         _vitems = zone_items(ana, breached=st.session_state.get("breaches"))
         _vlines = [l_ for l_ in level_lines(ana, spot) if str(l_[0]).startswith("LIQ")]
         _voc = st.session_state.get("oc_levels") or {}
@@ -3321,11 +3316,6 @@ def render_page():
                   for b_ in ("vol", "oi") for sd in ("supply", "demand") if ana["zone_sets"][b_][sd]},
         }
         supply, demand = ana["supply"], ana["demand"]
-        if not is_past:
-            try:
-                update_buy_flow(df, inst_name, expiry_date)
-            except Exception:
-                pass
 
         if focus_mode:
             st.markdown("<style>.block-container{padding-top:0.3rem !important;padding-bottom:0 !important;}.stApp h1,.stApp [data-testid=stCaptionContainer]{display:none !important;}</style>", unsafe_allow_html=True)
@@ -3359,11 +3349,6 @@ def render_page():
             render_poi_panel(df, spot, ana)
         except Exception as _e:
             st.caption(f"POI panel nahi bana: {_e}")
-        if not is_past:
-            try:
-                render_buy_flow_panel(df, spot)
-            except Exception as _e:
-                st.caption(f"Buying panel nahi bana: {_e}")
         if not is_past:
             try:
                 render_day_data(df, spot, inst_name, expiry_date)
@@ -3643,26 +3628,6 @@ def with_prev_days(candles):
     return pd.concat([prev, new], ignore_index=True)
 
 
-ATR_K = 0.3   # auto zone chaudai = 15 min ATR x ATR_K (phir min/max % ke beech clamp)
-
-
-def vol_zone_width(candles, spot):
-    """Volatility (15 min ATR) se zone chaudai. Bottom = spot x min%, top = spot x max%. Data kam ho to None (purana 0.06% chalega)."""
-    if candles is None or candles.empty:
-        return None
-    c15 = resample_candles(with_prev_days(candles), 15).reset_index(drop=True)
-    if len(c15) < 15:
-        return None
-    h, l, cl = (c15[k].astype(float) for k in ("high", "low", "close"))
-    tr = pd.concat([h - l, (h - cl.shift()).abs(), (l - cl.shift()).abs()], axis=1).max(axis=1)
-    atr = float(tr.rolling(14).mean().iloc[-1])
-    if not atr == atr or atr <= 0:
-        return None
-    lo_w, hi_w = float(spot) * vol_min_pct / 100, float(spot) * vol_max_pct / 100
-    w = min(max(atr * ATR_K, lo_w), hi_w)
-    return round(w) if w >= 1 else round(w, 2)
-
-
 def chart_zones_15m(candles):
     """Chart ke zones: 15 min candles par detect_ob (bull = demand, bear = supply). Sirf jo abhi tak touch na hue (fresh)."""
     if candles is None or candles.empty:
@@ -3679,12 +3644,6 @@ def chart_zones_15m(candles):
                 lo = hi - cap                              # demand: upar ka hissa (price pehle yahin aata hai)
             else:
                 hi = lo + cap                              # supply: neeche ka hissa
-        fl = globals().get("zone_min", 0)
-        if fl and hi - lo < fl:                            # bottom: bahut patli candle ho to bhi itni chaudai
-            if kind == "bull":
-                lo = hi - fl                               # demand: upar ka kinara fix, neeche badhao
-            else:
-                hi = lo + fl                               # supply: neeche ka kinara fix, upar badhao
         out.append({"type": "demand" if kind == "bull" else "supply", "lo": lo, "hi": hi})
     return out
 
@@ -3794,75 +3753,6 @@ def render_poi_panel(df, spot, ana):
                     f"Abhi koi match nahi ({len(zones)} chart zone mile, par top OI / POI strike unke paas nahi).</div>",
                     unsafe_allow_html=True)
     st.caption("Sirf support tool, trade advice nahi. Levels ATM ke ±" + str(n_strikes) + " strikes se.")
-
-
-def update_buy_flow(df, inst_name, expiry):
-    """Har strike (CE/PE) par buying/selling ka anumaan: volume badhne par LTP upar gaya (ya ask par) to BUY, neeche gaya (ya bid par) to SELL.
-    Ye exact nahi, tick-rule ka anumaan hai; page khulne ke baad se jodta rehta hai."""
-    key = (inst_name, str(expiry), date.today().isoformat())
-    bf = st.session_state.get("buy_flow")
-    if not bf or bf.get("key") != key:
-        bf = {"key": key, "d": {}, "since": (datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime("%H:%M")}
-        st.session_state["buy_flow"] = bf
-    d = bf["d"]
-    for _, r in df.iterrows():
-        for side, c in (("CE", "Call"), ("PE", "Put")):
-            ltp = float(r[f"{c} LTP"] or 0)
-            vol = float(r[f"{c} Vol"] or 0)
-            if ltp <= 0:
-                continue
-            k = (float(r["Strike"]), side)
-            e = d.get(k)
-            if e is None:
-                d[k] = {"buy": 0.0, "sell": 0.0, "ltp": ltp, "vol": vol, "dir": 0}
-                continue
-            dv = vol - e["vol"]
-            if dv > 0:
-                bid, ask = float(r[f"{c} Bid"] or 0), float(r[f"{c} Ask"] or 0)
-                if ltp > e["ltp"]:
-                    dr = 1
-                elif ltp < e["ltp"]:
-                    dr = -1
-                elif ask > 0 and ltp >= ask:
-                    dr = 1
-                elif bid > 0 and ltp <= bid:
-                    dr = -1
-                else:
-                    dr = e["dir"]
-                if dr > 0:
-                    e["buy"] += dv
-                elif dr < 0:
-                    e["sell"] += dv
-                else:
-                    e["buy"] += dv / 2
-                    e["sell"] += dv / 2
-                if dr:
-                    e["dir"] = dr
-            e["ltp"], e["vol"] = ltp, vol
-
-
-def render_buy_flow_panel(df, spot, top_n=5):
-    bf = st.session_state.get("buy_flow") or {}
-    rows = []
-    for (k, side), e in (bf.get("d") or {}).items():
-        tot = e["buy"] + e["sell"]
-        if tot > 0:
-            rows.append((k, side, e["ltp"], e["buy"], e["sell"], 100.0 * e["buy"] / tot))
-    if not rows:
-        st.caption("🛒 Buying flow: data jama ho raha hai (kuch refresh ke baad dikhega).")
-        return
-    rows.sort(key=lambda x: -x[3])
-    top = rows[:top_n]
-    k, side, ltp, b, s_, pct = top[0]
-    dark = st.session_state.get("theme_dark", False)
-    bg, fg, bd = ("#1e293b", "#e5e7eb", "#334155") if dark else ("#f0fdf4", "#111827", "#bbf7d0")
-    st.markdown(f"<div style='background:{bg};color:{fg};border:1px solid {bd};border-radius:10px;padding:8px 12px;font-size:14px'>"
-                f"<b>🛒 Sabse zyada buying:</b> {fs(k)} {side} @ LTP {ltp:,.2f} "
-                f"<span style='opacity:.8'>(Buy {pct:.0f}% | {int(b):,} qty)</span></div>", unsafe_allow_html=True)
-    tbl = pd.DataFrame([{"Strike": fs(k_), "Type": sd, "LTP": f"{l_:,.2f}", "Buy qty": f"{int(b_):,}",
-                         "Sell qty": f"{int(s2):,}", "Buy %": f"{p_:.0f}%"} for k_, sd, l_, b_, s2, p_ in top])
-    st.markdown(html_table(tbl, dark), unsafe_allow_html=True)
-    st.caption(f"{bf.get('since', '')} se ab tak ka anumaan (LTP/bid-ask direction se), exact buy/sell nahi. Page reload par dobara shuru hota hai.")
 
 
 def html_table(df, dark):
