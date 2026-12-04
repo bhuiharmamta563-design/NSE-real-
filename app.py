@@ -1278,7 +1278,7 @@ function obFit(){
   return [lo - pad, hi + pad];
 }
 function drawPrice(){
-  var ZS0 = poiOn ? [] : D.zones;   // POI on: sirf POI wale zone dikhein, baaki sab pattiyan (OB, 15 point wali) chhup jayein
+  var ZS0 = poiOn ? D.zones.filter(function(z){ return z.short !== 'OB'; }) : D.zones;   // POI on: OB BULL / OB BEAR chhup jate hain
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
   var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
   LN = LN.concat(poiLine());
@@ -3617,10 +3617,23 @@ def poi_levels(df, spot, ana, n=None):
             "fresh_call": fresh_c, "fresh_put": fresh_p}
 
 
+def with_prev_days(candles):
+    """Subah ke time aaj ki candles kam hoti hain, isliye zone ke liye pichle dino ki 1-minute candles bhi jodo."""
+    if candles is None or candles.empty:
+        return candles
+    day = candles["time"].iloc[-1].date()
+    prev = fetch_hist_range(inst_key, "1minute", day - timedelta(days=7), day - timedelta(days=1))
+    if prev.empty:
+        return candles
+    new = candles[candles["time"].dt.date > prev["time"].iloc[-1].date()]
+    return pd.concat([prev, new], ignore_index=True)
+
+
 def chart_zones_15m(candles):
     """Chart ke zones: 15 min candles par detect_ob (bull = demand, bear = supply). Sirf jo abhi tak touch na hue (fresh)."""
     if candles is None or candles.empty:
         return []
+    candles = with_prev_days(candles)
     c15 = resample_candles(candles, 15).reset_index(drop=True)
     if len(c15) < 10:
         return []
@@ -3730,6 +3743,10 @@ def render_poi_panel(df, spot, ana):
                     f"<div style='display:flex;gap:6px;margin-top:4px;align-items:stretch'>"
                     + col("DEMAND", "🟢 DEMAND", ok_bg, "#16a34a") + col("SUPPLY", "🔴 SUPPLY", no_bg, "#dc2626")
                     + "</div></div>", unsafe_allow_html=True)
+    else:
+        st.markdown(f"<div style='color:{fg};font-size:13px;margin-top:6px'>✅ <b>Chain + chart match</b><br>"
+                    f"Abhi koi match nahi ({len(zones)} chart zone mile, par top OI / POI strike unke paas nahi).</div>",
+                    unsafe_allow_html=True)
     st.caption("Sirf support tool, trade advice nahi. Levels ATM ke ±" + str(n_strikes) + " strikes se.")
 
 
