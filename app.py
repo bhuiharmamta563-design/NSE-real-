@@ -261,6 +261,7 @@ if auto_refresh:
         st.sidebar.caption("⚠️ 1-4 sec par Upstox ki limit ya slow net se dikkat ho to 5+ rakhein.")
 break_step = st.sidebar.number_input("🔔 Break ke baad OI/Volume % kitna badhe to bole", 1.0, 50.0, 3.0, 1.0)
 zone_cap = st.sidebar.number_input("📏 Match zone ki max range (points, 0 = poori candle)", 0, 500, 25, 5)
+am_min = st.sidebar.number_input("🌅 Subah ka high/low kitne minute ka (liquidity)", 15, 120, 30, 15)
 if st.sidebar.button("🔄 Refresh now"):
     st.cache_data.clear()
 
@@ -627,6 +628,27 @@ def liquidity_areas(c, spot, tol, keep=2, pivot=2):
     return out
 
 
+def session_liquidity(c, minutes=30):
+    """Din ka high/low + subah (pehle `minutes`) ka high/low. Subah ka level baad mein toota ho to kab aur kaise:
+    sweep = sirf wick bahar gayi, candle wapas andar band hui (liquidity li gayi); toota = candle bahar band hui."""
+    c = c.reset_index(drop=True)
+    if c.empty:
+        return None
+    t0 = c["time"].iloc[0]
+    am = c[c["time"] < t0 + pd.Timedelta(minutes=minutes)]
+    rest = c.iloc[len(am):]
+    out = {"day_high": float(c["high"].max()), "day_low": float(c["low"].min()),
+           "am_high": float(am["high"].max()), "am_low": float(am["low"].min()),
+           "am_high_hit": None, "am_low_hit": None}
+    for key, cond, back in (("am_high_hit", lambda r_: r_.high > out["am_high"], lambda r_: r_.close <= out["am_high"]),
+                            ("am_low_hit", lambda r_: r_.low < out["am_low"], lambda r_: r_.close >= out["am_low"])):
+        for r_ in rest.itertuples():
+            if cond(r_):
+                out[key] = {"time": r_.time, "sweep": bool(back(r_))}
+                break
+    return out
+
+
 def pcr_window(df, spot, n):
     d = df.sort_values("Strike").reset_index(drop=True)
     ai = int((d["Strike"] - spot).abs().idxmin())
@@ -636,7 +658,7 @@ def pcr_window(df, spot, n):
     return (ratio(v["Put OI"].sum(), v["Call OI"].sum()), ratio(v["Put Vol"].sum(), v["Call Vol"].sum()), rows)
 
 
-def all_in_one_svg(c, spot, vi, poi, oi_r, oi_s, liq, pcr, title):
+def all_in_one_svg(c, spot, vi, poi, oi_r, oi_s, liq, pcr, title, sess=None):
     """c = 5 minute candles. Pure SVG (koi extra library nahi)."""
     W, left, right, top, ph = 1000, 10, 760, 50, 560
     c = c.reset_index(drop=True)
@@ -651,8 +673,30 @@ def all_in_one_svg(c, spot, vi, poi, oi_r, oi_s, liq, pcr, title):
     for _, v, _c in levels:
         if lo - near < v < hi + near:
             lo, hi = min(lo, v - pad / 2), max(hi, v + pad / 2)
+    # Jo level chart ki range ke bahar hain unki list pehle nikalo (upar wale chart ke upar header mein, niche wale niche)
+    off_up, off_dn = [], []
+    def _off(txt, col, a_, b_=None):
+        b_ = a_ if b_ is None else b_
+        if a_ > hi:
+            off_up.append((a_, txt, col))
+        elif b_ < lo:
+            off_dn.append((a_, txt, col))
+    if vi:
+        for key, name, col in (("supply", "VI SUPPLY", "#db2777"), ("demand", "VI DEMAND", "#0d9488")):
+            for i, (a_, b_) in enumerate(vi[key]["zones"], 1):
+                _off(f"{name} {i}  {a_:,.0f}-{b_:,.0f}", col, a_, b_)
+    _m = {}
+    for name, v, col in levels:
+        _m.setdefault(float(v), [[], col])[0].append(name)
+    for v, (names, col) in _m.items():
+        if not (lo <= v <= hi):
+            _off(f"{' + '.join(names)}  {v:,.0f}", col, v)
+    off_up.sort(key=lambda t_: t_[0])
+    hdr_rows = (len(off_up) + 1) // 2
+    top = 50 + (32 + 22 * hdr_rows if off_up else 0)
     Y = lambda p: top + (hi - p) / (hi - lo) * ph
     o = []
+    boxes = []                       # chart ke andar bade label: (y, text, color)
     def text(x, y, t, col="#111827", size=12, anchor="start", bold=True):
         o.append(f'<text x="{x:.1f}" y="{y:.1f}" fill="{col}" font-size="{size}" text-anchor="{anchor}" '
                  f'font-weight="{700 if bold else 400}" font-family="sans-serif">{t}</text>')
@@ -661,18 +705,38 @@ def all_in_one_svg(c, spot, vi, poi, oi_r, oi_s, liq, pcr, title):
             return
         y1, y2 = Y(min(b, hi)), Y(max(a, lo))
         o.append(f'<rect x="{left}" y="{y1:.1f}" width="{right - left}" height="{max(y2 - y1, 3):.1f}" fill="{col}" fill-opacity="{opacity}"/>')
-        text(right + 6, (y1 + y2) / 2 + 4, lab, col, 11)
+        if lab:
+            text(right + 6, (y1 + y2) / 2 + 4, lab, col, 11)
     off = []
     if vi:
         for key, name, col in (("supply", "VI SUPPLY", "#db2777"), ("demand", "VI DEMAND", "#0d9488")):
             for i, (a, b) in enumerate(vi[key]["zones"], 1):
-                if b < lo or a > hi:
-                    off.append(f"{name} {i}: {a:,.0f}-{b:,.0f}")
                 band(a, b, col, f"{name} {i} {a:,.0f}-{b:,.0f}", 0.25)
     for q in liq:
         col = "#7c3aed" if q["kind"] == "buy" else "#ea580c"
-        nm = "BUY LIQ" if q["kind"] == "buy" else "SELL LIQ"
-        band(q["lo"] - 2, q["hi"] + 2, col, f"{nm} {q['lo']:,.0f}-{q['hi']:,.0f} (x{q['n']})", 0.35)
+        nm = "BUY SIDE LIQUIDITY" if q["kind"] == "buy" else "SELL SIDE LIQUIDITY"
+        band(q["lo"] - 2, q["hi"] + 2, col, "", 0.35)
+        boxes.append((Y((q["lo"] + q["hi"]) / 2), f"{nm} {q['lo']:,.0f}-{q['hi']:,.0f} "
+                      f"(barabar {'high' if q['kind'] == 'buy' else 'low'} x{q['n']})", col))
+    # Subah ka high/low (sweep) aur din ka high/low
+    if sess:
+        tol_ = max(spot * 0.0001, 0.05)
+        def _hit(h_):
+            if not h_:
+                return "abhi tak nahi toota (liquidity wahin hai)"
+            return f"{h_['time']:%H:%M} baje " + ("toota (sweep)" if h_["sweep"] else "toota (candle bahar band)")
+        for nm, v, hit, col, day_nm in (("Subah ka high", sess["am_high"], sess["am_high_hit"], "#7c3aed", "DIN KA HIGH"),
+                                       ("Subah ka low", sess["am_low"], sess["am_low_hit"], "#334155", "DIN KA LOW")):
+            day_v = sess["day_high"] if day_nm == "DIN KA HIGH" else sess["day_low"]
+            if lo <= v <= hi:
+                o.append(f'<line x1="{left}" x2="{right}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{col}" stroke-width="1.5"/>')
+                if abs(day_v - v) <= tol_:
+                    boxes.append((Y(v), f"{day_nm} {v:,.0f} = {nm} {_hit(hit)}", col))
+                else:
+                    boxes.append((Y(v), f"{nm} {v:,.0f}: {_hit(hit)}", col))
+            if abs(day_v - v) > tol_ and lo <= day_v <= hi:
+                o.append(f'<line x1="{left}" x2="{right}" y1="{Y(day_v):.1f}" y2="{Y(day_v):.1f}" stroke="#c2410c" stroke-width="1.2" stroke-dasharray="3 3"/>')
+                boxes.append((Y(day_v), f"{day_nm} {day_v:,.0f}", "#c2410c"))
     merged = {}
     for name, v, col in levels:
         merged.setdefault(float(v), [[], col])[0].append(name)
@@ -681,8 +745,6 @@ def all_in_one_svg(c, spot, vi, poi, oi_r, oi_s, liq, pcr, title):
         if lo <= v <= hi:
             o.append(f'<line x1="{left}" x2="{right}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{col}" stroke-width="2" stroke-dasharray="8 4"/>')
             text(left + 4, Y(v) - 4, lab, col)
-        else:
-            off.append(lab)
     n = max(len(c), 75)
     step = (right - left) / n
     for i, r in enumerate(c.itertuples()):
@@ -695,18 +757,31 @@ def all_in_one_svg(c, spot, vi, poi, oi_r, oi_s, liq, pcr, title):
             text(x, top + ph + 16, f"{r.time:%H:%M}", "#475569", 11, "middle", False)
     o.append(f'<line x1="{left}" x2="{right}" y1="{Y(spot):.1f}" y2="{Y(spot):.1f}" stroke="#f97316" stroke-width="1.5"/>')
     text(right - 4, Y(spot) + 14, f"SPOT {spot:,.2f}", "#f97316", 12, "end")
+    # bade label: overlap na ho isliye upar se niche 22px ka gap rakhkar lagao
+    bx, last_y = left + (right - left) * 0.30, -1e9
+    for by, bt, bc in sorted(boxes, key=lambda t_: t_[0]):
+        by = max(by - 11, last_y + 22, top + 2)
+        bw_ = len(bt) * 7.3 + 12
+        o.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bw_:.1f}" height="19" fill="#ffffff" fill-opacity="0.78" stroke="{bc}" stroke-width="1"/>')
+        text(bx + 6, by + 14, bt, bc, 12)
+        last_y = by
     for k in range(6):
         p = lo + (hi - lo) * k / 5
         text(W - 6, Y(p) + 4, f"{p:,.0f}", "#475569", 11, "end", False)
     text(left, 20, title, size=16)
     oi_p, vol_p, rows = pcr
     text(left, 40, f"OI PCR {oi_p:.2f}  |  Volume PCR {vol_p:.2f}", "#1d4ed8", 13)
+    if off_up:
+        o.append(f'<rect x="{left}" y="50" width="{right - left}" height="{32 + 22 * hdr_rows - 4}" fill="#f8fafc"/>')
+        text(left + 8, 70, "Chart ke upar (price yahan tak nahi pahucha):", "#111827", 13)
+        for j, (_, t_, c_) in enumerate(reversed(off_up)):          # sabse door wala pehle
+            text(left + 8 + 370 * (j % 2), 92 + 22 * (j // 2), t_, c_, 13)
     y = top + ph + 40
-    if off:
-        text(left, y, "Chart ke bahar:", "#374151", 12)
-        for j, t_ in enumerate(off):
-            text(left + 10 + 330 * (j % 3), y + 18 * (j // 3 + 1), t_, "#374151", 12)
-        y += 18 * ((len(off) + 2) // 3)
+    if off_dn:
+        text(left, y, "Chart ke niche (price yahan tak nahi pahucha):", "#374151", 12)
+        for j, (_, t_, c_) in enumerate(sorted(off_dn, key=lambda t_: -t_[0])):
+            text(left + 10 + 330 * (j % 3), y + 18 * (j // 3 + 1), t_, c_, 12)
+        y += 18 * ((len(off_dn) + 2) // 3)
     # strike wise PCR (3 par cap)
     base, bh = y + 150, 100
     text(left, y + 28, "Strike wise PCR (hara: 1 se upar = support, laal: 1 se niche = resistance)")
@@ -742,8 +817,9 @@ def render_all_in_one(df, spot, ana):
     lv = poi_levels(df, spot, ana, n_strikes)
     vi = ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV"))
     liq = liquidity_areas(c5, spot, max(spot * 0.0006, 0.05))
+    sess = session_liquidity(c5, int(am_min))
     svg = all_in_one_svg(c5, spot, vi, lv["poi"], lv["top_call"][0], lv["top_put"][0], liq,
-                         pcr_window(df, spot, n_strikes), f"{inst_name} 5 min · {day:%d-%m-%Y}")
+                         pcr_window(df, spot, n_strikes), f"{inst_name} 5 min · {day:%d-%m-%Y}", sess)
     b64 = base64.b64encode(svg.encode("utf-8")).decode()
     st.markdown(f'<div style="overflow-x:auto"><img src="data:image/svg+xml;base64,{b64}" style="width:100%;min-width:700px"/></div>',
                 unsafe_allow_html=True)
