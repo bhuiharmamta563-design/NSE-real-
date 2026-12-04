@@ -3014,44 +3014,6 @@ def advanced_alerts(df, key, now=None):
     return shift_alerts(df, key, now) + fake_breakout_alerts(hist, key, now)
 
 
-def advanced_panel_html(key, dark, now=None):
-    """OI speed table + shifting aur breakout ki jaankari. Lines hamesha utni hi, taaki screen na hile."""
-    now = time.time() if now is None else now
-    hist = oi_history_store().get(key) or []
-    fg = "#e5e7eb" if dark else "#111827"
-    bd = "#334155" if dark else "#e5e7eb"
-    blocks = ""
-    for mins in (5, 15):
-        old = snap_ago(hist, now, mins * 60)
-        rows = ""
-        for idx, label in ((0, "Call OI"), (1, "Put OI")):
-            up, down = [], []
-            if old:
-                cur = hist[-1]["d"]
-                ch = sorted(((cur[k][idx] - old["d"][k][idx], k) for k in cur if k in old["d"]), reverse=True)
-                up = [c for c in ch if c[0] > 0][:2]
-                down = [c for c in ch[::-1] if c[0] < 0][:2]
-            for arrow, items, col in (("▲", up, "#16a34a"), ("▼", down, "#dc2626")):
-                txt = " &nbsp; ".join(f"<b>{k:,.0f}</b> {v / 1e5:+.1f}L" for v, k in items) or "—"
-                rows += (f"<div style='display:flex;justify-content:space-between;gap:8px;white-space:nowrap;overflow:hidden'>"
-                         f"<span style='color:{col}'>{arrow} {label}</span><span>{txt}</span></div>")
-        if old:
-            head = f"{mins} minute"
-        else:
-            have = int((now - hist[0]["t"]) // 60) if hist else 0
-            head = f"{mins} minute (data jama ho raha hai: {min(have, mins)}/{mins})"
-        blocks += f"<div style='margin-top:6px'><b>{head}</b>{rows}</div>"
-    sw = st.session_state.get("shift_watch") or {}
-    log = sw.get("log", []) if sw.get("key") == key else []
-    fw = st.session_state.get("fake_watch") or {}
-    last = fw.get("last", "") if fw.get("key") == key else ""
-    return (f"<div style='border:1px solid {bd};border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.6;color:{fg};margin:8px 0'>"
-            f"<b>⚡ OI Speed</b>{blocks}"
-            f"<div style='margin-top:6px;border-top:1px solid {bd};padding-top:4px'><b>🔀 Shifting:</b> "
-            f"{' | '.join(log[::-1][:3]) or 'abhi koi nahi'}</div>"
-            f"<div><b>🚧 Breakout:</b> {last or 'abhi koi nahi'}</div></div>")
-
-
 # ---------------- Aaj ka option chain record (sirf ek din, naya din hote hi purana saaf) ----------------
 @st.cache_resource
 def day_rec_state():
@@ -3361,7 +3323,6 @@ def render_page():
         except Exception as _e:
             st.caption(f"POI panel nahi bana: {_e}")
         if not is_past:
-            st.markdown(advanced_panel_html(_akey, _dark()), unsafe_allow_html=True)
             try:
                 render_day_data(df, spot, inst_name, expiry_date)
             except Exception as _e:
