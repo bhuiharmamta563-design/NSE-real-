@@ -289,6 +289,8 @@ def fetch_option_chain(inst_key, expiry):
                 "Call LTP": cm.get("ltp", 0),
                 "Call Bid": cm.get("bid_price", 0), "Call Ask": cm.get("ask_price", 0),
                 "Put Bid": pm.get("bid_price", 0), "Put Ask": pm.get("ask_price", 0),
+                "Call Bid Qty": cm.get("bid_qty", 0), "Call Ask Qty": cm.get("ask_qty", 0),
+                "Put Bid Qty": pm.get("bid_qty", 0), "Put Ask Qty": pm.get("ask_qty", 0),
                 "Strike": item.get("strike_price"),
                 "Call Key": c.get("instrument_key"),
                 "Put Key": p.get("instrument_key"),
@@ -623,25 +625,33 @@ def plain_cell(text, bg, bold=False):
     return f'<td style="background-color:{bg};{w}">{text}</td>'
 
 
-def ltp_cell(ltp, bg, is_call, strike, spot, vpct=None):
-    """LTP ke neeche do label: 1) INT = Intrinsic, 2) TV = Time value (LTP - INT).
-    Call: INT = max(Spot - Strike, 0); Put: INT = max(Strike - Spot, 0). TV negative ho to '—'.
-    vpct = is strike ka Volume poori chain ke sabse zyada Volume ka kitna % (100% = sabse zyada trade, 🔥)."""
+def depth_html(bid, bq, ask, aq):
+    """LTP ke neeche: kis price par kitna BUY (bid) aur kitna SELL (ask) laga hai, % mein.
+    % = best bid qty aur best ask qty ka hissa (bada hissa bold + rang ke saath)."""
+    try:
+        bid, ask, bq, aq = float(bid or 0), float(ask or 0), float(bq or 0), float(aq or 0)
+    except Exception:
+        return ""
+    tot = bq + aq
+    if tot <= 0:
+        return ""
+    bp = bq / tot * 100
+    sp = 100 - bp
+    buy_dom = bp >= sp
+    return (f'<div class="dq b{" dom" if buy_dom else ""}" title="BUY: {bid:.2f} par {fmt_vol(bq)} qty (bid)">BUY {bid:.2f} · {pct_s(bp)}</div>'
+            f'<div class="dq s{"" if buy_dom else " dom"}" title="SELL: {ask:.2f} par {fmt_vol(aq)} qty (ask)">SELL {ask:.2f} · {pct_s(sp)}</div>')
+
+
+def ltp_cell(ltp, bg, is_call, strike, spot, bid=None, bq=None, ask=None, aq=None):
+    """LTP ke neeche: INT = Intrinsic, TV = Time value (LTP - INT), phir BUY/SELL price aur % (depth_html).
+    Call: INT = max(Spot - Strike, 0); Put: INT = max(Strike - Spot, 0). TV negative ho to '—'."""
     intrinsic = max(float(spot) - float(strike), 0.0) if is_call else max(float(strike) - float(spot), 0.0)
     tv = float(ltp) - intrinsic
     tv_txt = f"TV {tv:.1f}" if tv >= 0 else "TV —"
-    vol_html, ring = "", ""
-    if vpct is not None:
-        vp = float(vpct)
-        cls = "hi" if vp >= 99.5 else "mid" if vp >= 74.5 else "cy" if vp >= 59.5 else ""
-        icon = "🔥 " if vp >= 99.5 else ""
-        vol_html = (f'<div class="pb {cls}" title="Is LTP wale option ka Volume poori chain ke sabse zyada ka {pct_s(vp)}">'
-                    f'{icon}VOL {pct_s(vp)}</div>')
-        if vp >= 99.5:
-            ring = f"box-shadow:inset 0 0 0 2px {HI_COLOR};"       # sabse zyada trade wale LTP par mota border
-    return (f'<td style="background-color:{bg};font-weight:700;{ring}">{float(ltp):.2f}'
+    return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}'
             f'<div style="font-size:9px;font-weight:600;color:#64748b">INT {intrinsic:.1f}</div>'
-            f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div>{vol_html}</td>')
+            f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div>'
+            f'{depth_html(bid, bq, ask, aq)}</td>')
 
 
 def shift_header_html(sh, side):
@@ -730,7 +740,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             f'<tr class="{"atm" if is_atm else ""}">'
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
             + ("" if compact else plain_cell(_iv_txt(r["Call IV"]), cbg))
-            + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot, r["Call Vol"] / mx["Call Vol"] * 100))
+            + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot, r.get("Call Bid"), r.get("Call Bid Qty"), r.get("Call Ask"), r.get("Call Ask Qty")))
             + chg_cell(r["Call OI Chg"], cbg)
             + bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red")
             + bar_cell(fmt_vol(r["Call Vol"]), r["Call Vol"] / mx["Call Vol"] * 100, cbg, "rgba(251,146,60,.35)", "to left", "red")
@@ -742,7 +752,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             + bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green")
             + bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green")
             + chg_cell(r["Put OI Chg"], pbg)
-            + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot, r["Put Vol"] / mx["Put Vol"] * 100))
+            + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot, r.get("Put Bid"), r.get("Put Bid Qty"), r.get("Put Ask"), r.get("Put Ask Qty")))
             + zone_td
             + pcr_td
             + ("" if compact else plain_cell(_iv_txt(r["Put IV"]), pbg))
@@ -805,6 +815,8 @@ body:has(.dk){background:#0e1117;}
 .dk th.calls{background:#3b1d1d;color:#fca5a5;}
 .dk th.puts{background:#14291f;color:#86efac;}
 .dk th.sum{background:#2a1f3d;color:#d8b4fe;}
+.dk .dq.b{color:#4ade80;}.dk .dq.s{color:#f87171;}
+.dk .dq.b.dom{background:#14532d;color:#bbf7d0;}.dk .dq.s.dom{background:#7f1d1d;color:#fecaca;}
 .dk .pb{background:#0d1117;color:#86efac;border-color:#2ea043;}
 .dk .pb.cy{background:#0e2a33;color:#67e8f9;border-color:#0891b2;}
 .dk .pb.mid{background:#2e1065;color:#ddd6fe;border-color:#7c3aed;}
@@ -839,6 +851,9 @@ TABLE_CSS = """
       th.sum{background:#f3e8ff;color:#7e22ce;letter-spacing:1px;}
       td{padding:5px 6px;border-bottom:1px solid #eef0f3;white-space:nowrap;color:#111;}
       .v{font-size:13px;font-weight:600;}
+      .dq{font-size:9px;font-weight:500;line-height:1.3;white-space:nowrap;border-radius:3px;padding:0 2px;}
+      .dq.b{color:#15803d;}.dq.s{color:#b91c1c;}
+      .dq.dom{font-weight:800;}.dq.b.dom{background:#dcfce7;}.dq.s.dom{background:#fee2e2;}
       .pb{display:inline-block;font-size:9px;color:#15803d;border:1px solid #86efac;border-radius:4px;padding:0 3px;margin-top:2px;background:#f0fdf4;}
       .pb.top-red{color:#b91c1c;border-color:#f87171;background:#fef2f2;font-weight:700;}
       .pb.top-green{color:#166534;border-color:#22c55e;background:#dcfce7;font-weight:700;}
@@ -2337,19 +2352,27 @@ def render_past_chain(df, n, day, t_clock):
     components.html(push_html("table", {"html": body}), height=0)
 
 
-def max_volume_ltp_txt(df):
-    """Poori chain mein jis Call aur Put mein sabse zyada Volume (trade) hai: strike, LTP aur Volume."""
-    parts = []
-    for side, icon in (("Call", "🔴"), ("Put", "🟢")):
-        try:
-            vols = df[f"{side} Vol"].astype(float)
-            if vols.empty or vols.max() <= 0:
+def max_depth_txt(df):
+    """Poori chain mein kis strike/price par sabse zyada BUY (bid qty) aur SELL (ask qty) laga hai."""
+    best = {}
+    for side in ("Call", "Put"):
+        for kind, pc, qc in (("buy", "Bid", "Bid Qty"), ("sell", "Ask", "Ask Qty")):
+            if f"{side} {qc}" not in df.columns or f"{side} {pc}" not in df.columns:
                 continue
-            r = df.loc[vols.idxmax()]
-            parts.append(f"{icon} {side} {fs(r['Strike'])} · LTP {float(r[f'{side} LTP']):.2f} · Vol {fmt_vol(r[f'{side} Vol'])} (100%)")
-        except Exception:
-            continue
-    return ("🔥 Sabse zyada trade: " + "  |  ".join(parts)) if parts else ""
+            q = pd.to_numeric(df[f"{side} {qc}"], errors="coerce").fillna(0)
+            if q.empty or q.max() <= 0:
+                continue
+            r = df.loc[q.idxmax()]
+            if kind not in best or q.max() > best[kind][0]:
+                best[kind] = (float(q.max()), side, fs(r["Strike"]), float(r[f"{side} {pc}"] or 0))
+    parts = []
+    if "buy" in best:
+        q, side, k, px = best["buy"]
+        parts.append(f"🟢 Sabse zyada BUY: {side} {k} @ {px:.2f} ({fmt_vol(q)} qty)")
+    if "sell" in best:
+        q, side, k, px = best["sell"]
+        parts.append(f"🔴 Sabse zyada SELL: {side} {k} @ {px:.2f} ({fmt_vol(q)} qty)")
+    return "  |  ".join(parts)
 
 
 def render_table(df, spot, n, ana, show_summary, label, height):
@@ -2365,9 +2388,9 @@ def render_table(df, spot, n, ana, show_summary, label, height):
                                      "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
                                      "res": float(_lv_out["supply"]) if _lv_out.get("supply") is not None else None}
     components.html(push_html("table", {"html": _tbl}), height=0)
-    _mv = max_volume_ltp_txt(df)
-    if _mv:
-        st.caption(_mv)
+    _md = max_depth_txt(df)
+    if _md:
+        st.caption(_md)
     _sh = st.session_state.get("shift")
     if _sh and _sh.get("inst") == inst_name and _sh.get("exp") == expiry_date:
         if _sh.get("error"):
