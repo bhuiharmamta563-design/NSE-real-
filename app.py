@@ -14,6 +14,8 @@ import hashlib
 import json
 import math
 import os
+import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -3041,6 +3043,176 @@ def advanced_panel_html(key, dark, now=None):
             f"<div><b>🚧 Breakout:</b> {last or 'abhi koi nahi'}</div></div>")
 
 
+# ---------------- Aaj ka option chain record (sirf ek din, naya din hote hi purana saaf) ----------------
+@st.cache_resource
+def day_rec_state():
+    return {"lock": threading.Lock(), "last": {}}
+
+
+def ist_now():
+    return datetime.utcnow() + timedelta(hours=5, minutes=30)     # server UTC par ho tab bhi India ka samay
+
+
+def day_rec_dir():
+    d = os.path.join(tempfile.gettempdir(), "veer_day_data")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def record_day_data(df, spot, inst, expiry, now=None):
+    """Purane din ki files mitao; market time (Mon-Fri 9:15-15:30) mein har minute ek snapshot jodo.
+    Wapas aaj ki file ka path deta hai."""
+    now = now or ist_now()
+    today = f"{now:%Y%m%d}"
+    folder = day_rec_dir()
+    name = "".join(ch if ch.isalnum() else "_" for ch in f"{inst}_{expiry}")
+    path = os.path.join(folder, f"{today}_{name}.csv")
+    state = day_rec_state()
+    with state["lock"]:
+        for f in os.listdir(folder):
+            if f.endswith(".csv") and not f.startswith(today):
+                os.remove(os.path.join(folder, f))
+        open_ = now.weekday() < 5 and dt_time(9, 15) <= now.time() < dt_time(15, 31)
+        minute = f"{now:%H:%M}"
+        if open_ and df is not None and not df.empty and state["last"].get(path) != minute:
+            snap = df.copy()
+            snap.insert(0, "Spot", spot)
+            snap.insert(0, "Time", minute)
+            snap.insert(0, "Date", f"{now:%Y-%m-%d}")
+            new = not os.path.exists(path)
+            snap.to_csv(path, mode="a", header=new, index=False)
+            state["last"][path] = minute
+    return path
+
+
+def render_day_data(df, spot, inst, expiry):
+    path = record_day_data(df, spot, inst, expiry)
+    data, mins, first, last = b"", 0, "", ""
+    if os.path.exists(path):
+        with open(path, "rb") as fh:
+            data = fh.read()
+        times = sorted({ln.split(b",")[1] for ln in data.splitlines()[1:] if ln.count(b",") > 2})
+        if times:
+            mins, first, last = len(times), times[0].decode(), times[-1].decode()
+    st.caption(f"💾 Aaj ka data: {mins} minute save ({first}–{last})" if mins else "💾 Aaj ka data: abhi kuch save nahi (market time mein banega)")
+    st.download_button("📥 Aaj ka data download karein", data, file_name=os.path.basename(path), mime="text/csv",
+                       disabled=not mins, key="dl_day_data")
+
+
+# ---------------- Backtest (record kiye gaye option chain CSV par) ----------------
+def backtest_chain(data, look=15):
+    """CSV (har minute ka snapshot) par jaanch:
+    Resistance = sabse bada Call OI strike, Support = sabse bada Put OI strike (pichle minute tak ke data se).
+    Test: spot level ke 0.1% paas aaye to agle `look` minute dekho. Toota = lagatar 2 minute level ke paar."""
+    need = {"Date", "Time", "Spot", "Strike", "Call OI", "Put OI", "Call Vol", "Put Vol"}
+    if not need <= set(data.columns):
+        raise ValueError("CSV mein ye column nahi hain: " + ", ".join(sorted(need - set(data.columns))))
+    tests, shifts = [], []
+    for day, d in data.groupby("Date"):
+        snaps = []
+        for t, s in d.groupby("Time"):
+            s = s.drop_duplicates("Strike").set_index("Strike")
+            snaps.append({"t": t, "spot": float(s["Spot"].iloc[0]), "s": s,
+                          "res": float(s["Call OI"].astype(float).idxmax()), "sup": float(s["Put OI"].astype(float).idxmax())})
+        for side, sign, name in (("res", 1, "Resistance"), ("sup", -1, "Support")):
+            busy = 0
+            for i in range(1, len(snaps)):
+                k = snaps[i - 1][side]
+                tol = k * 0.001
+                gap = (k - snaps[i]["spot"]) * sign           # + : abhi level ke andar ki taraf
+                prev_gap = (k - snaps[i - 1]["spot"]) * sign
+                if i < busy or not (prev_gap > tol >= gap):    # andar se level ke paas aaya
+                    continue
+                nxt = snaps[i:i + look + 1]
+                beyond = [(x["spot"] - k) * sign > 0 for x in nxt]
+                brk = next((j for j in range(len(nxt) - 1) if beyond[j] and beyond[j + 1]), None)
+                full = len(nxt) == look + 1
+                if brk is None and not full:                    # din ka data khatam, faisla nahi
+                    continue
+                row = {"Date": day, "Time": snaps[i]["t"], "Level": f"{name} {k:,.0f}",
+                       "Result": "Toota" if brk is not None else "Ruka", "Volume": "—", "Breakout": "—"}
+                if brk is not None:
+                    b = i + brk
+                    if b >= 6 and b + 1 < len(snaps):
+                        def vol(a, z):
+                            x, y = snaps[a]["s"], snaps[z]["s"]
+                            ks = x.index.intersection(y.index)
+                            return sum(float((y.loc[ks, c] - x.loc[ks, c]).clip(lower=0).sum()) for c in ("Call Vol", "Put Vol"))
+                        before = vol(b - 6, b - 1) / 5
+                        if before > 0:
+                            ratio = vol(b - 1, b + 1) / 2 / before
+                            row["Volume"] = f"{ratio:.1f}x ({'saath' if ratio >= 1.2 else 'kamzor'})"
+                    after = snaps[b + 1:b + 6]
+                    if any((x["spot"] - k) * sign <= 0 for x in after):
+                        row["Breakout"] = "Fail"
+                    elif len(after) == 5:
+                        row["Breakout"] = "Tika"
+                tests.append(row)
+                busy = i + look
+            # OI shifting: naya top strike 2 minute tika rahe, phir `look` minute mein spot kidhar gaya
+            cur = snaps[0][side] if snaps else None
+            for i in range(1, len(snaps) - 1):
+                k = snaps[i][side]
+                if k != cur and snaps[i + 1][side] == k:
+                    if i + 1 + look < len(snaps):
+                        move = snaps[i + 1 + look]["spot"] - snaps[i + 1]["spot"]
+                        shifts.append({"Date": day, "Time": snaps[i + 1]["t"], "Shift": f"{name} {cur:,.0f} → {k:,.0f}",
+                                       f"{look} min baad": f"{move:+.0f} pts", "Same disha": "Haan" if move * (k - cur) > 0 else "Nahi"})
+                    cur = k
+    return pd.DataFrame(tests), pd.DataFrame(shifts)
+
+
+def backtest_summary(tests, shifts):
+    out = []
+    for name in ("Support", "Resistance"):
+        t = tests[tests["Level"].str.startswith(name)] if not tests.empty else tests
+        if len(t):
+            held = int((t["Result"] == "Ruka").sum())
+            out.append(f"**{name}:** {len(t)} test · {held} baar ruka · {len(t) - held} baar toota")
+        else:
+            out.append(f"**{name}:** koi test nahi bana")
+    if not tests.empty:
+        weak = tests[tests["Volume"].str.contains("kamzor") & tests["Breakout"].isin(["Fail", "Tika"])]
+        if len(weak):
+            out.append(f"**Kamzor volume wale breakout:** {len(weak)} mein se {int((weak['Breakout'] == 'Fail').sum())} fail hue")
+    if not shifts.empty:
+        out.append(f"**OI shifting:** {len(shifts)} mein se {int((shifts['Same disha'] == 'Haan').sum())} baar price usi disha mein gaya")
+    return "  \n".join(out)
+
+
+def render_backtest():
+    up = st.file_uploader("Purani CSV (khali chhodo to aaj ka data)", type="csv", key="bt_file")
+    run = st.button("🧪 Backtest chalao", key="bt_run")
+    if run:
+        try:
+            if up is not None:
+                up.seek(0)
+                data, src = pd.read_csv(up), up.name
+            else:
+                files = sorted((os.path.join(day_rec_dir(), f) for f in os.listdir(day_rec_dir()) if f.endswith(".csv")),
+                               key=os.path.getmtime)
+                if not files:
+                    raise ValueError("Aaj ka data abhi save nahi hua. Market time mein app khuli rakhein, ya CSV upload karein.")
+                data, src = pd.read_csv(files[-1]), "aaj ka data"
+            tests, shifts = backtest_chain(data)
+            st.session_state["bt"] = {"src": src, "mins": len(data[["Date", "Time"]].drop_duplicates()),
+                                      "tests": tests, "shifts": shifts}
+        except Exception as e:
+            st.session_state["bt"] = {"error": str(e)}
+    bt = st.session_state.get("bt")
+    if not bt:
+        return
+    if "error" in bt:
+        st.warning(bt["error"])
+        return
+    st.markdown(f"**Nateeja** ({bt['src']}, {bt['mins']} minute)  \n" + backtest_summary(bt["tests"], bt["shifts"]))
+    for tbl in (bt["tests"], bt["shifts"]):
+        if not tbl.empty:
+            st.markdown(html_table(tbl.tail(30), _dark()), unsafe_allow_html=True)
+    st.caption("Spot har minute ek baar liya gaya hai, isliye beech ke wick nahi dikhte. "
+               "Ek din ka sample chhota hai, ye pakka saboot ya trade advice nahi hai.")
+
+
 def render_voice_controls(text, events, alerts=()):
     """Bolkar batao, ElevenLabs, Mute/Unmute + naye event/break alert par apne aap bolna.
     Har refresh par utne hi element bante hain, isliye neeche ka chart/table hilta ya reload nahi hota."""
@@ -3181,6 +3353,12 @@ def render_page():
             st.caption(f"POI panel nahi bana: {_e}")
         if not is_past:
             st.markdown(advanced_panel_html(_akey, _dark()), unsafe_allow_html=True)
+            try:
+                render_day_data(df, spot, inst_name, expiry_date)
+            except Exception as _e:
+                st.caption(f"Data save nahi hua: {_e}")
+        with st.expander("🧪 Backtest", expanded=False):
+            render_backtest()
 
         # ---- Table ----
         st.markdown("---")
