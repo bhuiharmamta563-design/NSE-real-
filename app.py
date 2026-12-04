@@ -628,7 +628,7 @@ def plain_cell(text, bg, bold=False):
     return f'<td style="background-color:{bg};{w}">{text}</td>'
 
 
-def ltp_cell(ltp, bg, is_call, strike, spot):
+def ltp_cell(ltp, bg, is_call, strike, spot, bp=None):
     """LTP ke neeche do label: 1) INT = Intrinsic, 2) TV = Time value (LTP - INT).
     Call: INT = max(Spot - Strike, 0); Put: INT = max(Strike - Spot, 0). TV negative ho to '—'."""
     intrinsic = max(float(spot) - float(strike), 0.0) if is_call else max(float(strike) - float(spot), 0.0)
@@ -636,7 +636,10 @@ def ltp_cell(ltp, bg, is_call, strike, spot):
     tv_txt = f"TV {tv:.1f}" if tv >= 0 else "TV —"
     return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}'
             f'<div style="font-size:9px;font-weight:600;color:#64748b">INT {intrinsic:.1f}</div>'
-            f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div></td>')
+            f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div>'
+            + (f'<div style="font-size:9px;font-weight:700;color:{"#15803d" if bp[0] >= 60 else "#b91c1c" if bp[0] <= 40 else "#64748b"}">'
+               f'{"🛒 " if bp[1] else ""}Buy {bp[0]:.0f}%</div>' if bp else "")
+            + '</td>')
 
 
 
@@ -694,6 +697,15 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
                 f'<span class="chip l" title="{_tip}">💧 LIQ {lq["score"]:.0f}% · {lq["side"]}</span>')
         tags.setdefault(ana["max_pain"], []).append('<span class="chip m">🎯 MAX PAIN</span>')
 
+    _bf = (st.session_state.get("buy_flow") or {}).get("d") or {}
+    _top_bf = max(_bf, key=lambda k_: _bf[k_]["buy"], default=None) if _bf else None
+
+    def _bp(strike, side):
+        e_ = _bf.get((float(strike), side))
+        if not e_ or e_["buy"] + e_["sell"] <= 0:
+            return None
+        return (100.0 * e_["buy"] / (e_["buy"] + e_["sell"]), (float(strike), side) == _top_bf)
+
     ITM, NORM = "#fff7cc", "#ffffff"
     ncols = 7 if compact else (13 if show_summary else 11)
     rows, spot_done = [], False
@@ -727,7 +739,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             f'<tr class="{"atm" if is_atm else ""}">'
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
             + ("" if compact else plain_cell(_iv_txt(r["Call IV"]), cbg))
-            + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot))
+            + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot, _bp(s, "CE")))
             + chg_cell(r["Call OI Chg"], cbg)
             + bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red")
             + bar_cell(fmt_vol(r["Call Vol"]), r["Call Vol"] / mx["Call Vol"] * 100, cbg, "rgba(251,146,60,.35)", "to left", "red")
@@ -739,7 +751,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             + bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green")
             + bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green")
             + chg_cell(r["Put OI Chg"], pbg)
-            + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot))
+            + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot, _bp(s, "PE")))
             + zone_td
             + pcr_td
             + ("" if compact else plain_cell(_iv_txt(r["Put IV"]), pbg))
@@ -3309,6 +3321,11 @@ def render_page():
                   for b_ in ("vol", "oi") for sd in ("supply", "demand") if ana["zone_sets"][b_][sd]},
         }
         supply, demand = ana["supply"], ana["demand"]
+        if not is_past:
+            try:
+                update_buy_flow(df, inst_name, expiry_date)
+            except Exception:
+                pass
 
         if focus_mode:
             st.markdown("<style>.block-container{padding-top:0.3rem !important;padding-bottom:0 !important;}.stApp h1,.stApp [data-testid=stCaptionContainer]{display:none !important;}</style>", unsafe_allow_html=True)
@@ -3342,6 +3359,11 @@ def render_page():
             render_poi_panel(df, spot, ana)
         except Exception as _e:
             st.caption(f"POI panel nahi bana: {_e}")
+        if not is_past:
+            try:
+                render_buy_flow_panel(df, spot)
+            except Exception as _e:
+                st.caption(f"Buying panel nahi bana: {_e}")
         if not is_past:
             try:
                 render_day_data(df, spot, inst_name, expiry_date)
@@ -3772,6 +3794,75 @@ def render_poi_panel(df, spot, ana):
                     f"Abhi koi match nahi ({len(zones)} chart zone mile, par top OI / POI strike unke paas nahi).</div>",
                     unsafe_allow_html=True)
     st.caption("Sirf support tool, trade advice nahi. Levels ATM ke ±" + str(n_strikes) + " strikes se.")
+
+
+def update_buy_flow(df, inst_name, expiry):
+    """Har strike (CE/PE) par buying/selling ka anumaan: volume badhne par LTP upar gaya (ya ask par) to BUY, neeche gaya (ya bid par) to SELL.
+    Ye exact nahi, tick-rule ka anumaan hai; page khulne ke baad se jodta rehta hai."""
+    key = (inst_name, str(expiry), date.today().isoformat())
+    bf = st.session_state.get("buy_flow")
+    if not bf or bf.get("key") != key:
+        bf = {"key": key, "d": {}, "since": (datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime("%H:%M")}
+        st.session_state["buy_flow"] = bf
+    d = bf["d"]
+    for _, r in df.iterrows():
+        for side, c in (("CE", "Call"), ("PE", "Put")):
+            ltp = float(r[f"{c} LTP"] or 0)
+            vol = float(r[f"{c} Vol"] or 0)
+            if ltp <= 0:
+                continue
+            k = (float(r["Strike"]), side)
+            e = d.get(k)
+            if e is None:
+                d[k] = {"buy": 0.0, "sell": 0.0, "ltp": ltp, "vol": vol, "dir": 0}
+                continue
+            dv = vol - e["vol"]
+            if dv > 0:
+                bid, ask = float(r[f"{c} Bid"] or 0), float(r[f"{c} Ask"] or 0)
+                if ltp > e["ltp"]:
+                    dr = 1
+                elif ltp < e["ltp"]:
+                    dr = -1
+                elif ask > 0 and ltp >= ask:
+                    dr = 1
+                elif bid > 0 and ltp <= bid:
+                    dr = -1
+                else:
+                    dr = e["dir"]
+                if dr > 0:
+                    e["buy"] += dv
+                elif dr < 0:
+                    e["sell"] += dv
+                else:
+                    e["buy"] += dv / 2
+                    e["sell"] += dv / 2
+                if dr:
+                    e["dir"] = dr
+            e["ltp"], e["vol"] = ltp, vol
+
+
+def render_buy_flow_panel(df, spot, top_n=5):
+    bf = st.session_state.get("buy_flow") or {}
+    rows = []
+    for (k, side), e in (bf.get("d") or {}).items():
+        tot = e["buy"] + e["sell"]
+        if tot > 0:
+            rows.append((k, side, e["ltp"], e["buy"], e["sell"], 100.0 * e["buy"] / tot))
+    if not rows:
+        st.caption("🛒 Buying flow: data jama ho raha hai (kuch refresh ke baad dikhega).")
+        return
+    rows.sort(key=lambda x: -x[3])
+    top = rows[:top_n]
+    k, side, ltp, b, s_, pct = top[0]
+    dark = st.session_state.get("theme_dark", False)
+    bg, fg, bd = ("#1e293b", "#e5e7eb", "#334155") if dark else ("#f0fdf4", "#111827", "#bbf7d0")
+    st.markdown(f"<div style='background:{bg};color:{fg};border:1px solid {bd};border-radius:10px;padding:8px 12px;font-size:14px'>"
+                f"<b>🛒 Sabse zyada buying:</b> {fs(k)} {side} @ LTP {ltp:,.2f} "
+                f"<span style='opacity:.8'>(Buy {pct:.0f}% | {int(b):,} qty)</span></div>", unsafe_allow_html=True)
+    tbl = pd.DataFrame([{"Strike": fs(k_), "Type": sd, "LTP": f"{l_:,.2f}", "Buy qty": f"{int(b_):,}",
+                         "Sell qty": f"{int(s2):,}", "Buy %": f"{p_:.0f}%"} for k_, sd, l_, b_, s2, p_ in top])
+    st.markdown(html_table(tbl, dark), unsafe_allow_html=True)
+    st.caption(f"{bf.get('since', '')} se ab tak ka anumaan (LTP/bid-ask direction se), exact buy/sell nahi. Page reload par dobara shuru hota hai.")
 
 
 def html_table(df, dark):
