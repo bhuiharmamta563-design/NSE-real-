@@ -289,6 +289,8 @@ def fetch_option_chain(inst_key, expiry):
                 "Call LTP": cm.get("ltp", 0),
                 "Call Bid": cm.get("bid_price", 0), "Call Ask": cm.get("ask_price", 0),
                 "Put Bid": pm.get("bid_price", 0), "Put Ask": pm.get("ask_price", 0),
+                "Call Close": cm.get("close_price") or cm.get("prev_close_price") or 0,
+                "Put Close": pm.get("close_price") or pm.get("prev_close_price") or 0,
                 "Call Bid Qty": cm.get("bid_qty", 0), "Call Ask Qty": cm.get("ask_qty", 0),
                 "Put Bid Qty": pm.get("bid_qty", 0), "Put Ask Qty": pm.get("ask_qty", 0),
                 "Strike": item.get("strike_price"),
@@ -615,9 +617,10 @@ def bar_cell(text, pct, bg, color, direction, top_cls):
     )
 
 
-def chg_cell(x, bg):
+def chg_cell(x, bg, tag=None):
     color = "#16a34a" if x > 0 else "#dc2626" if x < 0 else "#6b7280"
-    return f'<td style="background-color:{bg};color:{color};font-weight:600">{x / 1e5:.1f}</td>'
+    tag_html = f'<div class="bu {tag[1]}">{tag[0]}</div>' if tag else ""
+    return f'<td style="background-color:{bg};color:{color};font-weight:600">{x / 1e5:.1f}{tag_html}</td>'
 
 
 def plain_cell(text, bg, bold=False):
@@ -642,16 +645,39 @@ def depth_html(bid, bq, ask, aq):
             f'<div class="dq s{"" if buy_dom else " dom"}" title="SELL: {ask:.2f} par {fmt_vol(aq)} qty (ask)">SELL {ask:.2f} · {pct_s(sp)}</div>')
 
 
-def ltp_cell(ltp, bg, is_call, strike, spot, bid=None, bq=None, ask=None, aq=None):
-    """LTP ke neeche: INT = Intrinsic, TV = Time value (LTP - INT), phir BUY/SELL price aur % (depth_html).
+def ltp_cell(ltp, bg, is_call, strike, spot, bid=None, bq=None, ask=None, aq=None, close=None):
+    """LTP, uska din ka % change (pichhle close se), INT, TV, phir BUY/SELL price aur % (depth_html).
     Call: INT = max(Spot - Strike, 0); Put: INT = max(Strike - Spot, 0). TV negative ho to '—'."""
     intrinsic = max(float(spot) - float(strike), 0.0) if is_call else max(float(strike) - float(spot), 0.0)
     tv = float(ltp) - intrinsic
     tv_txt = f"TV {tv:.1f}" if tv >= 0 else "TV —"
-    return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}'
+    pct_html = ""
+    try:
+        cl = float(close or 0)
+        if cl > 0 and float(ltp) > 0:
+            pc = (float(ltp) - cl) / cl * 100
+            pct_html = f'<div class="lc {"u" if pc >= 0 else "d"}" title="Pichhle close {cl:.2f} se">{pc:+.2f}%</div>'
+    except Exception:
+        pass
+    return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}{pct_html}'
             f'<div style="font-size:9px;font-weight:600;color:#64748b">INT {intrinsic:.1f}</div>'
             f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div>'
             f'{depth_html(bid, bq, ask, aq)}</td>')
+
+
+def buildup_tag(ltp, close, oi_chg):
+    """Premium (LTP vs pichhla close) aur OI Chg milakar: Long Buildup / Short Buildup / Short Covering / Long Unwinding.
+    Ye us option contract ka hai (Put ka Long Buildup = Put kharidari). Data na ho ya badlav 0 ho to None."""
+    try:
+        ltp, close, oi_chg = float(ltp or 0), float(close or 0), float(oi_chg or 0)
+    except Exception:
+        return None
+    if close <= 0 or ltp <= 0 or oi_chg == 0 or ltp == close:
+        return None
+    up = ltp > close
+    if oi_chg > 0:
+        return ("Long Buildup", "g") if up else ("Short Buildup", "r")
+    return ("Short Covering", "g") if up else ("Long Unwinding", "r")
 
 
 def shift_header_html(sh, side):
@@ -740,8 +766,8 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             f'<tr class="{"atm" if is_atm else ""}">'
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
             + ("" if compact else plain_cell(_iv_txt(r["Call IV"]), cbg))
-            + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot, r.get("Call Bid"), r.get("Call Bid Qty"), r.get("Call Ask"), r.get("Call Ask Qty")))
-            + chg_cell(r["Call OI Chg"], cbg)
+            + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot, r.get("Call Bid"), r.get("Call Bid Qty"), r.get("Call Ask"), r.get("Call Ask Qty"), r.get("Call Close")))
+            + chg_cell(r["Call OI Chg"], cbg, buildup_tag(r["Call LTP"], r.get("Call Close"), r["Call OI Chg"]))
             + bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red")
             + bar_cell(fmt_vol(r["Call Vol"]), r["Call Vol"] / mx["Call Vol"] * 100, cbg, "rgba(251,146,60,.35)", "to left", "red")
             + (f'<td style="background:linear-gradient(to bottom,#b91c1c 0 48%,#15803d 52% 100%);font-weight:800;font-size:14px;color:#ffffff">'
@@ -751,8 +777,8 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             # PUTS: Volume | OI | OI Chg | LTP | Zone | PCR | IV
             + bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green")
             + bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green")
-            + chg_cell(r["Put OI Chg"], pbg)
-            + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot, r.get("Put Bid"), r.get("Put Bid Qty"), r.get("Put Ask"), r.get("Put Ask Qty")))
+            + chg_cell(r["Put OI Chg"], pbg, buildup_tag(r["Put LTP"], r.get("Put Close"), r["Put OI Chg"]))
+            + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot, r.get("Put Bid"), r.get("Put Bid Qty"), r.get("Put Ask"), r.get("Put Ask Qty"), r.get("Put Close")))
             + zone_td
             + pcr_td
             + ("" if compact else plain_cell(_iv_txt(r["Put IV"]), pbg))
@@ -815,6 +841,7 @@ body:has(.dk){background:#0e1117;}
 .dk th.calls{background:#3b1d1d;color:#fca5a5;}
 .dk th.puts{background:#14291f;color:#86efac;}
 .dk th.sum{background:#2a1f3d;color:#d8b4fe;}
+.dk .lc.u,.dk .bu.g{color:#4ade80;}.dk .lc.d,.dk .bu.r{color:#f87171;}
 .dk .dq.b{color:#4ade80;}.dk .dq.s{color:#f87171;}
 .dk .dq.b.dom{background:#14532d;color:#bbf7d0;}.dk .dq.s.dom{background:#7f1d1d;color:#fecaca;}
 .dk .pb{background:#0d1117;color:#86efac;border-color:#2ea043;}
@@ -851,6 +878,8 @@ TABLE_CSS = """
       th.sum{background:#f3e8ff;color:#7e22ce;letter-spacing:1px;}
       td{padding:5px 6px;border-bottom:1px solid #eef0f3;white-space:nowrap;color:#111;}
       .v{font-size:13px;font-weight:600;}
+      .lc{font-size:10px;font-weight:800;line-height:1.2;}.lc.u{color:#15803d;}.lc.d{color:#b91c1c;}
+      .bu{font-size:9px;font-weight:700;line-height:1.2;white-space:nowrap;}.bu.g{color:#15803d;}.bu.r{color:#b91c1c;}
       .dq{font-size:9px;font-weight:500;line-height:1.3;white-space:nowrap;border-radius:3px;padding:0 2px;}
       .dq.b{color:#15803d;}.dq.s{color:#b91c1c;}
       .dq.dom{font-weight:800;}.dq.b.dom{background:#dcfce7;}.dq.s.dom{background:#fee2e2;}
@@ -2352,6 +2381,35 @@ def render_past_chain(df, n, day, t_clock):
     components.html(push_html("table", {"html": body}), height=0)
 
 
+def chain_buysell_html(df):
+    """Poori chain: Calls aur Puts mein alag-alag total BUY (bid qty) vs SELL (ask qty) ka % (hari/laal patti)."""
+    dk = _dark()
+    fg = "#e5e7eb" if dk else "#111827"
+    blocks = []
+    for side in ("Call", "Put"):
+        bc, ac = f"{side} Bid Qty", f"{side} Ask Qty"
+        if bc not in df.columns or ac not in df.columns:
+            continue
+        b = float(pd.to_numeric(df[bc], errors="coerce").fillna(0).sum())
+        a = float(pd.to_numeric(df[ac], errors="coerce").fillna(0).sum())
+        if b + a <= 0:
+            continue
+        bp = b / (b + a) * 100
+        sp = 100 - bp
+        cell = "overflow:hidden;white-space:nowrap;text-align:center;color:#fff;font-size:11px;font-weight:700;line-height:20px;min-width:0;"
+        blocks.append(
+            f'<div style="flex:1 1 150px;min-width:150px">'
+            f'<div style="font-size:12px;font-weight:700;color:{fg};margin-bottom:2px" '
+            f'title="Total BUY (bid) qty {fmt_vol(b)} | Total SELL (ask) qty {fmt_vol(a)}">{side}s · poori chain</div>'
+            f'<div style="display:flex;height:20px;border-radius:6px;overflow:hidden">'
+            f'<div style="width:{bp:.1f}%;background:#16a34a;{cell}">BUY {pct_s(bp)}</div>'
+            f'<div style="width:{sp:.1f}%;background:#dc2626;{cell}">SELL {pct_s(sp)}</div>'
+            f'</div></div>')
+    if not blocks:
+        return ""
+    return '<div style="display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 8px">' + "".join(blocks) + "</div>"
+
+
 def max_depth_txt(df):
     """Poori chain mein kis strike/price par sabse zyada BUY (bid qty) aur SELL (ask qty) laga hai."""
     best = {}
@@ -2391,6 +2449,9 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     _md = max_depth_txt(df)
     if _md:
         st.caption(_md)
+    _bs = chain_buysell_html(df)
+    if _bs:
+        st.markdown(_bs, unsafe_allow_html=True)
     _sh = st.session_state.get("shift")
     if _sh and _sh.get("inst") == inst_name and _sh.get("exp") == expiry_date:
         if _sh.get("error"):
