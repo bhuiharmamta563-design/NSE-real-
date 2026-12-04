@@ -617,10 +617,9 @@ def bar_cell(text, pct, bg, color, direction, top_cls):
     )
 
 
-def chg_cell(x, bg, tag=None):
+def chg_cell(x, bg):
     color = "#16a34a" if x > 0 else "#dc2626" if x < 0 else "#6b7280"
-    tag_html = f'<div class="bu {tag[1]}">{tag[0]}</div>' if tag else ""
-    return f'<td style="background-color:{bg};color:{color};font-weight:600">{x / 1e5:.1f}{tag_html}</td>'
+    return f'<td style="background-color:{bg};color:{color};font-weight:600">{x / 1e5:.1f}</td>'
 
 
 def plain_cell(text, bg, bold=False):
@@ -663,21 +662,6 @@ def ltp_cell(ltp, bg, is_call, strike, spot, bid=None, bq=None, ask=None, aq=Non
             f'<div style="font-size:9px;font-weight:600;color:#64748b">INT {intrinsic:.1f}</div>'
             f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div>'
             f'{depth_html(bid, bq, ask, aq)}</td>')
-
-
-def buildup_tag(ltp, close, oi_chg):
-    """Premium (LTP vs pichhla close) aur OI Chg milakar: Long Buildup / Short Buildup / Short Covering / Long Unwinding.
-    Ye us option contract ka hai (Put ka Long Buildup = Put kharidari). Data na ho ya badlav 0 ho to None."""
-    try:
-        ltp, close, oi_chg = float(ltp or 0), float(close or 0), float(oi_chg or 0)
-    except Exception:
-        return None
-    if close <= 0 or ltp <= 0 or oi_chg == 0 or ltp == close:
-        return None
-    up = ltp > close
-    if oi_chg > 0:
-        return ("Long Buildup", "g") if up else ("Short Buildup", "r")
-    return ("Short Covering", "g") if up else ("Long Unwinding", "r")
 
 
 def shift_header_html(sh, side):
@@ -767,7 +751,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
             + ("" if compact else plain_cell(_iv_txt(r["Call IV"]), cbg))
             + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot, r.get("Call Bid"), r.get("Call Bid Qty"), r.get("Call Ask"), r.get("Call Ask Qty"), r.get("Call Close")))
-            + chg_cell(r["Call OI Chg"], cbg, buildup_tag(r["Call LTP"], r.get("Call Close"), r["Call OI Chg"]))
+            + chg_cell(r["Call OI Chg"], cbg)
             + bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red")
             + bar_cell(fmt_vol(r["Call Vol"]), r["Call Vol"] / mx["Call Vol"] * 100, cbg, "rgba(251,146,60,.35)", "to left", "red")
             + (f'<td style="background:linear-gradient(to bottom,#b91c1c 0 48%,#15803d 52% 100%);font-weight:800;font-size:14px;color:#ffffff">'
@@ -777,7 +761,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             # PUTS: Volume | OI | OI Chg | LTP | Zone | PCR | IV
             + bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green")
             + bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green")
-            + chg_cell(r["Put OI Chg"], pbg, buildup_tag(r["Put LTP"], r.get("Put Close"), r["Put OI Chg"]))
+            + chg_cell(r["Put OI Chg"], pbg)
             + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot, r.get("Put Bid"), r.get("Put Bid Qty"), r.get("Put Ask"), r.get("Put Ask Qty"), r.get("Put Close")))
             + zone_td
             + pcr_td
@@ -841,7 +825,7 @@ body:has(.dk){background:#0e1117;}
 .dk th.calls{background:#3b1d1d;color:#fca5a5;}
 .dk th.puts{background:#14291f;color:#86efac;}
 .dk th.sum{background:#2a1f3d;color:#d8b4fe;}
-.dk .lc.u,.dk .bu.g{color:#4ade80;}.dk .lc.d,.dk .bu.r{color:#f87171;}
+.dk .lc.u{color:#4ade80;}.dk .lc.d{color:#f87171;}
 .dk .dq.b{color:#4ade80;}.dk .dq.s{color:#f87171;}
 .dk .dq.b.dom{background:#14532d;color:#bbf7d0;}.dk .dq.s.dom{background:#7f1d1d;color:#fecaca;}
 .dk .pb{background:#0d1117;color:#86efac;border-color:#2ea043;}
@@ -879,7 +863,6 @@ TABLE_CSS = """
       td{padding:5px 6px;border-bottom:1px solid #eef0f3;white-space:nowrap;color:#111;}
       .v{font-size:13px;font-weight:600;}
       .lc{font-size:10px;font-weight:800;line-height:1.2;}.lc.u{color:#15803d;}.lc.d{color:#b91c1c;}
-      .bu{font-size:9px;font-weight:700;line-height:1.2;white-space:nowrap;}.bu.g{color:#15803d;}.bu.r{color:#b91c1c;}
       .dq{font-size:9px;font-weight:500;line-height:1.3;white-space:nowrap;border-radius:3px;padding:0 2px;}
       .dq.b{color:#15803d;}.dq.s{color:#b91c1c;}
       .dq.dom{font-weight:800;}.dq.b.dom{background:#dcfce7;}.dq.s.dom{background:#fee2e2;}
@@ -3800,10 +3783,26 @@ def render_poi_panel(df, spot, ana):
     dark = st.session_state.get("theme_dark", False)
     bg, fg, bd = ("#1e293b", "#e5e7eb", "#334155") if dark else ("#f8fafc", "#111827", "#e2e8f0")
     ok_bg = "#14532d" if dark else "#dcfce7"
-    row = lambda k, v: (f"<div style='display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid {bd}'>"
-                        f"<span style='opacity:.75'>{k}</span><b>{v}</b></div>")
-    html = (f"<div style='background:{bg};color:{fg};border:1px solid {bd};border-radius:10px;padding:8px 12px;font-size:13px'>"
-            f"<div style='font-weight:700;margin-bottom:4px'>🎯 POI &amp; Range</div>"
+    row = lambda k, v: (f"<div style='display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid {bd}'>"
+                        f"<span style='opacity:.75'>{k}</span><b style='text-align:right'>{v}</b></div>")
+
+    # Range bar: Put OI (support) se Call OI (resistance) tak, spot aur POI ke nishan ke saath
+    lo_, hi_ = float(lv["top_put"][0]), float(lv["top_call"][0])
+    bar = ""
+    if hi_ > lo_:
+        pos = lambda v: max(0.0, min(100.0, (float(v) - lo_) / (hi_ - lo_) * 100))
+        bar = (f"<div style='display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-top:2px'>"
+               f"<span style='color:#16a34a'>Put OI {fs(lo_)}</span><span style='color:#dc2626'>Call OI {fs(hi_)}</span></div>"
+               f"<div style='position:relative;height:8px;border-radius:4px;margin:9px 0 10px;"
+               f"background:linear-gradient(to right,#86efac,#fde68a,#fca5a5)'>"
+               f"<div style='position:absolute;left:{pos(lv['poi']):.1f}%;top:-3px;width:3px;height:14px;margin-left:-2px;background:#d97706;border-radius:2px'></div>"
+               f"<div style='position:absolute;left:{pos(spot):.1f}%;top:-3px;width:14px;height:14px;margin-left:-7px;"
+               f"border-radius:50%;background:{fg};border:2px solid {bg};box-sizing:border-box'></div></div>"
+               f"<div style='font-size:11px;opacity:.8;margin-bottom:6px'>● Spot {spot:,.0f} &nbsp;·&nbsp; "
+               f"<span style='color:#d97706'>▮</span> POI {fs(lv['poi'])}</div>")
+    html = (f"<div style='background:{bg};color:{fg};border:1px solid {bd};border-radius:10px;padding:10px 12px;font-size:13px'>"
+            f"<div style='font-weight:700;margin-bottom:6px'>🎯 POI &amp; Range</div>"
+            + bar
             + row("POI", f"{fs(lv['poi'])} ({lv['poi'] - spot:+.0f} pts)")
             + row("Range (Support–Resistance)", zr)
             + row("OI Range (Put OI – Call OI)", orng)
@@ -3812,30 +3811,48 @@ def render_poi_panel(df, spot, ana):
             + row("Naya writing (Call / Put)", f"{fs(lv['fresh_call'])} / {fs(lv['fresh_put'])}")
             + "</div>")
     st.markdown(html, unsafe_allow_html=True)
+
+    def zone_dist(z):
+        if z["lo"] <= spot <= z["hi"]:
+            return "spot zone ke andar"
+        if z["hi"] < spot:
+            return f"{spot - z['hi']:.0f} pts niche"
+        return f"{z['lo'] - spot:.0f} pts upar"
+
     if hits:
+        matched = number_zones([z for z in zones if poi_confluence(lv, [z], tol)], spot)
+
         def col(kind, title, bg_, bd_):
-            by_zone = {}                                   # ek zone ek baar, uske saath match hue levels
-            for h in hits:
-                level, zone = h.split(" + ", 1)
-                if zone.startswith(kind):
-                    by_zone.setdefault(zone.split(" zone ", 1)[1], []).append(level)
-            num = {f"{fs(round(z['lo']))}–{fs(round(z['hi']))}": z["no"]
-                   for z in number_zones([z for z in zones if poi_confluence(lv, [z], tol)], spot) if z["type"].upper() == kind}
-            items = "".join(f"<div style='margin-top:6px'><span style='background:{bd_};color:#fff;border-radius:6px;padding:1px 6px;"
-                            f"font-size:11px;font-weight:700'>{kind} {num.get(rng, '')}</span><div><b>{rng}</b></div>"
-                            f"<div style='font-size:11px;opacity:.8'>{', '.join(lv_)}</div></div>"
-                            for rng, lv_ in sorted(by_zone.items(), key=lambda kv: num.get(kv[0], 99))) or "<div style='margin-top:6px'>—</div>"
-            return (f"<div style='flex:1;min-width:0;background:{bg_};border:1px solid {bd_};border-radius:8px;padding:6px 8px'>"
+            items = ""
+            for z in sorted([z for z in matched if z["type"].upper() == kind], key=lambda z: z["no"]):
+                lvls = []
+                for h in poi_confluence(lv, [z], tol):          # is zone ke paas kaun-kaun se option chain level
+                    nm = h.split(" + ", 1)[0]
+                    if nm not in lvls:
+                        lvls.append(nm)
+                chips = "".join(f"<span style='display:inline-block;border:1px solid {bd_};border-radius:10px;"
+                                f"padding:0 7px;margin:3px 4px 0 0;font-size:11px'>{nm}</span>" for nm in lvls)
+                items += (f"<div style='margin-top:9px'>"
+                          f"<span style='background:{bd_};color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700'>{kind} {z['no']}</span>"
+                          f" <span style='font-size:11px;opacity:.8'>{zone_dist(z)}</span>"
+                          f"<div style='font-size:15px;font-weight:800;margin-top:3px'>{fs(round(z['lo']))}–{fs(round(z['hi']))}</div>"
+                          f"<div>{chips}</div></div>")
+            if not items:
+                items = "<div style='margin-top:9px;font-size:12px;opacity:.75'>Koi zone match nahi</div>"
+            return (f"<div style='flex:1;min-width:0;background:{bg_};border:1px solid {bd_};border-radius:8px;padding:8px 10px'>"
                     f"<b>{title}</b>{items}</div>")
         no_bg = "#7f1d1d" if dark else "#fee2e2"
-        st.markdown(f"<div style='color:{fg};font-size:13px;margin-top:6px'>✅ <b>Chain + chart match</b>"
-                    f"<div style='display:flex;gap:6px;margin-top:4px;align-items:stretch'>"
-                    + col("DEMAND", "🟢 DEMAND", ok_bg, "#16a34a") + col("SUPPLY", "🔴 SUPPLY", no_bg, "#dc2626")
+        st.markdown(f"<div style='color:{fg};font-size:13px;margin-top:8px'>✅ <b>Chain + chart match</b>"
+                    f"<div style='display:flex;gap:8px;margin-top:6px;align-items:stretch'>"
+                    + col("DEMAND", "🟢 DEMAND <span style='font-size:11px;font-weight:400;opacity:.8'>(support)</span>", ok_bg, "#16a34a")
+                    + col("SUPPLY", "🔴 SUPPLY <span style='font-size:11px;font-weight:400;opacity:.8'>(resistance)</span>", no_bg, "#dc2626")
                     + "</div></div>", unsafe_allow_html=True)
     else:
         st.markdown(f"<div style='color:{fg};font-size:13px;margin-top:6px'>✅ <b>Chain + chart match</b><br>"
                     f"Abhi koi match nahi ({len(zones)} chart zone mile, par top OI / POI strike unke paas nahi).</div>",
                     unsafe_allow_html=True)
+    st.caption("Demand/Supply = 15 min chart ke fresh (abhi tak touch na hue) zones. Card tabhi dikhta hai jab zone ke paas option chain ka level ho: "
+               "Demand ke paas Put OI, Supply ke paas Call OI, ya POI. Number 1 = spot ke sabse paas.")
     st.caption("Sirf support tool, trade advice nahi. Levels ATM ke ±" + str(n_strikes) + " strikes se.")
 
 
