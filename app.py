@@ -1278,7 +1278,7 @@ function obFit(){
   return [lo - pad, hi + pad];
 }
 function drawPrice(){
-  var ZS0 = poiOn ? [] : D.zones;   // POI on: sirf POI wale zone dikhein, baaki sab pattiyan (OB, 15 point wali) chhup jayein
+  var ZS0 = poiOn ? D.zones.filter(function(z){ return z.short !== 'OB'; }) : D.zones;   // POI on: OB BULL / OB BEAR chhup jate hain
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
   var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
   LN = LN.concat(poiLine());
