@@ -24,6 +24,7 @@ from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
+import base64
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
@@ -248,6 +249,8 @@ zone_pts_d = st.sidebar.number_input("Demand zone ki chaudai (points, 0 = auto)"
 zone_pts = {"supply": zone_pts_s, "demand": zone_pts_d}
 show_vol_zones = st.sidebar.checkbox("📊 Volume zones chart par dikhao", value=True)
 show_oi_zones = st.sidebar.checkbox("📈 OI zones chart par dikhao", value=True)
+show_vi = st.sidebar.checkbox("🎯 Volume + IV Level (panel aur chart)", value=True)
+vi_mode = st.sidebar.radio("Level ki doori", ["Fixed (20-40 / 60-80)", "IV ke hisaab se"], index=1)
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
 chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
@@ -289,10 +292,6 @@ def fetch_option_chain(inst_key, expiry):
                 "Call LTP": cm.get("ltp", 0),
                 "Call Bid": cm.get("bid_price", 0), "Call Ask": cm.get("ask_price", 0),
                 "Put Bid": pm.get("bid_price", 0), "Put Ask": pm.get("ask_price", 0),
-                "Call Close": cm.get("close_price") or cm.get("prev_close_price") or 0,
-                "Put Close": pm.get("close_price") or pm.get("prev_close_price") or 0,
-                "Call Bid Qty": cm.get("bid_qty", 0), "Call Ask Qty": cm.get("ask_qty", 0),
-                "Put Bid Qty": pm.get("bid_qty", 0), "Put Ask Qty": pm.get("ask_qty", 0),
                 "Strike": item.get("strike_price"),
                 "Call Key": c.get("instrument_key"),
                 "Put Key": p.get("instrument_key"),
@@ -538,6 +537,220 @@ def analyze(df, spot, zone_pts=0.0, prev=None):
     }
 
 
+# ---------------- Volume + IV Level ----------------
+def iv_pct(v):
+    """IV ko % mein: Upstox se 0.12 aaye to 12.0; pehle se % ho to wahi. Na ho to 0."""
+    try:
+        f_ = float(v)
+    except Exception:
+        return 0.0
+    if f_ != f_ or f_ <= 0:
+        return 0.0
+    return f_ * 100 if f_ <= 3 else f_
+
+
+def volume_iv_levels(df, spot, use_iv=True):
+    """R = sabse zyada Call Volume strike, S = sabse zyada Put Volume strike.
+    Fixed: zone 20-40 aur 60-80 points door. IV: 1 din ka andaza move = spot x IV% / 100 / sqrt(252),
+    zone us move ka 10-20% aur 30-40% door. Ye anumaan hai, kisi ka official formula nahi."""
+    if df.empty or float(df["Call Vol"].max() or 0) <= 0 or float(df["Put Vol"].max() or 0) <= 0:
+        return None
+    rr = df.loc[df["Call Vol"].astype(float).idxmax()]
+    sr = df.loc[df["Put Vol"].astype(float).idxmax()]
+    out = {}
+    for key, row, side, sign in (("supply", rr, "Call", 1), ("demand", sr, "Put", -1)):
+        k = float(row["Strike"])
+        iv = iv_pct(row.get(f"{side} IV", 0))
+        move = float(spot) * iv / 100 / np.sqrt(252)
+        if use_iv and move > 0:
+            offs, how = [(0.1 * move, 0.2 * move), (0.3 * move, 0.4 * move)], "IV"
+        else:   # Nifty ke 20/40/60/80 ko spot ke anupaat mein (baaki index / stock ke liye)
+            u = 20.0 if 20000 <= float(spot) <= 30000 else float(spot) * 0.0008
+            offs, how = [(u, 2 * u), (3 * u, 4 * u)], "Fixed"
+        zones = [tuple(sorted((k + sign * a, k + sign * b))) for a, b in offs]
+        ltp = float(row.get(f"{side} LTP", 0) or 0)
+        out[key] = {"strike": k, "iv": iv, "move": move, "how": how, "zones": zones,
+                    "be": k + sign * ltp, "ltp": ltp, "vol": float(row[f"{side} Vol"]),
+                    "chg": float(row.get(f"{side} OI Chg", 0) or 0)}
+    return out
+
+
+def vi_chart_zones(lv):
+    out = []
+    for key, name, color in (("supply", "VI SUPPLY", "#db2777"), ("demand", "VI DEMAND", "#0d9488")):
+        for i, (lo, hi) in enumerate(lv[key]["zones"], 1):
+            out.append({"label": "", "main": f"{name} {i}", "sec": "", "seccol": "", "secK": None, "secT": "",
+                        "short": f"VI{i}", "side": key, "lo": float(lo), "hi": float(hi), "color": color,
+                        "alpha": 0.22 if i == 1 else 0.13})
+    return out
+
+
+def render_vi_panel(lv, spot):
+    st.subheader("🎯 Volume + IV Level")
+    rows = []
+    for key, name in (("supply", "🔴 Supply"), ("demand", "🟢 Demand")):
+        x = lv[key]
+        rows.append({
+            "Side": name, "Strike (max Volume)": f"{x['strike']:g}", "Volume": fmt_vol(x["vol"]),
+            "IV %": f"{x['iv']:.1f}" if x["iv"] else "—",
+            "1 din ka move (±)": f"{x['move']:.0f}" if x["move"] else "—",
+            "Zone 1": f"{x['zones'][0][0]:,.0f} - {x['zones'][0][1]:,.0f}",
+            "Zone 2": f"{x['zones'][1][0]:,.0f} - {x['zones'][1][1]:,.0f}",
+            "Breakeven": f"{x['be']:,.0f}" if x["ltp"] else "—",
+            "OI Chg": ("badh raha ⬆" if x["chg"] > 0 else "ghat raha ⬇" if x["chg"] < 0 else "—"),
+            "Tarika": x["how"],
+        })
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    st.caption(f"Spot {spot:,.2f} · Breakeven = strike ± abhi ka premium · OI Chg badhna = zone ko thoda zyada bharosa, "
+               "ghatna = kamzor sanket. Ye anumaan hai, trade ki salah nahi.")
+
+
+# ---------------- All-in-One chart (VI + POI + OI + Liquidity + PCR) ----------------
+def liquidity_areas(c, spot, tol, keep=2, pivot=2):
+    """Barabar high / low (kam se kam 2 swing, tol points ke andar) = andaza liquidity."""
+    h, l = c["high"].astype(float).values, c["low"].astype(float).values
+    out = []
+    for kind, arr, pick in (("buy", h, max), ("sell", l, min)):
+        sw = sorted(float(arr[i]) for i in range(pivot, len(arr) - pivot)
+                    if arr[i] == pick(arr[i - pivot:i + pivot + 1]))
+        groups = []
+        for v in sw:
+            if groups and v - groups[-1][0] <= tol:
+                groups[-1].append(v)
+            else:
+                groups.append([v])
+        eq = [g for g in groups if len(g) >= 2
+              and (g[-1] >= spot if kind == "buy" else g[0] <= spot)]     # buy side spot ke upar, sell side niche
+        eq.sort(key=lambda g: (-len(g), abs(g[0] - spot)))
+        for g in eq[:keep]:
+            out.append({"kind": kind, "lo": g[0], "hi": g[-1], "n": len(g)})
+    return out
+
+
+def pcr_window(df, spot, n):
+    d = df.sort_values("Strike").reset_index(drop=True)
+    ai = int((d["Strike"] - spot).abs().idxmin())
+    v = d.iloc[max(ai - n, 0): ai + n + 1]
+    ratio = lambda a, b: float(a) / float(b) if float(b) > 0 else 0.0
+    rows = [(float(r["Strike"]), ratio(r["Put OI"], r["Call OI"])) for _, r in v.iterrows()]
+    return (ratio(v["Put OI"].sum(), v["Call OI"].sum()), ratio(v["Put Vol"].sum(), v["Call Vol"].sum()), rows)
+
+
+def all_in_one_svg(c, spot, vi, poi, oi_r, oi_s, liq, pcr, title):
+    """c = 5 minute candles. Pure SVG (koi extra library nahi)."""
+    W, left, right, top, ph = 1000, 10, 760, 50, 560
+    c = c.reset_index(drop=True)
+    lo, hi = float(c["low"].min()), float(c["high"].max())
+    pad = max(hi - lo, spot * 0.004) * 0.12
+    lo, hi = lo - pad, hi + pad
+    # paas wale level range mein lao; bahut door wale sirf upar / niche list mein
+    near = max((hi - lo) * 0.8, spot * 0.013)
+    levels = [("POI", poi, "#d97706"), ("OI R", oi_r, "#dc2626"), ("OI S", oi_s, "#15803d")]
+    if vi:
+        levels += [("VOL R", vi["supply"]["strike"], "#be185d"), ("VOL S", vi["demand"]["strike"], "#0f766e")]
+    for _, v, _c in levels:
+        if lo - near < v < hi + near:
+            lo, hi = min(lo, v - pad / 2), max(hi, v + pad / 2)
+    Y = lambda p: top + (hi - p) / (hi - lo) * ph
+    o = []
+    def text(x, y, t, col="#111827", size=12, anchor="start", bold=True):
+        o.append(f'<text x="{x:.1f}" y="{y:.1f}" fill="{col}" font-size="{size}" text-anchor="{anchor}" '
+                 f'font-weight="{700 if bold else 400}" font-family="sans-serif">{t}</text>')
+    def band(a, b, col, lab, opacity):
+        if b < lo or a > hi:
+            return
+        y1, y2 = Y(min(b, hi)), Y(max(a, lo))
+        o.append(f'<rect x="{left}" y="{y1:.1f}" width="{right - left}" height="{max(y2 - y1, 3):.1f}" fill="{col}" fill-opacity="{opacity}"/>')
+        text(right + 6, (y1 + y2) / 2 + 4, lab, col, 11)
+    off = []
+    if vi:
+        for key, name, col in (("supply", "VI SUPPLY", "#db2777"), ("demand", "VI DEMAND", "#0d9488")):
+            for i, (a, b) in enumerate(vi[key]["zones"], 1):
+                if b < lo or a > hi:
+                    off.append(f"{name} {i}: {a:,.0f}-{b:,.0f}")
+                band(a, b, col, f"{name} {i} {a:,.0f}-{b:,.0f}", 0.25)
+    for q in liq:
+        col = "#7c3aed" if q["kind"] == "buy" else "#ea580c"
+        nm = "BUY LIQ" if q["kind"] == "buy" else "SELL LIQ"
+        band(q["lo"] - 2, q["hi"] + 2, col, f"{nm} {q['lo']:,.0f}-{q['hi']:,.0f} (x{q['n']})", 0.35)
+    merged = {}
+    for name, v, col in levels:
+        merged.setdefault(float(v), [[], col])[0].append(name)
+    for v, (names, col) in merged.items():
+        lab = f"{' + '.join(names)} {v:,.0f}"
+        if lo <= v <= hi:
+            o.append(f'<line x1="{left}" x2="{right}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{col}" stroke-width="2" stroke-dasharray="8 4"/>')
+            text(left + 4, Y(v) - 4, lab, col)
+        else:
+            off.append(lab)
+    n = max(len(c), 75)
+    step = (right - left) / n
+    for i, r in enumerate(c.itertuples()):
+        x = left + step * (i + 0.5)
+        col = "#16a34a" if r.close >= r.open else "#dc2626"
+        o.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{Y(r.high):.1f}" y2="{Y(r.low):.1f}" stroke="{col}"/>')
+        o.append(f'<rect x="{x - step * 0.35:.1f}" y="{Y(max(r.open, r.close)):.1f}" width="{step * 0.7:.1f}" '
+                 f'height="{max(abs(Y(r.open) - Y(r.close)), 1):.1f}" fill="{col}"/>')
+        if i % 12 == 0:
+            text(x, top + ph + 16, f"{r.time:%H:%M}", "#475569", 11, "middle", False)
+    o.append(f'<line x1="{left}" x2="{right}" y1="{Y(spot):.1f}" y2="{Y(spot):.1f}" stroke="#f97316" stroke-width="1.5"/>')
+    text(right - 4, Y(spot) + 14, f"SPOT {spot:,.2f}", "#f97316", 12, "end")
+    for k in range(6):
+        p = lo + (hi - lo) * k / 5
+        text(W - 6, Y(p) + 4, f"{p:,.0f}", "#475569", 11, "end", False)
+    text(left, 20, title, size=16)
+    oi_p, vol_p, rows = pcr
+    text(left, 40, f"OI PCR {oi_p:.2f}  |  Volume PCR {vol_p:.2f}", "#1d4ed8", 13)
+    y = top + ph + 40
+    if off:
+        text(left, y, "Chart ke bahar:", "#374151", 12)
+        for j, t_ in enumerate(off):
+            text(left + 10 + 330 * (j % 3), y + 18 * (j // 3 + 1), t_, "#374151", 12)
+        y += 18 * ((len(off) + 2) // 3)
+    # strike wise PCR (3 par cap)
+    base, bh = y + 150, 100
+    text(left, y + 28, "Strike wise PCR (hara: 1 se upar = support, laal: 1 se niche = resistance)")
+    bw = (W - 20) / max(len(rows), 1)
+    for i, (k, v) in enumerate(rows):
+        x, h_ = left + bw * i, min(v, 3.0) / 3.0 * bh
+        o.append(f'<rect x="{x + 3:.1f}" y="{base - h_:.1f}" width="{bw - 6:.1f}" height="{h_:.1f}" fill="{"#16a34a" if v >= 1 else "#dc2626"}"/>')
+        text(x + bw / 2, base - h_ - 4, f"{v:.2f}", size=10, anchor="middle")
+        text(x + bw / 2, base + 14, f"{k:g}", "#475569", 9 if len(rows) > 22 else 11, "middle", False)
+    o.append(f'<line x1="{left}" x2="{W - 10}" y1="{base - bh / 3:.1f}" y2="{base - bh / 3:.1f}" stroke="#64748b" stroke-dasharray="4 4"/>')
+    H = base + 28
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H:.0f}" width="{W}" height="{H:.0f}">'
+            f'<rect width="100%" height="100%" fill="#ffffff"/>' + "".join(o) + "</svg>")
+
+
+def render_all_in_one(df, spot, ana):
+    if not st.toggle("🧩 All-in-One Chart (VI + POI + OI + Liquidity + PCR)", key="show_aio"):
+        return
+    if chart_day == date.today():
+        c, src, err = fetch_candles(inst_key)
+    else:
+        c, src, err = fetch_candles_for_day(inst_key, chart_day)
+    if c.empty or src != "intraday":          # chhutti / weekend: pichhle trading din ke candles
+        for d_ in last_trading_days(5):
+            c, src, err = fetch_candles_for_day(inst_key, d_)
+            if not c.empty:
+                break
+    if c.empty:
+        st.warning(f"5 minute candle data nahi mila: {err or 'khali'}")
+        return
+    day = c["time"].iloc[-1].date()
+    c5 = resample_candles(c[c["time"].dt.date == day], 5)
+    lv = poi_levels(df, spot, ana, n_strikes)
+    vi = ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV"))
+    liq = liquidity_areas(c5, spot, max(spot * 0.0006, 0.05))
+    svg = all_in_one_svg(c5, spot, vi, lv["poi"], lv["top_call"][0], lv["top_put"][0], liq,
+                         pcr_window(df, spot, n_strikes), f"{inst_name} 5 min · {day:%d-%m-%Y}")
+    b64 = base64.b64encode(svg.encode("utf-8")).decode()
+    st.markdown(f'<div style="overflow-x:auto"><img src="data:image/svg+xml;base64,{b64}" style="width:100%;min-width:700px"/></div>',
+                unsafe_allow_html=True)
+    st.download_button("⬇ Chart download", svg, file_name=f"all_in_one_{day:%d%m}.svg", mime="image/svg+xml")
+    st.caption("Levels abhi ke option chain se hain; liquidity candles se andaza hai. Trade ki salah nahi.")
+
+
 # ---------------- Colourful HTML table ----------------
 SCROLL_JS = """
 <script>
@@ -574,7 +787,7 @@ def iv_max_info(df, spot, n):
     if view["iv"].isna().all():
         return None
     r = view.loc[view["iv"].idxmax()]
-    return {"strike": float(r["Strike"]), "iv": float(r["iv"])}
+    return {"strike": float(r["Strike"]), "iv": iv_pct(r["iv"])}
 
 
 
@@ -627,41 +840,17 @@ def plain_cell(text, bg, bold=False):
     return f'<td style="background-color:{bg};{w}">{text}</td>'
 
 
-def depth_html(bid, bq, ask, aq):
-    """LTP ke neeche: kis price par kitna BUY (bid) aur kitna SELL (ask) laga hai, % mein.
-    % = best bid qty aur best ask qty ka hissa (bada hissa bold + rang ke saath)."""
-    try:
-        bid, ask, bq, aq = float(bid or 0), float(ask or 0), float(bq or 0), float(aq or 0)
-    except Exception:
-        return ""
-    tot = bq + aq
-    if tot <= 0:
-        return ""
-    bp = bq / tot * 100
-    sp = 100 - bp
-    buy_dom = bp >= sp
-    return (f'<div class="dq b{" dom" if buy_dom else ""}" title="BUY: {bid:.2f} par {fmt_vol(bq)} qty (bid)">BUY {bid:.2f} · {pct_s(bp)}</div>'
-            f'<div class="dq s{"" if buy_dom else " dom"}" title="SELL: {ask:.2f} par {fmt_vol(aq)} qty (ask)">SELL {ask:.2f} · {pct_s(sp)}</div>')
-
-
-def ltp_cell(ltp, bg, is_call, strike, spot, bid=None, bq=None, ask=None, aq=None, close=None):
-    """LTP, uska din ka % change (pichhle close se), INT, TV, phir BUY/SELL price aur % (depth_html).
+def ltp_cell(ltp, bg, is_call, strike, spot):
+    """LTP ke neeche do label: 1) INT = Intrinsic, 2) TV = Time value (LTP - INT).
     Call: INT = max(Spot - Strike, 0); Put: INT = max(Strike - Spot, 0). TV negative ho to '—'."""
     intrinsic = max(float(spot) - float(strike), 0.0) if is_call else max(float(strike) - float(spot), 0.0)
     tv = float(ltp) - intrinsic
     tv_txt = f"TV {tv:.1f}" if tv >= 0 else "TV —"
-    pct_html = ""
-    try:
-        cl = float(close or 0)
-        if cl > 0 and float(ltp) > 0:
-            pc = (float(ltp) - cl) / cl * 100
-            pct_html = f'<div class="lc {"u" if pc >= 0 else "d"}" title="Pichhle close {cl:.2f} se">{pc:+.2f}%</div>'
-    except Exception:
-        pass
-    return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}{pct_html}'
+    return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}'
             f'<div style="font-size:9px;font-weight:600;color:#64748b">INT {intrinsic:.1f}</div>'
-            f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div>'
-            f'{depth_html(bid, bq, ask, aq)}</td>')
+            f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div></td>')
+
+
 
 
 def shift_header_html(sh, side):
@@ -750,7 +939,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             f'<tr class="{"atm" if is_atm else ""}">'
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
             + ("" if compact else plain_cell(_iv_txt(r["Call IV"]), cbg))
-            + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot, r.get("Call Bid"), r.get("Call Bid Qty"), r.get("Call Ask"), r.get("Call Ask Qty"), r.get("Call Close")))
+            + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot))
             + chg_cell(r["Call OI Chg"], cbg)
             + bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red")
             + bar_cell(fmt_vol(r["Call Vol"]), r["Call Vol"] / mx["Call Vol"] * 100, cbg, "rgba(251,146,60,.35)", "to left", "red")
@@ -762,7 +951,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             + bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green")
             + bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green")
             + chg_cell(r["Put OI Chg"], pbg)
-            + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot, r.get("Put Bid"), r.get("Put Bid Qty"), r.get("Put Ask"), r.get("Put Ask Qty"), r.get("Put Close")))
+            + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot))
             + zone_td
             + pcr_td
             + ("" if compact else plain_cell(_iv_txt(r["Put IV"]), pbg))
@@ -825,9 +1014,6 @@ body:has(.dk){background:#0e1117;}
 .dk th.calls{background:#3b1d1d;color:#fca5a5;}
 .dk th.puts{background:#14291f;color:#86efac;}
 .dk th.sum{background:#2a1f3d;color:#d8b4fe;}
-.dk .lc.u{color:#4ade80;}.dk .lc.d{color:#f87171;}
-.dk .dq.b{color:#4ade80;}.dk .dq.s{color:#f87171;}
-.dk .dq.b.dom{background:#14532d;color:#bbf7d0;}.dk .dq.s.dom{background:#7f1d1d;color:#fecaca;}
 .dk .pb{background:#0d1117;color:#86efac;border-color:#2ea043;}
 .dk .pb.cy{background:#0e2a33;color:#67e8f9;border-color:#0891b2;}
 .dk .pb.mid{background:#2e1065;color:#ddd6fe;border-color:#7c3aed;}
@@ -862,10 +1048,6 @@ TABLE_CSS = """
       th.sum{background:#f3e8ff;color:#7e22ce;letter-spacing:1px;}
       td{padding:5px 6px;border-bottom:1px solid #eef0f3;white-space:nowrap;color:#111;}
       .v{font-size:13px;font-weight:600;}
-      .lc{font-size:10px;font-weight:800;line-height:1.2;}.lc.u{color:#15803d;}.lc.d{color:#b91c1c;}
-      .dq{font-size:9px;font-weight:500;line-height:1.3;white-space:nowrap;border-radius:3px;padding:0 2px;}
-      .dq.b{color:#15803d;}.dq.s{color:#b91c1c;}
-      .dq.dom{font-weight:800;}.dq.b.dom{background:#dcfce7;}.dq.s.dom{background:#fee2e2;}
       .pb{display:inline-block;font-size:9px;color:#15803d;border:1px solid #86efac;border-radius:4px;padding:0 3px;margin-top:2px;background:#f0fdf4;}
       .pb.top-red{color:#b91c1c;border-color:#f87171;background:#fef2f2;font-weight:700;}
       .pb.top-green{color:#166534;border-color:#22c55e;background:#dcfce7;font-weight:700;}
@@ -1815,7 +1997,8 @@ def apply_zone_offset(items):
 
 def price_chart_data(c, spot, ana, xfmt="%H:%M", sig="", fit_all=False, show_vol=True, show_oi=True, breached=None, legacy=False, extra=None):
     items, lines = apply_zone_offset(zone_items(ana, show_vol, show_oi, breached, legacy)), level_lines(ana, spot)
-    vals = [c["low"].min(), c["high"].max()] + [v for _, v, _ in lines] + [i["lo"] for i in items] + [i["hi"] for i in items]
+    vi_z = vi_chart_zones(ana["vi"]) if (ana or {}).get("vi") else []
+    vals = [z_[k_] for z_ in vi_z for k_ in ("lo", "hi")] + [c["low"].min(), c["high"].max()] + [v for _, v, _ in lines] + [i["lo"] for i in items] + [i["hi"] for i in items]
     flo, fhi = float(min(vals)), float(max(vals))
     fpad = (fhi - flo) * 0.04 or 5
     flo, fhi = flo - fpad, fhi + fpad                      # saare zone + levels
@@ -1846,7 +2029,7 @@ def price_chart_data(c, spot, ana, xfmt="%H:%M", sig="", fit_all=False, show_vol
         "tips": [f"{r.time:%d %b %H:%M}  O {r.open:.2f}  H {r.high:.2f}  L {r.low:.2f}  C {r.close:.2f}" for r in rows],
         "zones": [{"label": i["label"], "main": i.get("main", i["label"]), "sec": i.get("sec", ""), "seccol": i.get("seccol", ""),
                    "secK": i.get("secK"), "secT": i.get("secT", ""),
-                   "short": i["short"], "side": i["key"], "lo": i["lo"], "hi": i["hi"], "color": i["color"], "alpha": i["alpha"], "vo": bool(i.get("volonly"))} for i in items] + ob_zones + smc_zones,
+                   "short": i["short"], "side": i["key"], "lo": i["lo"], "hi": i["hi"], "color": i["color"], "alpha": i["alpha"], "vo": bool(i.get("volonly"))} for i in items] + vi_z + ob_zones + smc_zones,
         "lines": [{"lab": lab, "val": float(val), "color": col, "dash": "2 3" if lab.startswith("LIQ") else "5 4"} for lab, val, col in lines] + [{"lab": lab, "val": float(val), "color": col, "dash": "4 3"} for lab, val, col in smc_lines],
         "lo": lo, "hi": hi, "flo": flo, "fhi": fhi, "defA": max(0, len(rows) - 90), "defB": len(rows) + 1,
     }
@@ -2285,7 +2468,7 @@ def zone_marks(ana, df, spot, levels_out=None):
 def _iv_txt(v):
     try:
         f_ = float(v)
-        return "—" if f_ != f_ else f"{f_:.1f}"
+        return "—" if f_ != f_ else f"{iv_pct(f_):.1f}"
     except Exception:
         return "—"
 
@@ -2364,58 +2547,6 @@ def render_past_chain(df, n, day, t_clock):
     components.html(push_html("table", {"html": body}), height=0)
 
 
-def chain_buysell_html(df):
-    """Poori chain: Calls aur Puts mein alag-alag total BUY (bid qty) vs SELL (ask qty) ka % (hari/laal patti)."""
-    dk = _dark()
-    fg = "#e5e7eb" if dk else "#111827"
-    blocks = []
-    for side in ("Call", "Put"):
-        bc, ac = f"{side} Bid Qty", f"{side} Ask Qty"
-        if bc not in df.columns or ac not in df.columns:
-            continue
-        b = float(pd.to_numeric(df[bc], errors="coerce").fillna(0).sum())
-        a = float(pd.to_numeric(df[ac], errors="coerce").fillna(0).sum())
-        if b + a <= 0:
-            continue
-        bp = b / (b + a) * 100
-        sp = 100 - bp
-        cell = "overflow:hidden;white-space:nowrap;text-align:center;color:#fff;font-size:11px;font-weight:700;line-height:20px;min-width:0;"
-        blocks.append(
-            f'<div style="flex:1 1 150px;min-width:150px">'
-            f'<div style="font-size:12px;font-weight:700;color:{fg};margin-bottom:2px" '
-            f'title="Total BUY (bid) qty {fmt_vol(b)} | Total SELL (ask) qty {fmt_vol(a)}">{side}s · poori chain</div>'
-            f'<div style="display:flex;height:20px;border-radius:6px;overflow:hidden">'
-            f'<div style="width:{bp:.1f}%;background:#16a34a;{cell}">BUY {pct_s(bp)}</div>'
-            f'<div style="width:{sp:.1f}%;background:#dc2626;{cell}">SELL {pct_s(sp)}</div>'
-            f'</div></div>')
-    if not blocks:
-        return ""
-    return '<div style="display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 8px">' + "".join(blocks) + "</div>"
-
-
-def max_depth_txt(df):
-    """Poori chain mein kis strike/price par sabse zyada BUY (bid qty) aur SELL (ask qty) laga hai."""
-    best = {}
-    for side in ("Call", "Put"):
-        for kind, pc, qc in (("buy", "Bid", "Bid Qty"), ("sell", "Ask", "Ask Qty")):
-            if f"{side} {qc}" not in df.columns or f"{side} {pc}" not in df.columns:
-                continue
-            q = pd.to_numeric(df[f"{side} {qc}"], errors="coerce").fillna(0)
-            if q.empty or q.max() <= 0:
-                continue
-            r = df.loc[q.idxmax()]
-            if kind not in best or q.max() > best[kind][0]:
-                best[kind] = (float(q.max()), side, fs(r["Strike"]), float(r[f"{side} {pc}"] or 0))
-    parts = []
-    if "buy" in best:
-        q, side, k, px = best["buy"]
-        parts.append(f"🟢 Sabse zyada BUY: {side} {k} @ {px:.2f} ({fmt_vol(q)} qty)")
-    if "sell" in best:
-        q, side, k, px = best["sell"]
-        parts.append(f"🔴 Sabse zyada SELL: {side} {k} @ {px:.2f} ({fmt_vol(q)} qty)")
-    return "  |  ".join(parts)
-
-
 def render_table(df, spot, n, ana, show_summary, label, height):
     components.html(table_shell_html(), height=height, scrolling=True)
     vm_txt = None
@@ -2429,12 +2560,6 @@ def render_table(df, spot, n, ana, show_summary, label, height):
                                      "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
                                      "res": float(_lv_out["supply"]) if _lv_out.get("supply") is not None else None}
     components.html(push_html("table", {"html": _tbl}), height=0)
-    _md = max_depth_txt(df)
-    if _md:
-        st.caption(_md)
-    _bs = chain_buysell_html(df)
-    if _bs:
-        st.markdown(_bs, unsafe_allow_html=True)
     _sh = st.session_state.get("shift")
     if _sh and _sh.get("inst") == inst_name and _sh.get("exp") == expiry_date:
         if _sh.get("error"):
@@ -3347,6 +3472,7 @@ def render_page():
         zp_state = st.session_state.get("zone_prev") or {}
         prev_z = zp_state.get("z") if (zp_state.get("inst") == inst_name and zp_state.get("exp") == expiry_date) else None
         ana = analyze(df, spot, zone_pts, prev_z)
+        ana["vi"] = volume_iv_levels(df, spot, vi_mode.startswith("IV")) if show_vi else None
         _vitems = zone_items(ana, breached=st.session_state.get("breaches"))
         _vlines = [l_ for l_ in level_lines(ana, spot) if str(l_[0]).startswith("LIQ")]
         _voc = st.session_state.get("oc_levels") or {}
@@ -3412,6 +3538,12 @@ def render_page():
             unsafe_allow_html=True,
         )
         st.write("")
+        try:
+            render_all_in_one(df, spot, ana)
+        except Exception as _e:
+            st.caption(f"All-in-One chart nahi bana: {_e}")
+        if ana.get("vi"):
+            render_vi_panel(ana["vi"], spot)
         try:
             render_poi_panel(df, spot, ana)
         except Exception as _e:
@@ -3783,26 +3915,10 @@ def render_poi_panel(df, spot, ana):
     dark = st.session_state.get("theme_dark", False)
     bg, fg, bd = ("#1e293b", "#e5e7eb", "#334155") if dark else ("#f8fafc", "#111827", "#e2e8f0")
     ok_bg = "#14532d" if dark else "#dcfce7"
-    row = lambda k, v: (f"<div style='display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid {bd}'>"
-                        f"<span style='opacity:.75'>{k}</span><b style='text-align:right'>{v}</b></div>")
-
-    # Range bar: Put OI (support) se Call OI (resistance) tak, spot aur POI ke nishan ke saath
-    lo_, hi_ = float(lv["top_put"][0]), float(lv["top_call"][0])
-    bar = ""
-    if hi_ > lo_:
-        pos = lambda v: max(0.0, min(100.0, (float(v) - lo_) / (hi_ - lo_) * 100))
-        bar = (f"<div style='display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-top:2px'>"
-               f"<span style='color:#16a34a'>Put OI {fs(lo_)}</span><span style='color:#dc2626'>Call OI {fs(hi_)}</span></div>"
-               f"<div style='position:relative;height:8px;border-radius:4px;margin:9px 0 10px;"
-               f"background:linear-gradient(to right,#86efac,#fde68a,#fca5a5)'>"
-               f"<div style='position:absolute;left:{pos(lv['poi']):.1f}%;top:-3px;width:3px;height:14px;margin-left:-2px;background:#d97706;border-radius:2px'></div>"
-               f"<div style='position:absolute;left:{pos(spot):.1f}%;top:-3px;width:14px;height:14px;margin-left:-7px;"
-               f"border-radius:50%;background:{fg};border:2px solid {bg};box-sizing:border-box'></div></div>"
-               f"<div style='font-size:11px;opacity:.8;margin-bottom:6px'>● Spot {spot:,.0f} &nbsp;·&nbsp; "
-               f"<span style='color:#d97706'>▮</span> POI {fs(lv['poi'])}</div>")
-    html = (f"<div style='background:{bg};color:{fg};border:1px solid {bd};border-radius:10px;padding:10px 12px;font-size:13px'>"
-            f"<div style='font-weight:700;margin-bottom:6px'>🎯 POI &amp; Range</div>"
-            + bar
+    row = lambda k, v: (f"<div style='display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid {bd}'>"
+                        f"<span style='opacity:.75'>{k}</span><b>{v}</b></div>")
+    html = (f"<div style='background:{bg};color:{fg};border:1px solid {bd};border-radius:10px;padding:8px 12px;font-size:13px'>"
+            f"<div style='font-weight:700;margin-bottom:4px'>🎯 POI &amp; Range</div>"
             + row("POI", f"{fs(lv['poi'])} ({lv['poi'] - spot:+.0f} pts)")
             + row("Range (Support–Resistance)", zr)
             + row("OI Range (Put OI – Call OI)", orng)
@@ -3811,48 +3927,30 @@ def render_poi_panel(df, spot, ana):
             + row("Naya writing (Call / Put)", f"{fs(lv['fresh_call'])} / {fs(lv['fresh_put'])}")
             + "</div>")
     st.markdown(html, unsafe_allow_html=True)
-
-    def zone_dist(z):
-        if z["lo"] <= spot <= z["hi"]:
-            return "spot zone ke andar"
-        if z["hi"] < spot:
-            return f"{spot - z['hi']:.0f} pts niche"
-        return f"{z['lo'] - spot:.0f} pts upar"
-
     if hits:
-        matched = number_zones([z for z in zones if poi_confluence(lv, [z], tol)], spot)
-
         def col(kind, title, bg_, bd_):
-            items = ""
-            for z in sorted([z for z in matched if z["type"].upper() == kind], key=lambda z: z["no"]):
-                lvls = []
-                for h in poi_confluence(lv, [z], tol):          # is zone ke paas kaun-kaun se option chain level
-                    nm = h.split(" + ", 1)[0]
-                    if nm not in lvls:
-                        lvls.append(nm)
-                chips = "".join(f"<span style='display:inline-block;border:1px solid {bd_};border-radius:10px;"
-                                f"padding:0 7px;margin:3px 4px 0 0;font-size:11px'>{nm}</span>" for nm in lvls)
-                items += (f"<div style='margin-top:9px'>"
-                          f"<span style='background:{bd_};color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700'>{kind} {z['no']}</span>"
-                          f" <span style='font-size:11px;opacity:.8'>{zone_dist(z)}</span>"
-                          f"<div style='font-size:15px;font-weight:800;margin-top:3px'>{fs(round(z['lo']))}–{fs(round(z['hi']))}</div>"
-                          f"<div>{chips}</div></div>")
-            if not items:
-                items = "<div style='margin-top:9px;font-size:12px;opacity:.75'>Koi zone match nahi</div>"
-            return (f"<div style='flex:1;min-width:0;background:{bg_};border:1px solid {bd_};border-radius:8px;padding:8px 10px'>"
+            by_zone = {}                                   # ek zone ek baar, uske saath match hue levels
+            for h in hits:
+                level, zone = h.split(" + ", 1)
+                if zone.startswith(kind):
+                    by_zone.setdefault(zone.split(" zone ", 1)[1], []).append(level)
+            num = {f"{fs(round(z['lo']))}–{fs(round(z['hi']))}": z["no"]
+                   for z in number_zones([z for z in zones if poi_confluence(lv, [z], tol)], spot) if z["type"].upper() == kind}
+            items = "".join(f"<div style='margin-top:6px'><span style='background:{bd_};color:#fff;border-radius:6px;padding:1px 6px;"
+                            f"font-size:11px;font-weight:700'>{kind} {num.get(rng, '')}</span><div><b>{rng}</b></div>"
+                            f"<div style='font-size:11px;opacity:.8'>{', '.join(lv_)}</div></div>"
+                            for rng, lv_ in sorted(by_zone.items(), key=lambda kv: num.get(kv[0], 99))) or "<div style='margin-top:6px'>—</div>"
+            return (f"<div style='flex:1;min-width:0;background:{bg_};border:1px solid {bd_};border-radius:8px;padding:6px 8px'>"
                     f"<b>{title}</b>{items}</div>")
         no_bg = "#7f1d1d" if dark else "#fee2e2"
-        st.markdown(f"<div style='color:{fg};font-size:13px;margin-top:8px'>✅ <b>Chain + chart match</b>"
-                    f"<div style='display:flex;gap:8px;margin-top:6px;align-items:stretch'>"
-                    + col("DEMAND", "🟢 DEMAND <span style='font-size:11px;font-weight:400;opacity:.8'>(support)</span>", ok_bg, "#16a34a")
-                    + col("SUPPLY", "🔴 SUPPLY <span style='font-size:11px;font-weight:400;opacity:.8'>(resistance)</span>", no_bg, "#dc2626")
+        st.markdown(f"<div style='color:{fg};font-size:13px;margin-top:6px'>✅ <b>Chain + chart match</b>"
+                    f"<div style='display:flex;gap:6px;margin-top:4px;align-items:stretch'>"
+                    + col("DEMAND", "🟢 DEMAND", ok_bg, "#16a34a") + col("SUPPLY", "🔴 SUPPLY", no_bg, "#dc2626")
                     + "</div></div>", unsafe_allow_html=True)
     else:
         st.markdown(f"<div style='color:{fg};font-size:13px;margin-top:6px'>✅ <b>Chain + chart match</b><br>"
                     f"Abhi koi match nahi ({len(zones)} chart zone mile, par top OI / POI strike unke paas nahi).</div>",
                     unsafe_allow_html=True)
-    st.caption("Demand/Supply = 15 min chart ke fresh (abhi tak touch na hue) zones. Card tabhi dikhta hai jab zone ke paas option chain ka level ho: "
-               "Demand ke paas Put OI, Supply ke paas Call OI, ya POI. Number 1 = spot ke sabse paas.")
     st.caption("Sirf support tool, trade advice nahi. Levels ATM ke ±" + str(n_strikes) + " strikes se.")
 
 
