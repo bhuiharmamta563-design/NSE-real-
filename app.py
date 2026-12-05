@@ -576,6 +576,20 @@ def volume_iv_levels(df, spot, use_iv=True):
     return out
 
 
+def vi_only(data, lv):
+    """📊 Vol button: sirf Volume + IV (VI) zone aur SPOT line, baaki zone / line hata do."""
+    zones = vi_chart_zones(lv) if lv else []
+    lines = [l for l in data["lines"] if l["lab"].startswith("SPOT")]
+    vals = ([v for z in zones for v in (z["lo"], z["hi"])] + [l["val"] for l in lines]
+            + [c[1] for c in data["c"]] + [c[2] for c in data["c"]])
+    lo, hi = min(vals), max(vals)
+    pad = (hi - lo) * 0.04 or 5
+    near = ([v for z in zones for v in (z["lo"], z["hi"])] + [l["val"] for l in lines]
+            + [v for c in data["c"][-90:] for v in (c[1], c[2])])          # default view: aakhri 90 candle + saare VI zone
+    npad = (max(near) - min(near)) * 0.06 or 5
+    return dict(data, zones=zones, lines=lines, lo=min(near) - npad, hi=max(near) + npad, flo=lo - pad, fhi=hi + pad)
+
+
 def vi_chart_zones(lv):
     out = []
     for key, name, color in (("supply", "VI SUPPLY", "#db2777"), ("demand", "VI DEMAND", "#0d9488")):
@@ -832,8 +846,9 @@ def build_combo(df, spot, ana, n_strikes, c5):
     day = c5["time"].iloc[-1].date()
     p0 = prev_close_for(day) if day == date.today() else float(spot)   # market band: agle din ke level
     areas = liquidity_areas(c5.reset_index(drop=True), float(spot), max(float(spot) * 0.0006, 0.05), keep=1)
+    ana["m2"] = method2_zones(p0, float(spot), atm_iv(df, float(spot))) if p0 else []
     zones = combo_zones(float(spot), ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV")),
-                        method1_zones(df, float(spot)), method2_zones(p0, float(spot), atm_iv(df, float(spot))) if p0 else [],
+                        method1_zones(df, float(spot)), ana["m2"],
                         poi_levels(df, spot, ana, n_strikes), areas)
     hist = st.session_state.setdefault("combo_hist", {})
     key = f"{inst_name}|{day}"
@@ -901,18 +916,87 @@ def strike_extra_tags(strikes, ana):
     """Strike ke niche chhote tag: COMBO zone (⭐S / ⭐D) aur khiski hui OI wall."""
     out = {}
     ks = [float(x) for x in strikes]
-    for z in (ana or {}).get("combo") or []:
+    seen = set()
+    for z in sorted((ana or {}).get("combo") or [], key=lambda q: -q["n"]):
         mid = sum(z["full"]) / 2
         k = min(ks, key=lambda x: abs(x - mid))
         gap = min([b - a for a, b in zip(ks, ks[1:]) if b > a] or [0])
         if abs(k - mid) > gap:                       # zone table ki strikes se bahar
             continue
         cls, word = ("s", "S") if z["sup"] else ("d", "D")
+        if (k, cls) in seen:                         # ek strike par ek hi tag (sabse zyada milan wala)
+            continue
+        seen.add((k, cls))
         out.setdefault(k, []).append(f'<div class="cz {cls}">⭐{word} {z["n"]}/5</div>')
     for side, w in ((ana or {}).get("walls") or {}).items():
         if w["from"] is not None:
             out.setdefault(w["k"], []).append(f'<div class="cz w">{side[0]}-WALL {"▲" if w["k"] > w["from"] else "▼"}</div>')
     return out
+
+
+def zone_alerts(zones, spot, c5, now, state, near=None):
+    """zones: [(source, naam, lo, hi)]. Wapas: (chart ki patti ke item, bolne wale naye alert).
+    Sthiti: toota (aakhri band 5 min candle zone ke doosri taraf nikli) > andar > paas."""
+    near = near if near is not None else float(spot) * 0.0008          # Nifty par lagbhag 20 point
+    done = c5[c5["time"] + pd.Timedelta(minutes=5) <= pd.Timestamp(now)] if c5 is not None and not c5.empty else None
+    closes = [float(x) for x in done["close"]] if done is not None else []
+    seen = state.setdefault("seen", [])
+    items, speak = [], []
+    for src, name, lo, hi in zones:
+        side = lambda v: 1 if v > hi else (-1 if v < lo else 0)
+        kind, way = None, 0
+        if len(closes) >= 2 and side(closes[-1]) != 0:
+            cur = side(closes[-1])
+            before = next((side(v) for v in reversed(closes[:-1]) if side(v) != 0), 0)
+            if before == -cur and side(closes[-2]) != cur:
+                kind, way = "broke", cur
+        if kind is None:
+            if lo <= spot <= hi:
+                kind = "in"
+            elif min(abs(spot - lo), abs(spot - hi)) <= near:
+                kind = "near"
+        if kind is None:
+            continue
+        word = " ".join(name.split()[:2])                             # SUPPLY 1 / DEMAND 2
+        rng = f"{lo:,.0f}–{hi:,.0f}"
+        hsrc = "कॉम्बो" if src == "COMBO" else "एम टू"
+        hword = word.replace("SUPPLY", "सप्लाई").replace("DEMAND", "डिमांड")
+        if kind == "broke":
+            arrow, where = ("⬆", "ऊपर") if way > 0 else ("⬇", "नीचे")
+            text = f"🔴 ज़ोन टूटा {arrow} {src} {rng}"
+            voice = f"ध्यान दें, {hsrc} ज़ोन {lo:.0f} से {hi:.0f}, 5 मिनट की कैंडल {where} बंद हुई है।"
+        elif kind == "in":
+            text = f"🟠 ज़ोन के अंदर: {src} {word} {rng}"
+            voice = f"ध्यान दें, प्राइस {hsrc} {hword} ज़ोन के अंदर है, {lo:.0f} से {hi:.0f}।"
+        else:
+            text = f"🟡 पास आ रहा है: {src} {word} {rng}"
+            voice = f"ध्यान दें, प्राइस {hsrc} {hword} ज़ोन के पास है, {lo:.0f} से {hi:.0f}।"
+        items.append({"kind": kind, "text": text})
+        mid = (lo + hi) / 2
+        tag = f"{src}|{kind}|{way}"
+        if not any(t == tag and abs(m - mid) <= float(spot) * 0.002 for t, m in seen):   # ek hi baat dobara nahi
+            seen.append((tag, mid))
+            speak.append(voice)
+    items.sort(key=lambda x: {"broke": 0, "in": 1, "near": 2}[x["kind"]])
+    return items[:4], speak
+
+
+def run_zone_alerts(ana, spot, c5):
+    """Market time mein (ya pichhle din ke replay mein) COMBO aur M2 zone ke alert."""
+    ana["zalerts"] = []
+    if c5 is None or c5.empty or c5["time"].iloc[-1].date() != chart_day:
+        return []
+    if chart_day == date.today():
+        now = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
+        if not dt_time(9, 15) <= now.time() <= dt_time(15, 35):
+            return []
+    else:
+        now = pd.Timestamp(datetime.combine(chart_day, cur_past_t()))
+    zones = [("COMBO", z["name"], float(z["full"][0]), float(z["full"][1])) for z in ana.get("combo") or []]
+    zones += [("M2", z["name"], float(z["full"][0]), float(z["full"][1])) for z in ana.get("m2") or []]
+    state = st.session_state.setdefault("zalert_state", {}).setdefault(f"{inst_name}|{chart_day}", {})
+    ana["zalerts"], speak = zone_alerts(zones, float(spot), c5, now, state)
+    return speak
 
 
 def liq_chart_data(c5, spot, vi, lv, name):
@@ -2288,19 +2372,34 @@ function setH(nh){
   svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
   layoutOverlays(); draw();
 }
-function onFS(){
+function fitH(){                                          // chart utna ooncha ho ki niche time wali line bhi dikhe
   var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-  setTimeout(function(){
-    if (fsEl) {
-      var st = document.getElementById('stage'), top = document.querySelector('.top'), inf = document.getElementById('info');
-      var chrome = (top ? top.offsetHeight : 0) + (inf && inf.style.display !== 'none' ? inf.offsetHeight : 0) + 24;
-      var availH = window.innerHeight - chrome, availW = st.offsetWidth || window.innerWidth;
-      setH(Math.max(CFG.H, Math.min(1400, Math.round(W * availH / availW))));
-    } else {
-      setH(CFG.H);
-    }
-  }, 80);
+  if (CFG.kind !== 'price' && !fsEl) { if (H !== CFG.H) setH(CFG.H); return; }
+  var st = document.getElementById('stage'), top = document.querySelector('.top'), za = document.getElementById('zal'), inf = document.getElementById('info');
+  var chrome = (top ? top.offsetHeight : 0) + (za ? za.offsetHeight : 0) + (inf ? inf.offsetHeight : 0) + 14;
+  var availH = window.innerHeight - chrome, availW = st.offsetWidth;
+  if (!availW || availH <= 0) return;
+  var nh = Math.round(W * availH / availW);
+  nh = Math.max(340, Math.min(fsEl ? 1400 : CFG.H, nh));
+  if (Math.abs(nh - H) > 2) setH(nh);
 }
+function onFS(){ setTimeout(fitH, 80); setTimeout(fitH, 350); }
+window.addEventListener('resize', function(){ setTimeout(fitH, 60); });
+if (window.ResizeObserver) {                              // buttons nayi line mein jayein ya patti aaye to dobara fit
+  var ro = new ResizeObserver(function(){ requestAnimationFrame(fitH); });
+  ['.top', '#zal'].forEach(function(q){ var el = document.querySelector(q); if (el) ro.observe(el); });
+}
+var zaList = [], zaOpen = false;
+function paintAlerts(){
+  var za = document.getElementById('zal'); if (!za) return;
+  var show = zaOpen ? zaList : zaList.slice(0, 1);
+  za.innerHTML = show.map(function(a, i){
+    var c = {broke: ['#fee2e2', '#b91c1c'], 'in': ['#ffedd5', '#c2410c'], near: ['#fef9c3', '#a16207']}[a.kind];
+    var more = (i === 0 && zaList.length > 1) ? '<span style="float:right;padding-left:8px">' + (zaOpen ? '▲' : '+' + (zaList.length - 1) + ' ▼') + '</span>' : '';
+    return '<div style="margin:3px 8px 0 8px;padding:3px 9px;border-radius:7px;font-size:12px;line-height:1.5;font-weight:700;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;background:' + c[0] + ';color:' + c[1] + ';border:1px solid ' + c[1] + '">' + more + a.text + '</div>';
+  }).join('');
+}
+(function(){ var za = document.getElementById('zal'); if (za) za.addEventListener('click', function(){ if (zaList.length > 1) { zaOpen = !zaOpen; paintAlerts(); fitH(); } }); })();
 document.addEventListener('fullscreenchange', onFS);
 document.addEventListener('webkitfullscreenchange', onFS);
 layoutOverlays();
@@ -2308,6 +2407,7 @@ window.__cid = CFG.kind;
 window.__update = function(p){
   if (p.v === lastV) return;
   var first = (lastV === null); lastV = p.v;
+  if (p.alerts !== undefined) { zaList = p.alerts; if (zaList.length < 2) zaOpen = false; paintAlerts(); }
   if (p.price) DS.price = p.price;
   if (p.vol) DS.vol = p.vol;
   if (p.oi) DS.oi = p.oi;
@@ -2324,6 +2424,7 @@ window.__update = function(p){
     var nd2 = getDS(MODE); if (nd2) setData(nd2);
   }
   var w = document.getElementById('wait'); if (w) w.style.display = 'none';
+  fitH(); setTimeout(fitH, 120);
   if (first && window.__restoreScroll) window.__restoreScroll();
 };
 })();
@@ -2388,7 +2489,7 @@ def _zoom_shell_html_base(kind):
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
         + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
-        f'<div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
+        f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:900px;margin:auto"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
         f'<div id="zp" class="ov" style="left:{pc(L, W)};top:{pc(T, H)};width:{pc(pw, W)};height:{pc(ph, H)}"></div>'
@@ -3138,7 +3239,8 @@ def render_charts(df, spot, ana, n_strikes, height=820):
         if t_ == tf:
             st.session_state["breaches"] = br
         price_sets[str(t_)] = price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|p", False, show_vol_zones, show_oi_zones, br, True)
-        vol_sets[str(t_)] = price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|v", False, True, False, br, False)
+        vol_sets[str(t_)] = vi_only(price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|v", False, True, False, br, False),
+                                    ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV")))
     oi_data = oi_chart_data(df, spot, min(n_strikes, 15), ana, inst_name, show_vol_zones, show_oi_zones)
     months_s, sw_on, bos_on = render_structure_controls()
     sp_, sv_ = structure_chart_sets_cached(inst_key, months_s, sw_on, bos_on)
@@ -3185,7 +3287,7 @@ def render_charts(df, spot, ana, n_strikes, height=820):
             _cz = method_chart_data(_liq, _combo, f"COMBO · {_day:%d %b}", "cz")
     except Exception as _e:
         st.caption(f"M1 / M2 view nahi bana: {_e}")
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz}), height=0)
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "alerts": ana.get("zalerts") or []}), height=0)
 
 
 # ---------------- Page ----------------
@@ -4027,6 +4129,19 @@ def render_page():
                 _alerts += advanced_alerts(df, _akey)
             except Exception as _e:
                 st.caption(f"Advanced alert nahi bana: {_e}")
+        try:
+            if is_past:
+                _cd, _src, _ = fetch_candles_for_day(inst_key, chart_day)
+                if not _cd.empty:
+                    _cd = _cd[_cd["time"] <= pd.Timestamp(datetime.combine(chart_day, cur_past_t()))].reset_index(drop=True)
+            else:
+                _cd, _src, _ = fetch_candles(inst_key)
+            _c5a = day_5m_candles(_cd, _src)
+            ana["combo"] = build_combo(df, spot, ana, n_strikes, _c5a)
+            _alerts += run_zone_alerts(ana, spot, _c5a)
+        except Exception as _e:
+            st.caption(f"COMBO zone / alert nahi bana: {_e}")
+
         render_voice_controls(_vtext, _vevents, _alerts)
         try:
             _dem = ana["zone_sets"]["oi"]["demand"]
@@ -4042,17 +4157,6 @@ def render_page():
                   for b_ in ("vol", "oi") for sd in ("supply", "demand") if ana["zone_sets"][b_][sd]},
         }
         supply, demand = ana["supply"], ana["demand"]
-        try:
-            if is_past:
-                _cd, _src, _ = fetch_candles_for_day(inst_key, chart_day)
-                if not _cd.empty:
-                    _cd = _cd[_cd["time"] <= pd.Timestamp(datetime.combine(chart_day, cur_past_t()))].reset_index(drop=True)
-            else:
-                _cd, _src, _ = fetch_candles(inst_key)
-            ana["combo"] = build_combo(df, spot, ana, n_strikes, day_5m_candles(_cd, _src))
-        except Exception as _e:
-            st.caption(f"COMBO zone nahi bana: {_e}")
-
         if focus_mode:
             st.markdown("<style>.block-container{padding-top:0.3rem !important;padding-bottom:0 !important;}.stApp h1,.stApp [data-testid=stCaptionContainer]{display:none !important;}</style>", unsafe_allow_html=True)
             st.caption(f"{inst_name} Spot {spot:,.2f} | Expiry {expiry_date} | PCR {ana['pcr']:.2f}")
