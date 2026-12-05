@@ -851,6 +851,13 @@ def atm_straddle(df, spot):
     return {"k": k, "ce": ce, "pe": pe, "val": ce + pe, "lo": k - ce - pe, "hi": k + ce + pe}
 
 
+def atm_window(df, spot, n):
+    """ATM ke upar-niche n strikes."""
+    d = df.sort_values("Strike").reset_index(drop=True)
+    i = int((d["Strike"] - spot).abs().idxmin())
+    return d.iloc[max(i - n, 0): i + n + 1].reset_index(drop=True)
+
+
 def wall_shift(df, prev, now):
     """Sabse badi Call OI / Put OI strike; badle to purani strike aur samay yaad rakho."""
     state = {}
@@ -869,7 +876,7 @@ def wall_shift(df, prev, now):
     return state
 
 
-def chain_summary_html(straddle, walls):
+def chain_summary_html(straddle, walls, n=None):
     """Option chain ke upar ki patti: Straddle range aur OI wall."""
     parts = []
     if straddle:
@@ -880,7 +887,7 @@ def chain_summary_html(straddle, walls):
         w = (walls or {}).get(side)
         if not w:
             continue
-        txt = f"<b style='color:{col}'>{nm} {fs(w['k'])}</b>"
+        txt = f"<b style='color:{col}'>{nm} {fs(w['k'])}</b>" + (f" <span style='opacity:.65'>(ATM ±{n})</span>" if n else "")
         if w["from"] is not None:
             txt += f" {'▲' if w['k'] > w['from'] else '▼'} (pehle {fs(w['from'])}, {w['time']})"
         parts.append(txt)
@@ -1435,6 +1442,7 @@ TABLE_CSS = """
       .zb{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:7px 11px;font-size:13px;font-weight:700;cursor:pointer;margin-right:6px;}
       .bar{display:flex;flex-wrap:wrap;gap:4px 0;align-items:center;justify-content:flex-end;padding:4px 2px 6px 2px;position:sticky;top:0;z-index:20;background:#fff;}
       .sb{background:#059669;}
+      .sv{background:#7c3aed;} .sm{background:#475569;}
       .sx{background:#6b7280;padding:7px 9px;}
       #shtime{font-size:13px;padding:5px 4px;border:1px solid #cbd5e1;border-radius:8px;margin-right:6px;background:#fff;color:#111;}
       #fsbtn{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;}
@@ -1519,6 +1527,7 @@ function morphKids(a, b){
   for (i = y.length; i < x.length; i++) a.removeChild(x[i]);
 }
 window.__update = function(p){
+  if (p.say !== undefined) window.__say = p.say;
   if (p.v === lastV) return;
   var first = (lastV === null); lastV = p.v;
   if (first) wrapEl.innerHTML = p.html;
@@ -1533,10 +1542,44 @@ def table_shell_html():
     """Ye hissa kabhi badalta nahi, isliye refresh par iframe reload nahi hota (Full Screen bana rehta hai)."""
     return (
         DARK_CSS + TABLE_CSS
-        + '<div id="oc" class="' + _wc() + '"><div class="bar"><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo">🔀 Shifting</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
+        + '<div id="oc" class="' + _wc() + '"><div class="bar"><button class="zb sv" id="vsay">🔊 बोलो</button><button class="zb sm" id="vmute">🔇 म्यूट</button><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo">🔀 Shifting</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
-        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS
+        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + VOICE_BAR_JS
     )
+
+
+VOICE_BAR_JS = r"""
+<script>
+(function(){
+  var say = document.getElementById('vsay'), mute = document.getElementById('vmute');
+  if (!say || !mute) return;
+  var muted = false;
+  try { muted = localStorage.getItem('veerMuted') === '1'; } catch(e) {}
+  function host(){ try { if (window.parent.speechSynthesis) return window.parent; } catch(e) {} return window; }
+  function paint(){
+    mute.textContent = muted ? '🔇 म्यूट ✓' : '🔇 म्यूट';
+    mute.style.background = muted ? '#dc2626' : '';
+    say.style.opacity = muted ? '0.45' : '1';
+    try { host().__veerMuted = muted; } catch(e) {}
+  }
+  mute.onclick = function(){
+    muted = !muted;
+    try { localStorage.setItem('veerMuted', muted ? '1' : '0'); } catch(e) {}
+    paint();
+    if (muted) { try { host().speechSynthesis.cancel(); } catch(e) {} }
+  };
+  say.onclick = function(){
+    if (muted) return;
+    try {
+      var P = host(), S = P.speechSynthesis;
+      S.cancel();
+      var u = new P.SpeechSynthesisUtterance(window.__say || 'अभी डेटा लोड हो रहा है');
+      u.lang = 'hi-IN'; u.rate = 1.0; S.speak(u);
+    } catch(e) { alert('Is browser mein awaaz nahi chal paayi.'); }
+  };
+  paint();
+})();
+</script>"""
 
 
 SHIFT_BRIDGE_JS = r"""
@@ -3030,9 +3073,9 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     try:
         _hist = st.session_state.setdefault("wall_hist", {})
         _wkey = f"{inst_name}|{expiry_date}|{chart_day}"
-        _hist[_wkey] = wall_shift(df, _hist.get(_wkey, {}), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}" if chart_day == date.today() else f"{cur_past_t():%H:%M}")
+        _hist[_wkey] = wall_shift(atm_window(df, spot, n), _hist.get(_wkey, {}), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}" if chart_day == date.today() else f"{cur_past_t():%H:%M}")
         ana["walls"] = _hist[_wkey]
-        _sum = chain_summary_html(atm_straddle(df, spot), _hist[_wkey])
+        _sum = chain_summary_html(atm_straddle(df, spot), _hist[_wkey], n)
         if _sum:
             st.markdown(_sum, unsafe_allow_html=True)
     except Exception as _e:
@@ -3048,7 +3091,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     st.session_state["oc_levels"] = {"inst": inst_name, "exp": expiry_date,
                                      "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
                                      "res": float(_lv_out["supply"]) if _lv_out.get("supply") is not None else None}
-    components.html(push_html("table", {"html": _tbl}), height=0)
+    components.html(push_html("table", {"html": _tbl, "say": st.session_state.get("voice_text", "")}), height=0)
     _sh = st.session_state.get("shift")
     if _sh and _sh.get("inst") == inst_name and _sh.get("exp") == expiry_date:
         if _sh.get("error"):
@@ -3566,6 +3609,7 @@ def speech_js(text, uid=0, cut=True):
     return ("<script>(function(){ try { var P = window.parent; var id = " + _j.dumps(str(uid)) + ";"
             " if (P.__veerVoice === id) return; P.__veerVoice = id;"
             " var S = P.speechSynthesis, t = " + t + ";"
+            " if (P.__veerMuted) { S.cancel(); return; }"
             " if (!t || " + ("true" if cut else "false") + ") S.cancel(); if (!t) return;"
             " var u = new P.SpeechSynthesisUtterance(t); u.lang = 'hi-IN'; u.rate = 1.0; S.speak(u); } catch(e) {} })();</script>")
 
@@ -3916,14 +3960,10 @@ def render_backtest():
 
 
 def render_voice_controls(text, events, alerts=()):
-    """Bolkar batao, ElevenLabs, Mute/Unmute + naye event/break alert par apne aap bolna.
+    """Naye event / break alert par apne aap bolna. Bolo aur Mute button option chain ki bar mein hain.
     Har refresh par utne hi element bante hain, isliye neeche ka chart/table hilta ya reload nahi hota."""
     ss = st.session_state
-    c1, c2, c3 = st.columns(3)
-    muted = c3.toggle("🔇 आवाज़ म्यूट", key="voice_muted")
-    manual = c1.button("🔊 बोलकर बताओ", key="btn_voice_hi", disabled=muted)
-    eleven = c2.button("🎙️ ElevenLabs आवाज़", key="btn_voice_el", disabled=muted)
-    audio_slot = st.empty()
+    ss["voice_text"] = text
     # event ki pehchaan mein "kitne point door" nahi ginte, warna har refresh par wahi baat dobara bolta
     seen = ss.setdefault("voice_seen", [])
     new = []
@@ -3933,34 +3973,15 @@ def render_voice_controls(text, events, alerts=()):
             new.append(e_)
             seen.append(k_)
     del seen[:-60]
-    if alerts:
-        ss["voice_last_alert"] = " ".join(alerts)
     say = list(alerts) + new
     n_ = ss.get("voice_n", 0)
-    if muted:
-        if not ss.get("voice_was_muted"):
-            n_ += 1
-            ss["voice_cmd"] = (n_, "", True)
-    elif manual:
-        n_ += 1
-        ss["voice_cmd"] = (n_, text, True)
-    elif say:
+    if say:
         n_ += 1
         ss["voice_cmd"] = (n_, " ".join(say), False)
-    elif ss.get("voice_was_muted"):
-        n_ += 1
-        ss["voice_cmd"] = (n_, "", False)
-    ss["voice_n"], ss["voice_was_muted"] = n_, muted
+    ss["voice_n"] = n_
     cmd = ss.get("voice_cmd") or (0, "", False)
     sid = ss.setdefault("voice_sid", str(time.time()))
     components.html(speech_js(cmd[1], f"{sid}-{cmd[0]}", cmd[2]), height=0)
-    if eleven:
-        mp3 = eleven_tts(text)
-        if mp3:
-            audio_slot.audio(mp3, format="audio/mpeg", autoplay=True)
-        else:
-            audio_slot.caption("ElevenLabs key ya voice ID Secrets mein nahi hai, ya call fail hui.")
-    st.caption("🔔 " + ss["voice_last_alert"] if ss.get("voice_last_alert") else "🔔 Support/Resistance break alert: abhi koi nahi")
 
 
 def render_page():
@@ -4068,13 +4089,6 @@ def render_page():
             render_poi_panel(df, spot, ana)
         except Exception as _e:
             st.caption(f"POI panel nahi bana: {_e}")
-        if not is_past:
-            try:
-                render_day_data(df, spot, inst_name, expiry_date)
-            except Exception as _e:
-                st.caption(f"Data save nahi hua: {_e}")
-        with st.expander("🧪 Backtest", expanded=False):
-            render_backtest()
 
         # ---- Table ----
         st.markdown("---")
@@ -4454,7 +4468,6 @@ def render_poi_panel(df, spot, ana):
         st.markdown(f"<div style='color:{fg};font-size:13px;margin-top:6px'>✅ <b>Chain + chart match</b><br>"
                     f"Abhi koi match nahi ({len(zones)} chart zone mile, par top OI / POI strike unke paas nahi).</div>",
                     unsafe_allow_html=True)
-    st.caption("Sirf support tool, trade advice nahi. Levels ATM ke ±" + str(n_strikes) + " strikes se.")
 
 
 def html_table(df, dark):
