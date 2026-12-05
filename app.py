@@ -242,11 +242,7 @@ def last_trading_days(n=5):
 
 chart_day = date.today()   # historical ab nahi; hamesha aaj ka data
 st.session_state.setdefault("past_t", dt_time(11, 0))   # pichhli date ka replay samay (page ke buttons se badalta hai)
-zone_pts_s = st.sidebar.number_input("Supply zone ki chaudai (points, 0 = auto)", min_value=0.0, value=0.0, step=5.0,
-                                     help="0 = auto: spot ka 0.06% (Nifty par ~15 points; chaudai fixed, pressure se zone thoda upar-neeche khisakta hai). Apni marzi ke points bhi likh sakte hain.")
-zone_pts_d = st.sidebar.number_input("Demand zone ki chaudai (points, 0 = auto)", min_value=0.0, value=0.0, step=5.0,
-                                     help="0 = auto: spot ka 0.06% (Nifty par ~15 points; chaudai fixed, pressure se zone thoda upar-neeche khisakta hai). Apni marzi ke points bhi likh sakte hain.")
-zone_pts = {"supply": zone_pts_s, "demand": zone_pts_d}
+zone_pts = {"supply": 0.0, "demand": 0.0}   # zone ki chaudai: auto (spot ka 0.06%)
 show_vol_zones = st.sidebar.checkbox("📊 Volume zones chart par dikhao", value=True)
 show_oi_zones = st.sidebar.checkbox("📈 OI zones chart par dikhao", value=True)
 show_vi = st.sidebar.checkbox("🎯 Volume + IV Level (chart par)", value=True)
@@ -260,7 +256,8 @@ if auto_refresh:
     if refresh_secs < 5:
         st.sidebar.caption("⚠️ 1-4 sec par Upstox ki limit ya slow net se dikkat ho to 5+ rakhein.")
 break_step = st.sidebar.number_input("🔔 Break ke baad OI/Volume % kitna badhe to bole", 1.0, 50.0, 3.0, 1.0)
-zone_cap = st.sidebar.number_input("📏 Match zone ki max range (points, 0 = poori candle)", 0, 500, 25, 5)
+zone_cap = 25                                # match zone ki max range (points)
+_record_slot = st.sidebar.container()        # 📒 Zone result record (niche fragment se bharta hai)
 if st.sidebar.button("🔄 Refresh now"):
     st.cache_data.clear()
 
@@ -839,7 +836,7 @@ def combo_moves(zones, spot, prev, now):
     return state
 
 
-def build_combo(df, spot, ana, n_strikes, c5):
+def build_combo(df, spot, ana, n_strikes, c5, hist=None):
     """COMBO zone ek jagah banao taaki chart aur option chain dono mein same dikhe."""
     if c5 is None or c5.empty:
         return []
@@ -850,7 +847,8 @@ def build_combo(df, spot, ana, n_strikes, c5):
     zones = combo_zones(float(spot), ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV")),
                         method1_zones(df, float(spot)), ana["m2"],
                         poi_levels(df, spot, ana, n_strikes), areas)
-    hist = st.session_state.setdefault("combo_hist", {})
+    if hist is None:                                  # background thread apna hist deta hai (wahan session nahi hota)
+        hist = st.session_state.setdefault("combo_hist", {})
     key = f"{inst_name}|{day}"
     hist[key] = combo_moves(zones, float(spot), hist.get(key, []), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}")
     return zones
@@ -997,6 +995,222 @@ def run_zone_alerts(ana, spot, c5):
     state = st.session_state.setdefault("zalert_state", {}).setdefault(f"{inst_name}|{chart_day}", {})
     ana["zalerts"], speak = zone_alerts(zones, float(spot), c5, now, state)
     return speak
+
+
+@st.cache_resource
+def zone_record_store():
+    """Zone result record: server ki memory mein (page reload par bana rehta hai, app restart par saaf)."""
+    return {}
+
+
+def record_zone_results(zones, spot, c5, now, st_):
+    """Zone chhua to 'test' likho; baad ki band 5 min candle se faisla: Palta ya Toota.
+    zones: [(source, naam, lo, hi)]. Sirf wahi zone gine jate hain jo candle shuru hote waqt app mein the (baad mein bane zone nahi)."""
+    now = pd.Timestamp(now)
+    snaps = st_.setdefault("snaps", {})
+    tests = st_.setdefault("tests", [])
+    snaps.setdefault(now.floor("5min"), (now, list(zones)))
+    if c5 is None or c5.empty:
+        return tests
+    gap = float(spot) * 0.0008                                        # palatne ke liye zone se itna door band ho
+    c = c5.reset_index(drop=True)
+    for i in range(1, len(c)):
+        t0 = c["time"].iloc[i]
+        if now < t0 + pd.Timedelta(minutes=5, seconds=20) or (st_.get("last") is not None and t0 <= st_["last"]):
+            continue
+        st_["last"] = t0
+        prev, hi_, lo_, close = (float(c["close"].iloc[i - 1]), float(c["high"].iloc[i]),
+                                 float(c["low"].iloc[i]), float(c["close"].iloc[i]))
+        snap = snaps.get(t0)
+        if snap and snap[0] <= t0 + pd.Timedelta(seconds=90):
+            for src, name, lo, hi in snap[1]:
+                frm = 1 if prev > hi else (-1 if prev < lo else 0)    # +1 upar se aaya, -1 niche se
+                if not frm or not (lo_ <= hi and hi_ >= lo):
+                    continue
+                mid = (lo + hi) / 2
+                if any(x["Result"] == "Chal raha" and x["Source"] == src and abs((x["Low"] + x["High"]) / 2 - mid) <= float(spot) * 0.002
+                       for x in tests):
+                    continue
+                tests.append({"Time": f"{t0:%H:%M}", "Source": src, "Zone": " ".join(name.split()[:2]), "Low": round(lo, 2),
+                              "High": round(hi, 2), "Aaya": "upar se" if frm > 0 else "niche se", "Result": "Chal raha",
+                              "Faisla": "", "_from": frm})
+        for x in tests:                                               # khule test ka faisla is candle ke close se
+            if x["Result"] != "Chal raha":
+                continue
+            f = x["_from"]
+            if (f > 0 and close < x["Low"]) or (f < 0 and close > x["High"]):
+                x["Result"] = "Toota"
+            elif (f > 0 and close > x["High"] + gap) or (f < 0 and close < x["Low"] - gap):
+                x["Result"] = "Palta"
+            else:
+                continue
+            x["Faisla"] = f"{t0 + pd.Timedelta(minutes=5):%H:%M}"
+    if now.time() >= dt_time(15, 31):
+        for x in tests:
+            if x["Result"] == "Chal raha":
+                x["Result"] = "Faisla nahi"
+    for k in sorted(snaps)[:-6]:
+        snaps.pop(k)
+    return tests
+
+
+@st.cache_resource
+def background_recorder():
+    """Server par ek hi background thread: browser band ho tab bhi har 20 second mein zone record karta hai.
+    job har page run par naya diya jata hai (naya token / naya code apne aap lag jata hai)."""
+    reg = {"job": None, "status": "shuru ho raha hai", "hist": {}, "lock": threading.Lock()}
+
+    def loop():
+        while True:
+            try:
+                if reg["job"]:
+                    reg["status"] = reg["job"](reg)
+            except Exception as e:
+                reg["status"] = f"🔴 error: {str(e)[:120]}"
+            time.sleep(20)
+
+    threading.Thread(target=loop, daemon=True, name="zone-recorder").start()
+    return reg
+
+
+def purge_old_records(store, today):
+    """Pichhle dinon ka record apne aap delete: sirf aaj ka rakho."""
+    for key in list(store):
+        if key.rsplit("|", 1)[1] != str(today):
+            store.pop(key, None)
+
+
+def ist_now():
+    return pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
+
+
+def background_step(reg):
+    """Background ki ek jaanch. Wapas: status ki line."""
+    now = ist_now()
+    store = zone_record_store()
+    with reg["lock"]:
+        purge_old_records(store, now.date())
+    for key in list(reg["hist"]):
+        if not key.endswith(str(now.date())):
+            reg["hist"].pop(key, None)
+    tag = f"{inst_name} · {now:%H:%M}"
+    if now.weekday() >= 5 or not dt_time(9, 15) <= now.time() <= dt_time(15, 35):
+        return f"⚪ market band ({tag})"
+    c, src, _err = fetch_candles(inst_key)
+    if src != "intraday" or c.empty or c["time"].iloc[-1].date() != now.date():
+        return f"🟡 aaj ka candle data nahi ({tag}). Chhutti ya token check karein."
+    df, spot = fetch_option_chain(inst_key, expiry_date)
+    if df.empty or not spot:
+        return f"🔴 option chain nahi mila ({tag}). Token / expiry check karein."
+    ana = analyze(df, spot, zone_pts, None)
+    ana["vi"] = volume_iv_levels(df, spot, vi_mode.startswith("IV"))
+    c5 = day_5m_candles(c, src)
+    combo = build_combo(df, spot, ana, n_strikes, c5, hist=reg["hist"])
+    zones = [(src_, z["name"], float(z["full"][0]), float(z["full"][1]))
+             for src_, zs in (("COMBO", combo), ("M2", ana.get("m2") or [])) for z in zs]
+    with reg["lock"]:
+        record_zone_results(zones, float(spot), c5, now, store.setdefault(f"{inst_name}|{now.date()}", {}))
+    return f"🟢 chalu ({tag})"
+
+
+def zone_record_rows(store, inst):
+    rows = []
+    for key in sorted(store):
+        name, day = key.rsplit("|", 1)
+        if name == inst:
+            rows += [dict({"Date": day}, **{k: v for k, v in x.items() if not k.startswith("_")}) for x in store[key].get("tests", [])]
+    return rows
+
+
+def zone_record_counts(rows):
+    out = []
+    for src in ("COMBO", "M2"):
+        t = [r for r in rows if r["Source"] == src]
+        p_ = sum(r["Result"] == "Palta" for r in t)
+        b_ = sum(r["Result"] == "Toota" for r in t)
+        out.append(f"**{src}:** {len(t)} baar chhua · ✅ {p_} palta · ❌ {b_} toota")
+    return "  \n".join(out)
+
+
+def zone_record_pdf(rows, inst, day):
+    """Record ki PDF (A4), bina kisi extra library ke."""
+    def esc(v):
+        t = str(v).encode("latin-1", "replace").decode("latin-1")
+        return t.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    def text(x, y, v, size=10, bold=False, rgb="0 0 0"):
+        return f"BT /{'F2' if bold else 'F1'} {size} Tf {rgb} rg {x} {y} Td ({esc(v)}) Tj ET\n"
+
+    cols = (("Time", 40), ("Source", 85), ("Zone", 145), ("Low", 235), ("High", 300), ("Aaya", 365), ("Result", 430), ("Faisla", 515))
+    colour = {"Palta": "0.08 0.5 0.24", "Toota": "0.72 0.11 0.11"}
+    per = 36
+    chunks = [rows[i:i + per] for i in range(0, len(rows), per)] or [[]]
+    pages = []
+    for n, chunk in enumerate(chunks, 1):
+        out = text(40, 800, f"Veer Zone Pro - Zone Result Record - {inst} - {day}", 14, True)
+        y = 778
+        if n == 1:
+            for src in ("COMBO", "M2"):
+                t = [r for r in rows if r["Source"] == src]
+                out += text(40, y, f"{src}: {len(t)} baar chhua,  {sum(r['Result'] == 'Palta' for r in t)} palta,  "
+                                   f"{sum(r['Result'] == 'Toota' for r in t)} toota", 11)
+                y -= 16
+        y -= 10
+        out += f"0.92 0.93 0.97 rg 36 {y - 5} 523 18 re f\n"
+        out += "".join(text(x, y, name, 10, True) for name, x in cols)
+        y -= 18
+        for r in chunk:
+            for name, x in cols:
+                v = r.get(name, "")
+                v = f"{v:,.0f}" if name in ("Low", "High") else v
+                out += text(x, y, v, 9, name == "Result", colour.get(v, "0 0 0") if name == "Result" else "0 0 0")
+            out += f"0.85 0.85 0.85 RG 36 {y - 5} m 559 {y - 5} l S\n"
+            y -= 17
+        out += text(40, 40, "Palta / Toota 5 minute candle close se. Isme entry, stop-loss aur kharcha shamil nahi. Trade advice nahi.", 8)
+        out += text(515, 25, f"Page {n}/{len(chunks)}", 8)
+        pages.append(out)
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"]
+    kids = []
+    for content in pages:
+        data = content.encode("latin-1", "replace")
+        num = len(objs) + 1
+        kids.append(f"{num} 0 R")
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> "
+                    f"/Contents {num + 1} 0 R >>".encode())
+        objs.append(b"<< /Length %d >>\nstream\n" % len(data) + data + b"\nendstream")
+    objs[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>".encode()
+    pdf, offs = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(pdf))
+        pdf += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(pdf)
+    pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offs)
+    return pdf + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+
+
+def render_zone_record():
+    st.markdown("**📒 Zone Result Record** (sirf aaj ka)")
+    reg = background_recorder()
+    st.caption(f"Background: {reg['status']}")
+    with reg["lock"]:
+        store = zone_record_store()
+        purge_old_records(store, ist_now().date())
+        rows = zone_record_rows(store, inst_name)
+    if rows:
+        st.markdown(zone_record_counts(rows))
+        last = pd.DataFrame(rows[-8:][::-1])
+        last["Zone"] = last["Source"] + " " + last["Zone"]
+        last["Result"] = last["Result"].replace({"Palta": "✅ Palta", "Toota": "❌ Toota"})
+        st.markdown(html_table(last[["Time", "Zone", "Result"]], _dark()), unsafe_allow_html=True)
+    else:
+        st.caption("Abhi koi record nahi. Price COMBO / M2 zone ko chhuega tab banega.")
+    st.download_button("📄 Aaj ka record download (PDF)", zone_record_pdf(rows, inst_name, f"{ist_now():%d-%m-%Y}") if rows else b"",
+                       file_name=f"zone_record_{ist_now():%Y-%m-%d}.pdf", mime="application/pdf", key="dl_zone_pdf", disabled=not rows)
+    st.download_button("📥 Aaj ka record download (CSV)", pd.DataFrame(rows).to_csv(index=False).encode("utf-8") if rows else b"",
+                       file_name=f"zone_record_{ist_now():%Y-%m-%d}.csv", mime="text/csv", key="dl_zone_record", disabled=not rows)
+    st.caption("Record agle din apne aap delete ho jata hai. Usi din download kar lein.")
 
 
 def liq_chart_data(c5, spot, vi, lv, name):
@@ -4598,6 +4812,14 @@ def html_table(df, dark):
 
 
 
+
+
+background_recorder()["job"] = background_step      # har run par taaza token / setting ke saath
+with _record_slot:
+    if hasattr(st, "fragment"):
+        st.fragment(run_every=10)(render_zone_record)()
+    else:
+        render_zone_record()
 
 
 # Auto refresh: sirf data wala hissa dobara bante hai (fragment), poora page nahi, isliye screen smooth rehti hai
