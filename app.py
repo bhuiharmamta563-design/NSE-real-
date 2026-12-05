@@ -864,6 +864,34 @@ def all_in_one_svg(c, spot, vi, poi, oi_r, oi_s, liq, pcr, title, sess=None, vz=
         o.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bw_:.1f}" height="19" fill="#ffffff" fill-opacity="0.78" stroke="{bc}" stroke-width="1"/>')
         text(bx + 6, by + 14, bt, bc, 12)
         last_y = by
+    if vi:                                   # chart ke andar, neeche: Volume + IV Level table (halka transparent)
+        rh, tw = 22, right - left
+        ty = top + ph - (18 + 3 * rh) - 6
+        cols = [("Side", .09), ("Strike", .10), ("Volume", .10), ("IV %", .06), ("1 din move ±", .13),
+                ("Zone 1", .16), ("Zone 2", .16), ("Breakeven", .09), ("OI Chg", .11)]
+        xs, acc = [], left
+        for _, f_ in cols:
+            xs.append(acc)
+            acc += tw * f_
+        o.append(f'<rect x="{left}" y="{ty:.1f}" width="{tw:.1f}" height="18" fill="#ffffff" fill-opacity="0.85"/>')
+        text(left + 6, ty + 13, f"Volume + IV Level  ·  Tarika: {vi['supply']['how']}  ·  Breakeven = strike ± premium", "#111827", 11)
+        ty += 18
+        o.append(f'<rect x="{left}" y="{ty:.1f}" width="{tw:.1f}" height="{rh}" fill="#1f2937" fill-opacity="0.92"/>')
+        for (nm_, _), x_ in zip(cols, xs):
+            text(x_ + 6, ty + 15, nm_, "#ffffff", 11)
+        ty += rh
+        for key, nm_, bg_, fg_ in (("supply", "Supply", "#fee2e2", "#b91c1c"), ("demand", "Demand", "#dcfce7", "#15803d")):
+            x = vi[key]
+            cells = [("● " + nm_, fg_), (f"{x['strike']:g}", "#111827"), (fmt_vol(x["vol"]), "#111827"),
+                     (f"{x['iv']:.1f}" if x["iv"] else "—", "#111827"), (f"{x['move']:.0f}" if x["move"] else "—", "#111827"),
+                     (f"{x['zones'][0][0]:,.0f} - {x['zones'][0][1]:,.0f}", "#111827"),
+                     (f"{x['zones'][1][0]:,.0f} - {x['zones'][1][1]:,.0f}", "#111827"),
+                     (f"{x['be']:,.0f}" if x["ltp"] else "—", "#111827"),
+                     ("badh raha ▲", "#15803d") if x["chg"] > 0 else ("ghat raha ▼", "#b91c1c") if x["chg"] < 0 else ("—", "#111827")]
+            o.append(f'<rect x="{left}" y="{ty:.1f}" width="{tw:.1f}" height="{rh}" fill="{bg_}" fill-opacity="0.92"/>')
+            for (t_, c_), x_ in zip(cells, xs):
+                text(x_ + 6, ty + 15, t_, c_, 11)
+            ty += rh
     for k in range(6):
         p = lo + (hi - lo) * k / 5
         text(W - 6, Y(p) + 4, f"{p:,.0f}", "#475569", 11, "end", False)
