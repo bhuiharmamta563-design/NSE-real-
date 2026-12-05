@@ -292,6 +292,7 @@ def fetch_option_chain(inst_key, expiry):
                 "Call LTP": cm.get("ltp", 0),
                 "Call Bid": cm.get("bid_price", 0), "Call Ask": cm.get("ask_price", 0),
                 "Put Bid": pm.get("bid_price", 0), "Put Ask": pm.get("ask_price", 0),
+                "Call PClose": cm.get("close_price", 0), "Put PClose": pm.get("close_price", 0),
                 "Strike": item.get("strike_price"),
                 "Call Key": c.get("instrument_key"),
                 "Put Key": p.get("instrument_key"),
@@ -1052,6 +1053,67 @@ def shift_header_html(sh, side):
     return '<div class="sh">' + "<br>".join(lines) + "</div>"
 
 
+@st.cache_data(ttl=5, show_spinner=False)
+def fetch_buy_sell(keys):
+    """Har option ki pending Buy / Sell quantity (Upstox full market quote). {instrument_key: (buy, sell)}"""
+    try:
+        r = requests.get("https://api.upstox.com/v2/market-quote/quotes?instrument_key=" + enc(",".join(keys)),
+                         headers=HEADERS, timeout=10).json()
+        out = {}
+        for q in (r.get("data") or {}).values():
+            b, a = float(q.get("total_buy_quantity") or 0), float(q.get("total_sell_quantity") or 0)
+            if b + a > 0:
+                out[q.get("instrument_token")] = (b, a)
+        return out
+    except Exception:
+        return {}
+
+
+def buy_sell_map(view):
+    """{(strike, side): (buy%, sell%, MAX tag html)}. MAX = dikh rahe strikes mein us side ki sabse badi quantity."""
+    if "Call Key" not in view.columns:
+        return {}
+    keys = tuple(k for k in list(view["Call Key"]) + list(view["Put Key"]) if isinstance(k, str) and k)
+    q = fetch_buy_sell(keys) if keys else {}
+    out = {}
+    for side in ("Call", "Put"):
+        rows = [(r["Strike"], q[r[f"{side} Key"]]) for _, r in view.iterrows() if r[f"{side} Key"] in q]
+        if not rows:
+            continue
+        tb, ts = sum(v[0] for _, v in rows) or 1.0, sum(v[1] for _, v in rows) or 1.0
+        mb, ms = max(rows, key=lambda x: x[1][0])[0], max(rows, key=lambda x: x[1][1])[0]
+        for k, (b, a) in rows:
+            tag = ""
+            if k == mb:
+                tag += f'<div class="mx mxb">MAX BUY {b / tb * 100:.0f}%</div>'
+            if k == ms:
+                tag += f'<div class="mx mxs">MAX SELL {a / ts * 100:.0f}%</div>'
+            out[(k, side)] = (b / (b + a) * 100, a / (b + a) * 100, tag)
+    return out
+
+
+def buildup_tag(r, side):
+    """Premium (kal ke close se) aur OI change se: Long / Short Buildup, Short Covering, Long Unwinding."""
+    ltp, pc = float(r.get(f"{side} LTP", 0) or 0), float(r.get(f"{side} PClose", 0) or 0)
+    oc = float(r.get(f"{side} OI Chg", 0) or 0)
+    if not (ltp > 0 and pc > 0) or ltp == pc or oc == 0:
+        return ""
+    up = ltp > pc
+    txt, cls = (("Long Build", "bg") if up else ("Short Build", "br")) if oc > 0 else (("Short Cover", "bc") if up else ("Long Unwind", "bu"))
+    return f'<div class="bt {cls}">{txt}</div>'
+
+
+def into_cell(cell, extra):
+    i = cell.rfind("</td>")
+    return cell[:i] + extra + cell[i:] if extra and i >= 0 else cell
+
+
+def bs_html(x):
+    if not x:
+        return ""
+    return f'<div class="bs"><span class="b">B {x[0]:.0f}%</span> <span class="s">S {x[1]:.0f}%</span></div>{x[2]}'
+
+
 def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT", shift=None, marks=None, vm_txt=None, compact=False):
     marks = marks or {}
     if compact:                       # sirf OI / Volume / OI Chg: summary (zone, PCR) bhi band
@@ -1063,6 +1125,8 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
     view = d.iloc[max(atm_idx - n, 0): atm_idx + n + 1]
     _mk_rows = d[d["Strike"].apply(lambda x: fs(x) in marks)]          # support/resistance strike hamesha dikhe
     view = pd.concat([view, _mk_rows]).drop_duplicates(subset=["Strike"]).sort_values("Strike").reset_index(drop=True)
+
+    bsm = {} if compact else buy_sell_map(view)
 
     # zone tags per strike
     tags = {}
@@ -1084,6 +1148,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
     ITM, NORM = "#fff7cc", "#ffffff"
     ncols = 7 if compact else (13 if show_summary else 11)
     rows, spot_done = [], False
+    pcr_tags = []
     spot_row = (
         f'<tr class="spotrow"><td colspan="{ncols}">▶▶ {inst_label} SPOT {spot:,.2f}' + (f' · {vm_txt}' if vm_txt else '') + ' (market yahan chal raha hai) ◀◀</td></tr>'
     )
@@ -1110,23 +1175,26 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             zone_td = f'<td style="background-color:{sbg}">{"".join(tags.get(fs(s), [])) or "-"}</td>'
             pcr_td = f'<td style="background-color:{sbg};color:{pcr_col};font-weight:700">{pcr_s:.2f}</td>'
 
+        _p = r["Put OI"] / r["Call OI"] if r["Call OI"] else 0
+        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>')
         rows.append(
             f'<tr class="{"atm" if is_atm else ""}">'
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
             + ("" if compact else plain_cell(_iv_txt(r["Call IV"]), cbg))
-            + ("" if compact else ltp_cell(r["Call LTP"], cbg, True, s, spot))
-            + chg_cell(r["Call OI Chg"], cbg)
+            + ("" if compact else into_cell(ltp_cell(r["Call LTP"], cbg, True, s, spot), bs_html(bsm.get((s, "Call")))))
+            + into_cell(chg_cell(r["Call OI Chg"], cbg), buildup_tag(r, "Call"))
             + bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red")
             + bar_cell(fmt_vol(r["Call Vol"]), r["Call Vol"] / mx["Call Vol"] * 100, cbg, "rgba(251,146,60,.35)", "to left", "red")
             + (f'<td style="background:linear-gradient(to bottom,#b91c1c 0 48%,#15803d 52% 100%);font-weight:800;font-size:14px;color:#ffffff">'
                f'<div style="font-size:9px;font-weight:700;color:#fecaca">{mk["top"]}</div>{fs(s)}'
                f'<div style="font-size:9px;font-weight:700;color:#bbf7d0">{mk["bot"]}</div></td>' if (mk and mk.get("both")) else
                (f'<td style="{bg_css};font-weight:800;font-size:14px;color:#ffffff">' + f'<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][0][0]}</div>{fs(s)}<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][1][0]}</div></td>' if (mk and mk.get("dual")) else f'<td style="{bg_css};font-weight:800;font-size:14px{(";color:" + mk["numfg"]) if mk else ""}">{fs(s)}' + (f'<div style="font-size:9px;font-weight:700;color:{mk["fg"]}">{mk["txt"]}</div>' if mk else '') + '</td>'))
+            + "<!--/strike-->"
             # PUTS: Volume | OI | OI Chg | LTP | Zone | PCR | IV
             + bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green")
             + bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green")
-            + chg_cell(r["Put OI Chg"], pbg)
-            + ("" if compact else ltp_cell(r["Put LTP"], pbg, False, s, spot))
+            + into_cell(chg_cell(r["Put OI Chg"], pbg), buildup_tag(r, "Put"))
+            + ("" if compact else into_cell(ltp_cell(r["Put LTP"], pbg, False, s, spot), bs_html(bsm.get((s, "Put")))))
             + zone_td
             + pcr_td
             + ("" if compact else plain_cell(_iv_txt(r["Put IV"]), pbg))
@@ -1135,6 +1203,11 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
     if not spot_done:
         rows.append(spot_row)
 
+    for i, h in enumerate(rows):
+        if "<!--/strike-->" in h:
+            head_, tail_ = h.split("<!--/strike-->")
+            k_ = head_.rfind("</td>")
+            rows[i] = head_[:k_] + pcr_tags.pop(0) + head_[k_:] + tail_
 
     put_cols = 7 if show_summary else 5
     call_cols = 3 if compact else 5
@@ -1234,6 +1307,12 @@ TABLE_CSS = """
 
       tr.spotrow td{background:linear-gradient(90deg,#f97316,#ef4444,#f97316);color:#fff;font-weight:800;
                     padding:4px;font-size:12px;letter-spacing:1px;border:none;}
+      .sp{display:block;width:max-content;margin:2px auto 0;font-size:9px;font-weight:700;background:#fff;color:#1d4ed8;border-radius:4px;padding:0 4px;}
+      .bt{display:block;width:max-content;margin:2px auto 0;font-size:9px;font-weight:700;border-radius:4px;padding:0 4px;color:#fff;}
+      .bt.bg{background:#15803d;} .bt.br{background:#b91c1c;} .bt.bc{background:#0e7490;} .bt.bu{background:#a16207;}
+      .bs{font-size:9px;font-weight:700;margin-top:2px;} .bs .b{color:#15803d;} .bs .s{color:#b91c1c;}
+      .mx{display:block;width:max-content;margin:2px auto 0;font-size:9px;font-weight:800;color:#fff;border-radius:4px;padding:0 4px;}
+      .mxb{background:#166534;} .mxs{background:#991b1b;}
       .chip{display:inline-block;font-size:10px;font-weight:700;border-radius:10px;padding:1px 7px;margin:1px;}
       .chip.r{background:#ef4444;color:#fff;} .chip.s{background:#22c55e;color:#fff;} .chip.m{background:#8b5cf6;color:#fff;} .chip.l{background:#0891b2;color:#fff;} .chip.rv{background:#9f1239;color:#fff;} .chip.sv{background:#4d7c0f;color:#fff;}
     </style>"""
