@@ -1161,7 +1161,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         pbg = ITM if s > spot else NORM
         is_atm = s == atm_strike
         mk = marks.get(fs(s))
-        strike_bg = mk["bg"] if (mk and mk.get("bg")) else "#e5e7eb"          # support/resistance strike ka rang, baaki ek hi color
+        strike_bg = mk["bg"] if (mk and mk.get("bg")) else "#c7d2fe"          # support/resistance strike ka rang, baaki ek hi color
         if mk and mk.get("dual"):
             bg_css = "background-image:linear-gradient(to bottom,#b91c1c 50%,#15803d 50%)"
         else:
@@ -1256,6 +1256,7 @@ body:has(.dk){background:#0e1117;}
 .dk td[style*="background-color:#ffffff"]{background-color:#161b22 !important;}
 .dk td[style*="background-color:#fff7cc"]{background-color:#3d3a1c !important;}
 .dk td[style*="background-color:#e5e7eb"]{background-color:#2d333b !important;}
+.dk td[style*="background-color:#c7d2fe"]{background-color:#312e81 !important;color:#e0e7ff !important;}
 .dk td[style*="background-color:#faf5ff"]{background-color:#1f1a2e !important;}
 .dk td[style*="background-color:#a5f3fc"]{background-color:#164e63 !important;}
 .dk th{background:#161b22;color:#c9d1d9;border-color:#30363d;}
