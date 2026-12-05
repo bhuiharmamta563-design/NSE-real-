@@ -681,6 +681,98 @@ def day_5m_candles(candles, src):
     return resample_candles(c, 5).reset_index(drop=True)
 
 
+def strength_strikes(df, spot):
+    """Spot ± ~500 (Nifty) ke andar score = 0.7 x OI/maxOI + 0.3 x Vol/maxVol. S1/S2 upar, D1/D2 niche."""
+    band = 500.0 if 20000 <= spot <= 30000 else spot * 0.02
+    d = df[(df["Strike"].astype(float) - spot).abs() <= band]
+    out = {}
+    for side, up, n1, n2 in (("Call", True, "S1", "S2"), ("Put", False, "D1", "D2")):
+        c = d[d["Strike"] >= spot] if up else d[d["Strike"] <= spot]
+        if c.empty:
+            continue
+        moi, mvol = float(c[f"{side} OI"].max()) or 1.0, float(c[f"{side} Vol"].max()) or 1.0
+        score = 0.7 * c[f"{side} OI"].astype(float) / moi + 0.3 * c[f"{side} Vol"].astype(float) / mvol
+        first = score.idxmax()
+        k1 = float(c.loc[first, "Strike"])
+        out[n1] = c.loc[first]
+        rest = score[c["Strike"] > k1] if up else score[c["Strike"] < k1]
+        if not rest.empty:
+            out[n2] = c.loc[rest.idxmax()]
+    return out
+
+
+def method1_zones(df, spot, alpha=0.6):
+    """Premium breakeven: Supply = K se K + Call LTP, Demand = K se K - Put LTP. tight = alpha x LTP."""
+    out = []
+    for name, row in strength_strikes(df, spot).items():
+        sup = name[0] == "S"
+        k = float(row["Strike"])
+        ltp = float(row.get("Call LTP" if sup else "Put LTP", 0) or 0)
+        if not ltp > 0:
+            continue
+        sg = 1 if sup else -1
+        out.append({"name": f"{'SUPPLY' if sup else 'DEMAND'} {name[1]}", "sup": sup, "k": k,
+                    "full": tuple(sorted((k, k + sg * ltp))), "tight": tuple(sorted((k, k + sg * alpha * ltp)))})
+    return out
+
+
+def atm_iv(df, spot):
+    r = df.loc[(df["Strike"].astype(float) - spot).abs().idxmin()]
+    v = [x for x in (iv_pct(r.get("Call IV", 0)), iv_pct(r.get("Put IV", 0))) if x > 0]
+    return sum(v) / len(v) if v else 0.0
+
+
+def method2_zones(p0, spot, iv):
+    """IV + Fibonacci: move = spot x IV/100 x sqrt(1/252); zone 0.5-0.618 aur 0.786-1.0."""
+    mv = float(spot) * iv / 100 * np.sqrt(1 / 252)
+    if not mv > 0:
+        return []
+    out = []
+    for sg, word in ((1, "SUPPLY"), (-1, "DEMAND")):
+        for i, (a, b) in enumerate(((0.5, 0.618), (0.786, 1.0)), 1):
+            out.append({"name": f"{word} {i}", "sup": sg > 0, "full": tuple(sorted((p0 + sg * a * mv, p0 + sg * b * mv)))})
+    return out
+
+
+def prev_close_for(day):
+    """`day` se pehle wale trading din ka aakhri close."""
+    d_ = day
+    for _ in range(7):
+        d_ -= timedelta(days=1)
+        if d_.weekday() < 5:
+            c, _s, _e = fetch_candles_for_day(inst_key, d_)
+            if not c.empty:
+                return float(c["close"].iloc[-1])
+    return None
+
+
+def method_chart_data(base, zones, title, key):
+    """LIQ view wale candle data par Method 1 / 2 ke zone."""
+    if not base or not zones:
+        return None
+    dhi, dlo = base["lq"]["dhi"], base["lq"]["dlo"]
+    rng = max(dhi - dlo, dhi * 0.004)
+    num = (lambda v: f"{v:.0f}") if dhi >= 1000 else (lambda v: f"{v:.2f}")
+    levels = []
+    for z in zones:
+        col = "#be185d" if z["sup"] else "#0f766e"
+        a, b = z["full"]
+        levels.append({"lo": float(a), "hi": float(b), "color": col, "lab": f"{z['name']}  {num(a)}-{num(b)}", "always": 1})
+        if "tight" in z:
+            a2, b2 = z["tight"]
+            levels.append({"lo": float(a2), "hi": float(b2), "color": col, "lab": f"{z['name']} tight  {num(a2)}-{num(b2)}", "always": 1})
+    levels.sort(key=lambda x: -x["hi"])
+    # paas wale zone default view mein; door wale upar / niche ki list mein
+    near = [x for x in levels if x["lo"] <= dhi + rng * 0.8 and x["hi"] >= dlo - rng * 0.8]
+    lo = min([dlo] + [x["lo"] for x in near]) - rng * 0.18
+    hi = max([dhi] + [x["hi"] for x in near]) + rng * 0.22
+    out = dict(base)
+    out.update(sig=f"{base['sig']}|{key}", lo=lo, hi=hi,
+               flo=min([lo] + [x["lo"] - rng * 0.2 for x in levels]), fhi=max([hi] + [x["hi"] + rng * 0.2 for x in levels]),
+               lq={"title": title, "bands": [], "sweeps": [], "levels": levels, "dhi": dhi, "dlo": dlo})
+    return out
+
+
 def liq_chart_data(c5, spot, vi, lv, name):
     """Chart ke '💧 LIQ' button ka data."""
     c5 = c5.reset_index(drop=True)
@@ -1548,32 +1640,33 @@ function spread(ys, gap){
 function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
-var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null};
-var wantLiq = false;
-try { var o3 = JSON.parse(window.name || '{}') || {}; wantLiq = (o3.liq === 1); } catch(e) {}
+var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null};
+var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2'};                 // alag view wale button
+function isX(m){ return XB.hasOwnProperty(m); }
+var wantX = null;
+try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv)) wantX = o3.xv; } catch(e) {}
 var smcOn = false;
 var labOn = false;
 var poiOn = false, poiD = null, zonesOff = false;
 function poiLine(){ return (poiOn && poiD) ? poiD.levels.map(function(l){ return {val: l.val, lab: l.lab.replace(/ \(.*\)/, '').replace('🎯 ', ''), color: l.color, dash: '8 3'}; }) : []; }
 function fitPoi(){
-  if (!poiOn || !poiD || !D || MODE === 'oi' || MODE === 'liq') return;
+  if (!poiOn || !poiD || !D || MODE === 'oi' || isX(MODE)) return;
   var vals = poiD.levels.map(function(l){ return l.val; });
   poiD.zones.forEach(function(z){ vals.push(z.lo, z.hi); });
   var lo = Math.min.apply(null, [view.lo].concat(vals)), hi = Math.max.apply(null, [view.hi].concat(vals)), r = hi - lo;
   view.lo = lo - r * 0.04; view.hi = hi + r * 0.14;
 }
-function getDS(m){ var k = modeKey(m); if (k === 'oi') return DS.oi; if (k === 'liq') return DS.liq; var bucket = (k === 'vol') ? DS.vol : DS.price; return (bucket && bucket[TF]) || null; }
+function getDS(m){ var k = modeKey(m); if (k === 'oi') return DS.oi; if (isX(k)) return DS[k]; var bucket = (k === 'vol') ? DS.vol : DS.price; return (bucket && bucket[TF]) || null; }
 function tick(e, on){ if (e) e.textContent = e.textContent.replace(' ✓', '') + (on ? ' ✓' : ''); }
 function markTFBtns(){ [1,5,15,60,1440].forEach(function(t){ var e = document.getElementById('t' + t); if (e) { e.style.outline = (t === TF) ? '2px solid #facc15' : 'none'; tick(e, t === TF); } }); }
-function modeKey(m){ return (m === 'vol') ? 'vol' : (m === 'oi') ? 'oi' : (m === 'liq') ? 'liq' : 'price'; }
+function modeKey(m){ return (m === 'vol') ? 'vol' : (m === 'oi') ? 'oi' : isX(m) ? m : 'price'; }
 function setOverlaysVisible(v){ ['zp','za','zt'].forEach(function(id){ var e = document.getElementById(id); if (e) e.style.display = v ? '' : 'none'; }); }
 function markModeBtns(){
   var act = {price:'mP', oi:'mO', vol:'mV', ob:'mB'}[MODE];
   ['mP','mO','mV','mB'].forEach(function(id){ var e = document.getElementById(id), on = (id === act) && !(id === 'mP' && zonesOff); if (e) { e.style.outline = on ? '2px solid #facc15' : 'none'; tick(e, on); } });
-  var lq = document.getElementById('zliq');
-  if (lq) { var on2 = (MODE === 'liq'); lq.style.outline = on2 ? '2px solid #facc15' : 'none'; lq.style.background = on2 ? '#6d28d9' : '#475569'; tick(lq, on2); }
+  Object.keys(XB).forEach(function(k){ var x = document.getElementById(XB[k]); if (x) { var on2 = (MODE === k); x.style.outline = on2 ? '2px solid #facc15' : 'none'; x.style.background = on2 ? '#6d28d9' : '#475569'; tick(x, on2); } });
 }
-function saveLiq(){ wantLiq = (MODE === 'liq'); try { var o = JSON.parse(window.name || '{}') || {}; o.liq = wantLiq ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {} }
+function saveLiq(){ wantX = isX(MODE) ? MODE : null; try { var o = JSON.parse(window.name || '{}') || {}; o.xv = wantX; window.name = JSON.stringify(o); } catch(e) {} }
 function switchMode(m){
   var nd = getDS(m);
   if (!nd) return;
@@ -1589,7 +1682,7 @@ function switchMode(m){
 }
 function switchTF(t){
   TF = t;
-  if (MODE === 'liq') { MODE = 'price'; saveLiq(); markModeBtns(); }
+  if (isX(MODE)) { MODE = 'price'; saveLiq(); markModeBtns(); }
   var nd = getDS(MODE);
   if (!nd) return;
   D = nd; n = D.n;
@@ -1643,13 +1736,13 @@ function liqLabels(cl, Y){
   var up = D.lq.levels.filter(function(z){ return z.lo > view.hi; });
   var dn = D.lq.levels.filter(function(z){ return z.hi < view.lo; });
   D.lq.levels.forEach(function(z){                        // zoom karke view mein aaye to line / patti
-    if (z.lo > view.hi || z.hi < view.lo || !(z.lo > D.lq.dhi || z.hi < D.lq.dlo)) return;
+    if (z.lo > view.hi || z.hi < view.lo || !(z.always || z.lo > D.lq.dhi || z.hi < D.lq.dlo)) return;
     var y1 = Y(z.hi), y2 = Y(z.lo);
     cl.push('<rect x="' + L + '" y="' + f1(y1) + '" width="' + pw + '" height="' + f1(Math.max(y2 - y1, 1.6)) + '" fill="' + z.color + '" fill-opacity="' + (z.hi > z.lo ? 0.25 : 0.9) + '"/>');
     chip(L + 6, y1 - 3, z.lab, z.color);
   });
-  var hu = box(up, 'Chart ke upar (price yahan tak nahi pahucha):', true);
-  var hd = box(dn, 'Chart ke niche (price yahan tak nahi pahucha):', false);
+  var hu = box(up, (MODE === 'liq' ? 'Chart ke upar (price yahan tak nahi pahucha):' : 'Chart ke upar:'), true);
+  var hd = box(dn, (MODE === 'liq' ? 'Chart ke niche (price yahan tak nahi pahucha):' : 'Chart ke niche:'), false);
   var items = D.lq.bands.map(function(z){ return {y: z.above ? Y(z.hi) - 5 : Y(z.lo) + 13, s: z.lab, c: z.color}; })
     .concat(D.lq.sweeps.map(function(w){ return {y: Y(w.val) + 14, s: w.lab, c: CFG.dark ? '#cbd5e1' : '#374151'}; }))
     .filter(function(m){ return m.y > T - 4 && m.y < T + ph + 18; });
@@ -1658,7 +1751,7 @@ function liqLabels(cl, Y){
   chip(L + 4, T + ph - hd - 6, D.lq.title, '#2563eb');
 }
 function drawPrice(){
-  var liqOn = (MODE === 'liq' && D.lq), showPoi = poiOn && poiD && !liqOn;
+  var liqOn = (isX(MODE) && D.lq), showPoi = poiOn && poiD && !liqOn;
   var clean = zonesOff && MODE === 'price';           // Price ka ✓ hataya: zone chart se hat jate hain
   var ZS0 = clean ? [] : poiOn ? D.zones.filter(function(z){ return z.short !== 'OB' && !z.vo; }) : D.zones;   // POI on: OB aur sirf-Volume wale zone chhup jate hain
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
@@ -1887,11 +1980,13 @@ Object.keys(MB).forEach(function(id){ var e = document.getElementById(id); if (e
   switchMode(m); markModeBtns(); draw();
 }); });
 [1,5,15,60,1440].forEach(function(t){ var e = document.getElementById('t' + t); if (e) e.addEventListener('click', function(){ switchTF(t); }); });
-var zliq = document.getElementById('zliq');
-if (zliq) zliq.addEventListener('click', function(){
-  if (MODE === 'liq') { switchMode('price'); return; }
-  if (!DS.liq) { info.textContent = 'Liquidity ke liye 5 minute candle data abhi nahi mila.'; return; }
-  info.textContent = HINT; zonesOff = false; switchMode('liq');
+Object.keys(XB).forEach(function(k){
+  var btn = document.getElementById(XB[k]);
+  if (btn) btn.addEventListener('click', function(){
+    if (MODE === k) { switchMode('price'); return; }
+    if (!DS[k]) { info.textContent = 'Is view ke liye data abhi nahi mila.'; return; }
+    info.textContent = HINT; zonesOff = false; switchMode(k);
+  });
 });
 var zpoi = document.getElementById('zpoi');
 try { var o2 = JSON.parse(window.name || '{}') || {}; poiOn = (o2.poi === 1); } catch(e) {}
@@ -1899,7 +1994,7 @@ function applyPoi(){
   if (zpoi) { zpoi.textContent = poiOn ? '🎯 POI ✓' : '🎯 POI'; zpoi.style.background = poiOn ? '#d97706' : '#475569'; }
 }
 if (zpoi) zpoi.addEventListener('click', function(){
-  if (MODE === 'liq') { poiOn = false; switchMode('price'); }       // LIQ se POI dabane par POI on
+  if (isX(MODE)) { poiOn = false; switchMode('price'); }       // LIQ se POI dabane par POI on
   poiOn = !poiOn; applyPoi(); if (poiOn && MODE === 'vol') { switchMode('price'); } if (D) { if (!touched) view = copyDef(); fitPoi(); } draw();
   try { var o = JSON.parse(window.name || '{}') || {}; o.poi = poiOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
 });
@@ -1957,11 +2052,11 @@ window.__update = function(p){
   if (p.vol) DS.vol = p.vol;
   if (p.oi) DS.oi = p.oi;
   if (p.poi !== undefined) poiD = p.poi;
-  if (p.liq !== undefined) DS.liq = p.liq;
-  if (MODE === 'liq' && !DS.liq) { switchMode('price'); }
-  if (wantLiq && MODE !== 'liq' && DS.liq) {
-    switchMode('liq');
-  } else if (p.mode && p.mode !== MODE && MODE !== 'liq') {
+  Object.keys(XB).forEach(function(k){ if (p[k] !== undefined) DS[k] = p[k]; });
+  if (isX(MODE) && !DS[MODE]) { switchMode('price'); }
+  if (wantX && MODE !== wantX && DS[wantX]) {
+    switchMode(wantX);
+  } else if (p.mode && p.mode !== MODE && !isX(MODE)) {
     switchMode(p.mode);
   } else if (MODE === 'vol' || MODE === 'oi') {
     var nd = getDS(MODE); if (nd) { D = nd; n = D.n; changed(); }
@@ -2032,7 +2127,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:900px;margin:auto"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -2810,7 +2905,19 @@ def render_charts(df, spot, ana, n_strikes, height=820):
     except Exception as _e:
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq}), height=0)
+    _m1 = _m2 = None
+    try:
+        if _liq:
+            _m1 = method_chart_data(_liq, method1_zones(df, float(spot)), "M1 Premium · halki patti poori, gehri 0.6x", "m1")
+            _c5 = day_5m_candles(candles, src)
+            _day = _c5["time"].iloc[-1].date()
+            _p0 = prev_close_for(_day) if _day == date.today() else float(spot)   # market band: agle din ke level
+            _iv = atm_iv(df, float(spot))
+            if _p0:
+                _m2 = method_chart_data(_liq, method2_zones(_p0, float(spot), _iv), f"M2 IV {_iv:.1f}% · P0 {_p0:.0f}", "m2")
+    except Exception as _e:
+        st.caption(f"M1 / M2 view nahi bana: {_e}")
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2}), height=0)
 
 
 # ---------------- Page ----------------
