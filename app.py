@@ -3384,7 +3384,60 @@ def render_past_chain(df, n, day, t_clock):
     components.html(push_html("table", {"html": body}), height=0)
 
 
+@st.cache_data(ttl=5, show_spinner=False)
+def fetch_india_vix():
+    """India VIX ka abhi ka bhav (Upstox quote). Na mile to None."""
+    try:
+        r = requests.get("https://api.upstox.com/v2/market-quote/quotes?instrument_key=" + enc("NSE_INDEX|India VIX"),
+                         headers=HEADERS, timeout=10).json()
+        v = float(next(iter((r.get("data") or {}).values()))["last_price"])
+        return v if v > 0 else None
+    except Exception:
+        return None
+
+
+def vix_ranges(base, vix):
+    """Move = base x VIX% / sqrt(252 din | 52 hafte | 12 mahine). Wapas: [(naam, move, niche, upar)]."""
+    out = []
+    for name, per in (("1 Din", 252), ("1 Hafta", 52), ("1 Mahina", 12)):
+        mv = float(base) * float(vix) / 100 / math.sqrt(per)
+        out.append((name, mv, float(base) - mv, float(base) + mv))
+    return out
+
+
+def vix_range_html(base, vix, base_name):
+    rows = "".join(
+        f"<tr><td style='padding:3px 6px;font-weight:700'>{name}</td><td style='padding:3px 6px;text-align:right'>±{mv:,.0f}</td>"
+        f"<td style='padding:3px 6px;text-align:right;color:#15803d;font-weight:700'>{lo:,.0f}</td>"
+        f"<td style='padding:3px 6px;text-align:right;color:#b91c1c;font-weight:700'>{hi:,.0f}</td></tr>"
+        for name, mv, lo, hi in vix_ranges(base, vix))
+    head = "".join(f"<th style='padding:3px 6px;text-align:{a};font-weight:600;opacity:.7'>{t}</th>"
+                   for t, a in (("Range", "left"), ("Move", "right"), ("Bottom", "right"), ("Top", "right")))
+    return ("<div style='background:#fff7ed;color:#111827;border:1px solid #fdba74;border-radius:8px;padding:7px 8px;font-size:13px;margin:4px 0'>"
+            f"<b>📅 India VIX {vix:.2f}</b> · base {base_name} <b>{base:,.0f}</b>"
+            f"<table style='width:100%;max-width:430px;border-collapse:collapse;margin-top:3px'><tr>{head}</tr>{rows}</table></div>")
+
+
+def render_vix_range(spot):
+    """Sirf Nifty 50: market time mein base pichhla close (range din bhar fix), baaki samay abhi ka bhav."""
+    if inst_key != "NSE_INDEX|Nifty 50":
+        return
+    vix = fetch_india_vix()
+    if not vix:
+        st.caption("📅 India VIX nahi mila, isliye Din / Hafta / Mahina range nahi bani.")
+        return
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    live = now.weekday() < 5 and dt_time(9, 15) <= now.time() <= dt_time(15, 35)
+    prev = prev_close_for(now.date()) if live else None
+    base, name = (prev, "pichhla close") if prev else (float(spot), "abhi ka bhav")
+    st.markdown(vix_range_html(base, vix, name), unsafe_allow_html=True)
+
+
 def render_table(df, spot, n, ana, show_summary, label, height):
+    try:
+        render_vix_range(spot)
+    except Exception as _e:
+        st.caption(f"VIX range nahi bani: {_e}")
     try:
         _hist = st.session_state.setdefault("wall_hist", {})
         _wkey = f"{inst_name}|{expiry_date}|{chart_day}"
