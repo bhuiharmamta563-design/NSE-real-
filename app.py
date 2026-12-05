@@ -739,6 +739,11 @@ def method_chart_data(base, zones, title, key):
         col = "#be185d" if z["sup"] else "#0f766e"
         a, b = z["full"]
         levels.append({"lo": float(a), "hi": float(b), "color": col, "lab": f"{z['name']}  {num(a)}-{num(b)}", "always": 1})
+        if "move" in z:
+            m = z["move"]
+            arrow = "▲" if m["diff"] > 0 else "▼"
+            size = num(abs(m["diff"]))
+            levels[-1]["lab"] += f"  {arrow}{size}"
         if "tight" in z:
             a2, b2 = z["tight"]
             levels.append({"lo": float(a2), "hi": float(b2), "color": col, "lab": f"{z['name']} tight  {num(a2)}-{num(b2)}", "always": 1})
@@ -752,6 +757,72 @@ def method_chart_data(base, zones, title, key):
                flo=min([lo] + [x["lo"] - rng * 0.2 for x in levels]), fhi=max([hi] + [x["hi"] + rng * 0.2 for x in levels]),
                lq={"title": title, "bands": [], "sweeps": [], "levels": levels, "dhi": dhi, "dlo": dlo})
     return out
+
+
+def combo_zones(spot, vi, m1, m2, lv, areas, keep=2):
+    """Sab tarikon ko milao: jahan kam se kam 2 alag tarike ek hi jagah aayen wahi COMBO zone.
+    Tarike: VI, M1 (tight), M2, OI (POI + OI wall), LIQ."""
+    pad = float(spot) * 0.0003
+    src = []
+    if vi:
+        src += [("VI", a, b) for key in ("supply", "demand") for a, b in vi[key]["zones"]]
+    src += [("M1", z["tight"][0], z["tight"][1]) for z in m1]
+    src += [("M2", z["full"][0], z["full"][1]) for z in m2]
+    src += [("OI", k - pad, k + pad) for k in (lv["poi"], lv["top_call"][0], lv["top_put"][0])]
+    src += [("LIQ", q["lo"] - pad, q["hi"] + pad) for q in areas]
+    edges = sorted({float(x) for _, a, b in src for x in (a, b)})
+    segs = []
+    for a, b in zip(edges, edges[1:]):
+        who = frozenset(n for n, lo, hi in src if lo <= a + 1e-9 and hi >= b - 1e-9)
+        segs.append((a, b, who))
+    clusters, cur = [], []
+    for seg in segs + [(0, 0, frozenset())]:
+        if len(seg[2]) >= 2:
+            cur.append(seg)
+        elif cur:
+            clusters.append(cur)
+            cur = []
+    found = []
+    for cl in clusters:
+        best = max(len(w) for _, _, w in cl)
+        top = [x for x in cl if len(x[2]) == best]
+        lo, hi, who = max(top, key=lambda x: x[1] - x[0])          # sabse zyada milan wala hissa
+        for a, b, w in sorted(cl):
+            if w == who and abs(a - hi) < 1e-9:
+                hi = b
+        if hi - lo < pad:                                          # bahut patla ho to thoda chauda
+            mid = (lo + hi) / 2
+            lo, hi = mid - pad / 2, mid + pad / 2
+        found.append({"full": (lo, hi), "who": sorted(who), "n": best, "sup": (lo + hi) / 2 > spot})
+    out = []
+    for sup, word in ((True, "SUPPLY"), (False, "DEMAND")):
+        side = sorted((z for z in found if z["sup"] == sup), key=lambda z: (-z["n"], abs(sum(z["full"]) / 2 - spot)))[:keep]
+        side.sort(key=lambda z: abs(sum(z["full"]) / 2 - spot))
+        for i, z in enumerate(side, 1):
+            z["name"] = f"{word} {i}  {z['n']}/5 {'+'.join(z['who'])}"
+            out.append(z)
+    return out
+
+
+def combo_moves(zones, spot, prev, now):
+    """Har zone ko pichhle refresh wale paas ke zone se milao; upar / niche khiska ho to purani jagah yaad rakho."""
+    near, step = float(spot) * 0.004, float(spot) * 0.0001      # step se chhoti hil-dul ko nahi ginte
+    pairs = sorted((abs(sum(z["full"]) / 2 - p["mid"]), i, j) for i, z in enumerate(zones) for j, p in enumerate(prev))
+    match, used = {}, set()
+    for d, i, j in pairs:
+        if d <= near and i not in match and j not in used:
+            match[i] = j
+            used.add(j)
+    state = []
+    for i, z in enumerate(zones):
+        mid, p = sum(z["full"]) / 2, prev[match[i]] if i in match else None
+        ref, mv = (p["mid"], p["mv"]) if p else (mid, None)
+        if abs(mid - ref) >= step:
+            mv, ref = {"old": ref, "diff": mid - ref, "time": now}, mid
+        if mv:
+            z["move"] = mv
+        state.append({"mid": ref, "mv": mv})
+    return state
 
 
 def liq_chart_data(c5, spot, vi, lv, name):
@@ -1700,8 +1771,8 @@ function spread(ys, gap){
 function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
-var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null};
-var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2'};                 // alag view wale button
+var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null};
+var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2', cz: 'zcz'};                 // alag view wale button
 function isX(m){ return XB.hasOwnProperty(m); }
 var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv)) wantX = o3.xv; } catch(e) {}
@@ -2187,7 +2258,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:900px;margin:auto"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -2959,19 +3030,27 @@ def render_charts(df, spot, ana, n_strikes, height=820):
     except Exception as _e:
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
-    _m1 = _m2 = None
+    _m1 = _m2 = _cz = None
     try:
         if _liq:
-            _m1 = method_chart_data(_liq, method1_zones(df, float(spot)), "M1 Premium · halki patti poori, gehri 0.6x", "m1")
+            _m1 = method_chart_data(_liq, method1_zones(df, float(spot)), f"M1 Premium · {_liq['lq']['title']}", "m1")
             _c5 = day_5m_candles(candles, src)
             _day = _c5["time"].iloc[-1].date()
             _p0 = prev_close_for(_day) if _day == date.today() else float(spot)   # market band: agle din ke level
             _iv = atm_iv(df, float(spot))
             if _p0:
-                _m2 = method_chart_data(_liq, method2_zones(_p0, float(spot), _iv), f"M2 IV {_iv:.1f}% · P0 {_p0:.0f}", "m2")
+                _m2 = method_chart_data(_liq, method2_zones(_p0, float(spot), _iv), f"M2 IV {_iv:.1f}% · P0 {_p0:.0f} · {_day:%d %b}", "m2")
+            _areas = liquidity_areas(_c5, float(spot), max(float(spot) * 0.0006, 0.05), keep=1)
+            _combo = combo_zones(float(spot), ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV")),
+                                 method1_zones(df, float(spot)), method2_zones(_p0, float(spot), _iv) if _p0 else [],
+                                 poi_levels(df, spot, ana, n_strikes), _areas)
+            _hist = st.session_state.setdefault("combo_hist", {})
+            _hkey = f"{inst_name}|{_day}"
+            _hist[_hkey] = combo_moves(_combo, float(spot), _hist.get(_hkey, []), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}")
+            _cz = method_chart_data(_liq, _combo, f"COMBO · {_day:%d %b}", "cz")
     except Exception as _e:
         st.caption(f"M1 / M2 view nahi bana: {_e}")
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2}), height=0)
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz}), height=0)
 
 
 # ---------------- Page ----------------
