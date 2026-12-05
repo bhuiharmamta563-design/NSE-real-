@@ -825,6 +825,89 @@ def combo_moves(zones, spot, prev, now):
     return state
 
 
+def build_combo(df, spot, ana, n_strikes, c5):
+    """COMBO zone ek jagah banao taaki chart aur option chain dono mein same dikhe."""
+    if c5 is None or c5.empty:
+        return []
+    day = c5["time"].iloc[-1].date()
+    p0 = prev_close_for(day) if day == date.today() else float(spot)   # market band: agle din ke level
+    areas = liquidity_areas(c5.reset_index(drop=True), float(spot), max(float(spot) * 0.0006, 0.05), keep=1)
+    zones = combo_zones(float(spot), ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV")),
+                        method1_zones(df, float(spot)), method2_zones(p0, float(spot), atm_iv(df, float(spot))) if p0 else [],
+                        poi_levels(df, spot, ana, n_strikes), areas)
+    hist = st.session_state.setdefault("combo_hist", {})
+    key = f"{inst_name}|{day}"
+    hist[key] = combo_moves(zones, float(spot), hist.get(key, []), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}")
+    return zones
+
+
+def atm_straddle(df, spot):
+    """ATM strike ka Call LTP + Put LTP: expiry tak ke move ki bazaar wali keemat."""
+    r = df.loc[(df["Strike"] - spot).abs().idxmin()]
+    ce, pe = float(r["Call LTP"]), float(r["Put LTP"])
+    if not (ce > 0 and pe > 0):
+        return None
+    k = float(r["Strike"])
+    return {"k": k, "ce": ce, "pe": pe, "val": ce + pe, "lo": k - ce - pe, "hi": k + ce + pe}
+
+
+def wall_shift(df, prev, now):
+    """Sabse badi Call OI / Put OI strike; badle to purani strike aur samay yaad rakho."""
+    state = {}
+    for side in ("Call", "Put"):
+        col = df[f"{side} OI"].astype(float)
+        old = prev.get(side)
+        if not col.max() > 0:
+            if old:
+                state[side] = old
+            continue
+        k = float(df.loc[col.idxmax(), "Strike"])
+        w = {"k": k, "from": None, "time": None}
+        if old:
+            w = dict(old) if old["k"] == k else {"k": k, "from": old["k"], "time": now}
+        state[side] = w
+    return state
+
+
+def chain_summary_html(straddle, walls):
+    """Option chain ke upar ki patti: Straddle range aur OI wall."""
+    parts = []
+    if straddle:
+        q = straddle
+        parts.append(f"<b>📏 ATM Straddle {fs(q['k'])}:</b> {q['ce']:.1f} + {q['pe']:.1f} = <b>{q['val']:.1f}</b> "
+                     f"· Expiry range <b>{q['lo']:,.0f} – {q['hi']:,.0f}</b>")
+    for side, nm, col in (("Call", "CALL WALL", "#b91c1c"), ("Put", "PUT WALL", "#15803d")):
+        w = (walls or {}).get(side)
+        if not w:
+            continue
+        txt = f"<b style='color:{col}'>{nm} {fs(w['k'])}</b>"
+        if w["from"] is not None:
+            txt += f" {'▲' if w['k'] > w['from'] else '▼'} (pehle {fs(w['from'])}, {w['time']})"
+        parts.append(txt)
+    if not parts:
+        return ""
+    return ("<div style='background:#eef2ff;color:#111827;border:1px solid #a5b4fc;border-radius:8px;padding:7px 10px;"
+            "font-size:13px;line-height:1.7;margin:4px 0'>" + "<br>".join(parts) + "</div>")
+
+
+def strike_extra_tags(strikes, ana):
+    """Strike ke niche chhote tag: COMBO zone (⭐S / ⭐D) aur khiski hui OI wall."""
+    out = {}
+    ks = [float(x) for x in strikes]
+    for z in (ana or {}).get("combo") or []:
+        mid = sum(z["full"]) / 2
+        k = min(ks, key=lambda x: abs(x - mid))
+        gap = min([b - a for a, b in zip(ks, ks[1:]) if b > a] or [0])
+        if abs(k - mid) > gap:                       # zone table ki strikes se bahar
+            continue
+        cls, word = ("s", "S") if z["sup"] else ("d", "D")
+        out.setdefault(k, []).append(f'<div class="cz {cls}">⭐{word} {z["n"]}/5</div>')
+    for side, w in ((ana or {}).get("walls") or {}).items():
+        if w["from"] is not None:
+            out.setdefault(w["k"], []).append(f'<div class="cz w">{side[0]}-WALL {"▲" if w["k"] > w["from"] else "▼"}</div>')
+    return out
+
+
 def liq_chart_data(c5, spot, vi, lv, name):
     """Chart ke '💧 LIQ' button ka data."""
     c5 = c5.reset_index(drop=True)
@@ -1198,6 +1281,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
     view = pd.concat([view, _mk_rows]).drop_duplicates(subset=["Strike"]).sort_values("Strike").reset_index(drop=True)
 
     bsm = {} if compact else buy_sell_map(view)
+    extra = strike_extra_tags(view["Strike"], ana)
 
     # zone tags per strike
     tags = {}
@@ -1247,7 +1331,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             pcr_td = f'<td style="background-color:{sbg};color:{pcr_col};font-weight:700">{pcr_s:.2f}</td>'
 
         _p = r["Put OI"] / r["Call OI"] if r["Call OI"] else 0
-        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>')
+        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])))
         rows.append(
             f'<tr class="{"atm" if is_atm else ""}">'
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
@@ -1386,6 +1470,8 @@ TABLE_CSS = """
       .mx{display:block;width:max-content;margin:2px auto 0;font-size:9px;font-weight:800;color:#fff;border-radius:4px;padding:0 4px;}
       .mxb{background:#166534;} .mxs{background:#991b1b;}
       .chip{display:inline-block;font-size:10px;font-weight:700;border-radius:10px;padding:1px 7px;margin:1px;}
+      .cz{display:block;width:max-content;margin:2px auto 0 auto;font-size:10px;font-weight:800;border-radius:6px;padding:1px 6px;color:#fff;border:1px solid #fff;}
+      .cz.s{background:#be185d;} .cz.d{background:#0f766e;} .cz.w{background:#b45309;}
       .chip.r{background:#ef4444;color:#fff;} .chip.s{background:#22c55e;color:#fff;} .chip.m{background:#8b5cf6;color:#fff;} .chip.l{background:#0891b2;color:#fff;} .chip.rv{background:#9f1239;color:#fff;} .chip.sv{background:#4d7c0f;color:#fff;}
     </style>"""
 
@@ -2941,6 +3027,16 @@ def render_past_chain(df, n, day, t_clock):
 
 
 def render_table(df, spot, n, ana, show_summary, label, height):
+    try:
+        _hist = st.session_state.setdefault("wall_hist", {})
+        _wkey = f"{inst_name}|{expiry_date}|{chart_day}"
+        _hist[_wkey] = wall_shift(df, _hist.get(_wkey, {}), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}" if chart_day == date.today() else f"{cur_past_t():%H:%M}")
+        ana["walls"] = _hist[_wkey]
+        _sum = chain_summary_html(atm_straddle(df, spot), _hist[_wkey])
+        if _sum:
+            st.markdown(_sum, unsafe_allow_html=True)
+    except Exception as _e:
+        st.caption(f"Straddle / OI wall nahi bana: {_e}")
     components.html(table_shell_html(), height=height, scrolling=True)
     vm_txt = None
     _iv = iv_max_info(df, spot, n)
@@ -3040,13 +3136,9 @@ def render_charts(df, spot, ana, n_strikes, height=820):
             _iv = atm_iv(df, float(spot))
             if _p0:
                 _m2 = method_chart_data(_liq, method2_zones(_p0, float(spot), _iv), f"M2 IV {_iv:.1f}% · P0 {_p0:.0f} · {_day:%d %b}", "m2")
-            _areas = liquidity_areas(_c5, float(spot), max(float(spot) * 0.0006, 0.05), keep=1)
-            _combo = combo_zones(float(spot), ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV")),
-                                 method1_zones(df, float(spot)), method2_zones(_p0, float(spot), _iv) if _p0 else [],
-                                 poi_levels(df, spot, ana, n_strikes), _areas)
-            _hist = st.session_state.setdefault("combo_hist", {})
-            _hkey = f"{inst_name}|{_day}"
-            _hist[_hkey] = combo_moves(_combo, float(spot), _hist.get(_hkey, []), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}")
+            _combo = ana.get("combo")
+            if _combo is None:
+                _combo = build_combo(df, spot, ana, n_strikes, _c5)
             _cz = method_chart_data(_liq, _combo, f"COMBO · {_day:%d %b}", "cz")
     except Exception as _e:
         st.caption(f"M1 / M2 view nahi bana: {_e}")
@@ -3929,6 +4021,16 @@ def render_page():
                   for b_ in ("vol", "oi") for sd in ("supply", "demand") if ana["zone_sets"][b_][sd]},
         }
         supply, demand = ana["supply"], ana["demand"]
+        try:
+            if is_past:
+                _cd, _src, _ = fetch_candles_for_day(inst_key, chart_day)
+                if not _cd.empty:
+                    _cd = _cd[_cd["time"] <= pd.Timestamp(datetime.combine(chart_day, cur_past_t()))].reset_index(drop=True)
+            else:
+                _cd, _src, _ = fetch_candles(inst_key)
+            ana["combo"] = build_combo(df, spot, ana, n_strikes, day_5m_candles(_cd, _src))
+        except Exception as _e:
+            st.caption(f"COMBO zone nahi bana: {_e}")
 
         if focus_mode:
             st.markdown("<style>.block-container{padding-top:0.3rem !important;padding-bottom:0 !important;}.stApp h1,.stApp [data-testid=stCaptionContainer]{display:none !important;}</style>", unsafe_allow_html=True)
