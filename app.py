@@ -2868,7 +2868,7 @@ window.__update = function(p){
 
 
 _CHART_CFG = {
-    "price": {"kind": "price", "W": 440, "H": 760, "L": 6, "R": 74, "T": 10, "B": 26, "panY": True, "anchorBottom": False},
+    "price": {"kind": "price", "W": 440, "H": 1000, "L": 2, "R": 74, "T": 10, "B": 26, "panY": True, "anchorBottom": False},
     "oi": {"kind": "oi", "W": 440, "H": 354, "L": 32, "R": 6, "T": 70, "B": 34, "panY": False, "anchorBottom": True},
 }
 
@@ -2902,7 +2902,7 @@ def _zoom_shell_html_base(kind):
     ax0, ax1 = cfg["yax"]
     css = (
         "<meta charset=\"utf-8\"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#fff}"
-        ".sc{overflow-x:auto;padding:0 2px}"
+        ".sc{overflow-x:auto;padding:0}"
         ".top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px;padding:6px 8px 0 8px;position:sticky;top:0;z-index:20;background:#fff}"
         ".btns{display:flex;flex-wrap:wrap;gap:5px}"
         ".btns button{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:13px;font-weight:700;cursor:pointer}"
@@ -2926,14 +2926,14 @@ def _zoom_shell_html_base(kind):
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
         + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zmg" class="g" title="Chart ke sabhi tarikon ka milan (9)">🔱 MEGA</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
-        '<div class="sc"><div class="inner" style="min-width:360px;max-width:900px;margin:auto"><div id="stage">'
+        '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
         f'<div id="zp" class="ov" style="left:{pc(L, W)};top:{pc(T, H)};width:{pc(pw, W)};height:{pc(ph, H)}"></div>'
         f'<div id="za" class="ov" style="left:{pc(ax0, W)};top:{pc(T, H)};width:{pc(ax1 - ax0, W)};height:{pc(ph, H)}"></div>'
         f'<div id="zt" class="ov" style="left:{pc(L, W)};top:{pc(T + ph, H)};width:{pc(pw, W)};height:{pc(H - T - ph, H)}"></div>'
         + '</div></div></div></div>'
     )
-    return DARK_CSS + html + ZOOM_JS.replace("__CFG__", json.dumps(cfg)) + FS_JS + SCROLL_JS
+    return DARK_CSS + html + ZOOM_JS.replace("__CFG__", json.dumps(cfg)) + FS_JS + SCROLL_JS + BLEED_JS
 
 
 def detect_ob(c, mult=1.5, keep=3):
@@ -3708,7 +3708,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
             st.caption(f"Shifting {_sh['cut']} se {_sh['asof']} tak. {_sh['n_ok']}/{_sh['n_all']} options ki history mili.")
 
 
-def render_charts(df, spot, ana, n_strikes, height=820):
+def render_charts(df, spot, ana, n_strikes, height=1250):
     mode = "price"          # mode aur timeframe ab chart ke toolbar (Price / OI / Vol / OB, 1m / 5m / 15m) se badalte hain
     tf = 5                  # zone test ke liye default timeframe
     is_hist = chart_day != date.today()
@@ -4684,7 +4684,7 @@ def render_page():
         if chart_focus:
             st.markdown("<style>.block-container{padding-top:0.3rem !important;padding-bottom:0 !important;}.stApp h1,.stApp [data-testid=stCaptionContainer]{display:none !important;}</style>", unsafe_allow_html=True)
             st.caption(f"{inst_name} Spot {spot:,.2f} | Expiry {expiry_date} | Bias {ana['bias']}")
-            render_charts(df, spot, ana, n_strikes, height=920)
+            render_charts(df, spot, ana, n_strikes, height=1300)
             return
 
         # ---- Smart Analysis ----
@@ -4899,18 +4899,12 @@ def structure_events_df(inst_key, months):
 
 
 def render_structure_controls():
-    """Chart ke upar: range (1M/2M/4M) aur structure lines ke toggles. 1H / 1D buttons chart ke toolbar mein hain."""
+    """Chart ke upar ke 1M/2M/4M/SH-SL/BO-Rev buttons hata diye gaye; pehle se chuni hui values hi use hoti hain (2 mahina, SH/SL + BO/Rev on)."""
     st.session_state.setdefault("struct_months", 2)
     st.session_state.setdefault("struct_sw", True)
     st.session_state.setdefault("struct_bos", True)
     months = st.session_state["struct_months"]
     sw_on, bos_on = st.session_state["struct_sw"], st.session_state["struct_bos"]
-    b3, b4, b5, t1, t2 = st.columns(5)
-    b3.button(("✅ " if months == 1 else "") + "1M", on_click=_set_struct, args=("struct_months", 1), key="st_m1")
-    b4.button(("✅ " if months == 2 else "") + "2M", on_click=_set_struct, args=("struct_months", 2), key="st_m2")
-    b5.button(("✅ " if months == 4 else "") + "4M", on_click=_set_struct, args=("struct_months", 4), key="st_m4")
-    t1.button(("✅ " if sw_on else "⬜ ") + "SH/SL", on_click=_flip_struct, args=("struct_sw",), key="st_sw")
-    t2.button(("✅ " if bos_on else "⬜ ") + "BO/Rev", on_click=_flip_struct, args=("struct_bos",), key="st_bos")
     return months, sw_on, bos_on
 
 
