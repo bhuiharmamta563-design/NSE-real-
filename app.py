@@ -2454,7 +2454,10 @@ function rangeLines(){                                    // एक्सपा�
   if (!rngD) return [];
   var f = function(v){ return Math.round(v).toLocaleString('en-IN'); };
   return [{val: rngD.hi, lab: 'वीकली रेंज \u25B2 ' + f(rngD.hi), tag: 'वीकली \u25B2' + Math.round(rngD.hi), color: '#c026d3', dash: '6 4', wk: 1},
-          {val: rngD.lo, lab: 'वीकली रेंज \u25BC ' + f(rngD.lo), tag: 'वीकली \u25BC' + Math.round(rngD.lo), color: '#c026d3', dash: '6 4', wk: 1}];
+          {val: rngD.lo, lab: 'वीकली रेंज \u25BC ' + f(rngD.lo), tag: 'वीकली \u25BC' + Math.round(rngD.lo), color: '#c026d3', dash: '6 4', wk: 1}]
+    .concat((rngD.dhi && rngD.dlo) ? [
+          {val: rngD.dhi, lab: '1 दिन रेंज \u25B2 ' + f(rngD.dhi), tag: '1दिन \u25B2' + Math.round(rngD.dhi), color: '#64748b', dash: '2 4', wk: 1},
+          {val: rngD.dlo, lab: '1 दिन रेंज \u25BC ' + f(rngD.dlo), tag: '1दिन \u25BC' + Math.round(rngD.dlo), color: '#64748b', dash: '2 4', wk: 1}] : []);
 }
 function poiLine(){ return (poiOn && poiD) ? poiD.levels.map(function(l){ return {val: l.val, lab: l.lab.replace(/ \(.*\)/, '').replace('🎯 ', ''), color: l.color, dash: '8 3'}; }) : []; }
 function fitPoi(){
@@ -3682,6 +3685,58 @@ def vix_range_html(base, vix, base_name):
             f"<table style='width:100%;max-width:430px;border-collapse:collapse;margin-top:3px'><tr>{head}</tr>{rows}</table></div>")
 
 
+def day_range_now(spot):
+    """1 दिन ki range (VIX se) – chart mein lines ke liye. (lo, hi) ya None."""
+    if inst_key != "NSE_INDEX|Nifty 50":
+        return None
+    vix = fetch_india_vix()
+    if not vix:
+        return None
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    live = now.weekday() < 5 and dt_time(9, 15) <= now.time() <= dt_time(15, 35)
+    prev = prev_close_for(now.date()) if live else None
+    base = prev if prev else float(spot)
+    r = vix_ranges(base, vix)[0]
+    return float(r[2]), float(r[3])
+
+
+def weekly_range_alert(q, spot):
+    """Spot वीकली रेंज ke upar/neeche ke hisse ke paas aaye ya bahar nikle to ek baar bolo (mute ho to chup)."""
+    if not q or chart_day != date.today():
+        return
+    lo, hi = float(q["lo"]), float(q["hi"])
+    if hi <= lo:
+        return
+    key = f"{inst_name}|{expiry_date}"
+    mem = st.session_state.get("rng_alert") or {}
+    prev = mem.get("st") if mem.get("key") == key else None
+    pos = (float(spot) - lo) / (hi - lo)
+    if pos > 1:
+        cur = "above"
+    elif pos < 0:
+        cur = "below"
+    elif pos >= 0.9 or (prev == "top" and pos >= 0.85):
+        cur = "top"
+    elif pos <= 0.1 or (prev == "bot" and pos <= 0.15):
+        cur = "bot"
+    else:
+        cur = "mid"
+    st.session_state["rng_alert"] = {"key": key, "st": cur, "n": mem.get("n", 0) + (1 if prev is not None and cur != prev else 0)}
+    if prev is None or cur == prev:                 # pehli baar ya badlav nahi: chup
+        return
+    msg = {"above": f"स्पॉट वीकली रेंज के ऊपर निकल गया, ऊपर की रेंज {hi:,.0f}",
+           "below": f"स्पॉट वीकली रेंज के नीचे निकल गया, नीचे की रेंज {lo:,.0f}",
+           "top": f"स्पॉट वीकली रेंज के ऊपरी हिस्से के पास है, ऊपर की रेंज {hi:,.0f}",
+           "bot": f"स्पॉट वीकली रेंज के निचले हिस्से के पास है, नीचे की रेंज {lo:,.0f}"}.get(cur)
+    if not msg:
+        return
+    try:
+        st.toast("📣 " + msg)
+    except Exception:
+        pass
+    components.html(speech_js(msg, uid=f"rng-{key}-{st.session_state['rng_alert']['n']}", cut=False), height=0)
+
+
 def render_vix_range(spot):
     """Sirf Nifty 50: market time mein base pichhla close (range din bhar fix), baaki samay abhi ka bhav."""
     if inst_key != "NSE_INDEX|Nifty 50":
@@ -3743,6 +3798,15 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
         _q = atm_straddle(df, spot)
         if _q:
             st.markdown(straddle_strip_html(_q), unsafe_allow_html=True)
+    except Exception:
+        pass
+    _dr = None
+    try:
+        _dr = day_range_now(spot)
+    except Exception:
+        pass
+    try:
+        weekly_range_alert(_q, spot)
     except Exception:
         pass
     mode = "price"          # mode aur timeframe ab chart ke toolbar (Price / OI / Vol / OB, 1m / 5m / 15m) se badalte hain
@@ -3842,7 +3906,8 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
     components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "alerts": ana.get("zalerts") or [],
-                                                 "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"])} if _q else None)}), height=0)
+                                                 "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
+                                                          "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
 
 
 # ---------------- Page ----------------
