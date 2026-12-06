@@ -262,6 +262,100 @@ if st.sidebar.button("🔄 Refresh now"):
     st.cache_data.clear()
 
 
+# ---------------- Greeks: Black-Scholes (Upstox ke Greeks na aayen to) ----------------
+RISK_FREE = 0.065          # byaaj dar (maanyata); Nifty mein Greeks par asar bahut chhota
+
+
+def _ncdf(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def bs_greeks(spot, k, iv_pct_, T, is_call, r=RISK_FREE):
+    """Delta, Gamma, Vega (IV 1% par), Theta (roz). T saalon mein. Na ban sake to None."""
+    sg = float(iv_pct_) / 100
+    if not (spot > 0 and k > 0 and sg > 0 and T > 0):
+        return None
+    sq = sg * math.sqrt(T)
+    d1 = (math.log(spot / k) + (r + sg * sg / 2) * T) / sq
+    d2 = d1 - sq
+    pdf = math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi)
+    disc = k * math.exp(-r * T)
+    if is_call:
+        delta, th = _ncdf(d1), -spot * pdf * sg / (2 * math.sqrt(T)) - r * disc * _ncdf(d2)
+    else:
+        delta, th = _ncdf(d1) - 1, -spot * pdf * sg / (2 * math.sqrt(T)) + r * disc * _ncdf(-d2)
+    return {"Delta": delta, "Gamma": pdf / (spot * sq), "Vega": spot * pdf * math.sqrt(T) / 100, "Theta": th / 365}
+
+
+def years_to_expiry(expiry):
+    try:
+        end = pd.Timestamp(str(expiry)) + pd.Timedelta(hours=15, minutes=30)
+        sec = (end - pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)).total_seconds()
+    except Exception:
+        sec = 86400
+    return max(sec, 3600) / (365 * 86400)          # kam se kam 1 ghanta (expiry ke din Gamma phategi nahi)
+
+
+def fill_greeks(df, spot, expiry):
+    """Jis Greek ka Upstox data khaali / 0 / ajeeb ho, use khud nikalo. df.attrs mein likho kaun sa khud nikala
+    aur Upstox se kitna fark tha."""
+    T = years_to_expiry(expiry)
+    own, diff = [], None
+    for side, is_call in (("Call", True), ("Put", False)):
+        calc = [bs_greeks(float(spot), float(k), iv_pct(iv), T, is_call) for k, iv in zip(df["Strike"], df[f"{side} IV"])]
+        for g in ("Delta", "Gamma", "Vega", "Theta"):
+            col = f"{side} {g}"
+            if col not in df.columns:
+                df[col] = 0.0
+            ours = pd.Series([c[g] if c else 0.0 for c in calc], index=df.index)
+            have = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
+            bad = (have != 0).sum() < 3 or (g == "Delta" and (have.abs() > 1).any())
+            if bad:
+                df[col] = ours
+                own.append(col)
+            elif g == "Delta":
+                near = (df["Strike"].astype(float) - float(spot)).abs().nsmallest(7).index
+                d_ = float((have[near] - ours[near]).abs().median())
+                diff = d_ if diff is None else max(diff, d_)
+    df.attrs["greek_own"], df.attrs["greek_diff"] = own, diff
+    return df
+
+
+def touch_prob(spot, level, iv, td):
+    """Expiry tak level chhoone ki lagbhag sambhavna % (zero drift, IV se): 2 x (1 - N(z))."""
+    if not (iv and iv > 0 and level > 0 and spot > 0):
+        return None
+    z = abs(math.log(level / spot)) / (iv / 100 * math.sqrt(td / 252))
+    return max(0.0, min(100.0, 200 * (1 - _ncdf(z))))
+
+
+def add_touch(zones, spot, iv, td):
+    for z in zones or []:
+        p_ = touch_prob(float(spot), (float(z["full"][0]) + float(z["full"][1])) / 2, iv, td)
+        if p_ is not None:
+            z["prob"] = p_
+    return zones
+
+
+def gamma_profile(df, spot):
+    """(flip, net): flip = jahan Call aur Put ka Gamma x OI barabar; net = kul (Call - Put). Maanyata: dealer ka side."""
+    d = df.copy()
+    for c in ("Strike", "Call OI", "Put OI", "Call Gamma", "Put Gamma"):
+        d[c] = pd.to_numeric(d[c], errors="coerce").fillna(0.0) if c in d.columns else 0.0
+    d = d.sort_values("Strike").reset_index(drop=True)
+    net = d["Call Gamma"] * d["Call OI"] - d["Put Gamma"] * d["Put OI"]
+    if not (net.abs().max() > 0):
+        return None, 0.0
+    best = None
+    for i in range(len(d) - 1):
+        a, b = float(net[i]), float(net[i + 1])
+        if a * b < 0:
+            k = float(d["Strike"][i]) + (float(d["Strike"][i + 1]) - float(d["Strike"][i])) * abs(a) / (abs(a) + abs(b))
+            if best is None or abs(k - float(spot)) < abs(best - float(spot)):
+                best = k
+    return best, float(net.sum())
+
+
 # ---------------- Option chain data ----------------
 @st.cache_data(ttl=0.7, show_spinner=False)
 def fetch_option_chain(inst_key, expiry):
@@ -303,7 +397,7 @@ def fetch_option_chain(inst_key, expiry):
                 "Call Vega": cg.get("vega", 0) or 0, "Put Vega": pg.get("vega", 0) or 0,
                 "Call Theta": cg.get("theta", 0) or 0, "Put Theta": pg.get("theta", 0) or 0,
             })
-        return pd.DataFrame(rows), spot
+        return fill_greeks(pd.DataFrame(rows), spot, expiry), spot
     except Exception as e:
         st.error(f"Error fetching data: {e}")
         return pd.DataFrame(), 0
@@ -753,7 +847,7 @@ def method_chart_data(base, zones, title, key):
     for z in zones:
         col = "#be185d" if z["sup"] else "#0f766e"
         a, b = z["full"]
-        levels.append({"lo": float(a), "hi": float(b), "color": col, "lab": f"{z['name']}  {num(a)}-{num(b)}", "always": 1})
+        levels.append({"lo": float(a), "hi": float(b), "color": col, "lab": f"{z['name']}  {num(a)}-{num(b)}" + (f"  ~{z['prob']:.0f}% chhuye" if "prob" in z else ""), "always": 1})
         if "move" in z:
             m = z["move"]
             arrow = "▲" if m["diff"] > 0 else "▼"
@@ -898,28 +992,43 @@ def wall_shift(df, prev, now):
     return state
 
 
-def chain_summary_html(straddle, walls, n=None):
-    """Option chain ke upar ki patti: Straddle range aur OI wall."""
-    parts = []
+def chain_summary_html(straddle, walls, n=None, notes=()):
+    """Option chain ke upar ki patti (Hindi): Straddle, Theta/Vega, Gamma, OI Wall aur chetavani."""
+    def row(icon, title, body, color="#1e293b", bg="#ffffff", border="#e2e8f0"):
+        return (f"<div style='display:flex;gap:8px;align-items:flex-start;background:{bg};border:1px solid {border};"
+                f"border-radius:10px;padding:7px 9px;margin-top:6px'><div style='font-size:18px;line-height:1.3'>{icon}</div>"
+                f"<div style='flex:1;min-width:0'><div style='font-size:11px;font-weight:700;letter-spacing:.3px;color:#64748b'>{title}</div>"
+                f"<div style='font-size:13.5px;line-height:1.55;color:{color}'>{body}</div></div></div>")
+    rows = []
     if straddle:
         q = straddle
-        parts.append(f"<b>📏 ATM Straddle {fs(q['k'])}:</b> {q['ce']:.1f} + {q['pe']:.1f} = <b>{q['val']:.1f}</b> "
-                     f"· Expiry range <b>{q['lo']:,.0f} – {q['hi']:,.0f}</b>")
-    if straddle and (straddle.get("theta") or straddle.get("vega")):
-        parts.append(f"<b>Θ Theta</b> {abs(straddle['theta']):.1f} point/din (straddle roz itna ghatega) · "
-                     f"<b>Vega</b> {straddle['vega']:.1f} (IV 1% badhe to itna badhega)")
-    for side, nm, col in (("Call", "CALL WALL", "#b91c1c"), ("Put", "PUT WALL", "#15803d")):
+        rows.append(row("📏", f"ATM स्ट्रैडल · {fs(q['k'])}",
+                        f"कॉल <b>{q['ce']:.1f}</b> + पुट <b>{q['pe']:.1f}</b> = <b>{q['val']:.1f}</b><br>"
+                        f"एक्सपायरी तक रेंज: <b style='color:#15803d'>{q['lo']:,.0f}</b> से <b style='color:#b91c1c'>{q['hi']:,.0f}</b>"))
+        if q.get("theta") or q.get("vega"):
+            rows.append(row("⏳", "थीटा और वेगा",
+                            f"<b>Θ थीटा:</b> {abs(q['theta']):.1f} पॉइंट/दिन (लगभग {abs(q['theta']) / 6.25:.1f} प्रति घंटा), स्ट्रैडल इतना घटेगा<br>"
+                            f"<b>वेगा:</b> {q['vega']:.1f}, IV 1% बढ़ने पर स्ट्रैडल इतना बढ़ेगा"))
+    for kind, html in notes:
+        if kind == "gamma":
+            rows.append(row("🌀", "गामा", html))
+        else:
+            rows.append(row("⚠️", "ध्यान दें", html, "#92400e", "#fffbeb", "#fcd34d"))
+    wall_html = []
+    for side, nm, col in (("Call", "कॉल वॉल", "#b91c1c"), ("Put", "पुट वॉल", "#15803d")):
         w = (walls or {}).get(side)
         if not w:
             continue
-        txt = f"<b style='color:{col}'>{nm} {fs(w['k'])}</b>" + (f" <span style='opacity:.65'>(ATM ±{n})</span>" if n else "")
+        txt = f"<b style='color:{col}'>{nm} {fs(w['k'])}</b>"
         if w["from"] is not None:
-            txt += f" {'▲' if w['k'] > w['from'] else '▼'} (pehle {fs(w['from'])}, {w['time']})"
-        parts.append(txt)
-    if not parts:
+            txt += f" {'▲' if w['k'] > w['from'] else '▼'} <span style='color:#64748b'>(पहले {fs(w['from'])}, {w['time']})</span>"
+        wall_html.append(txt)
+    if wall_html:
+        rows.append(row("🧱", f"सबसे बड़ी OI वॉल (ATM ±{n} स्ट्राइक)" if n else "सबसे बड़ी OI वॉल", "<br>".join(wall_html)))
+    if not rows:
         return ""
-    return ("<div style='background:#eef2ff;color:#111827;border:1px solid #a5b4fc;border-radius:8px;padding:7px 10px;"
-            "font-size:13px;line-height:1.7;margin:4px 0'>" + "<br>".join(parts) + "</div>")
+    return ("<div style='background:#f1f5f9;border:1px solid #cbd5e1;border-radius:12px;padding:4px 8px 8px 8px;margin:4px 0'>"
+            "<div style='font-size:13px;font-weight:800;color:#0f172a;padding:6px 2px 0 2px'>📊 ऑप्शन चेन सारांश</div>" + "".join(rows) + "</div>")
 
 
 def strike_extra_tags(strikes, ana):
@@ -1240,7 +1349,7 @@ def greek_ranges(df, spot, td):
     spot, pad, notes = float(spot), float(spot) * 0.0002, []
     d = df.copy()
     for c in ("Strike", "Call OI", "Put OI", "Call Delta", "Put Delta", "Call Gamma", "Put Gamma"):
-        d[c] = pd.to_numeric(d.get(c, 0), errors="coerce").fillna(0.0)
+        d[c] = pd.to_numeric(d[c], errors="coerce").fillna(0.0) if c in d.columns else 0.0
     up, dn = {}, {}
     iv = atm_iv(d, spot)
     if iv > 0:
@@ -1264,16 +1373,7 @@ def greek_ranges(df, spot, td):
     flip = None
     if cg.max() > 0 and pg.max() > 0:
         up["GAM"], dn["GAM"] = float(ca.loc[cg.idxmax(), "Strike"]), float(pa.loc[pg.idxmax(), "Strike"])
-        s_ = d.sort_values("Strike").reset_index(drop=True)
-        net = s_["Call Gamma"] * s_["Call OI"] - s_["Put Gamma"] * s_["Put OI"]
-        best = None
-        for i in range(len(s_) - 1):
-            a, b = float(net[i]), float(net[i + 1])
-            if a == 0 or a * b < 0:
-                k = float(s_["Strike"][i]) + (float(s_["Strike"][i + 1]) - float(s_["Strike"][i])) * (abs(a) / (abs(a) + abs(b)) if a else 0)
-                if best is None or abs(k - spot) < abs(best - spot):
-                    best = k
-        flip = best
+        flip = gamma_profile(d, spot)[0]
     else:
         notes.append("Gamma")
     zones = []
@@ -3529,7 +3629,19 @@ def render_table(df, spot, n, ana, show_summary, label, height):
         _wkey = f"{inst_name}|{expiry_date}|{chart_day}"
         _hist[_wkey] = wall_shift(atm_window(df, spot, n), _hist.get(_wkey, {}), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}" if chart_day == date.today() else f"{cur_past_t():%H:%M}")
         ana["walls"] = _hist[_wkey]
-        _sum = chain_summary_html(atm_straddle(df, spot), _hist[_wkey], n)
+        _q = atm_straddle(df, spot)
+        _notes = []
+        _fl, _net = gamma_profile(df, spot)
+        if _fl:
+            _notes.append(("gamma", f"<b>Γ फ्लिप {fs(_fl)}</b>, भाव अभी उसके {'ऊपर' if spot > _fl else 'नीचे'} है<br>"
+                           f"नेट गामा {'पॉज़िटिव (मान्यता: भाव एक दायरे में रुकता है)' if _net > 0 else 'नेगेटिव (मान्यता: चाल तेज़ हो सकती है)'}"))
+        _hi = {"Call Delta": "कॉल डेल्टा", "Put Delta": "पुट डेल्टा", "Call Gamma": "कॉल गामा", "Put Gamma": "पुट गामा",
+               "Call Vega": "कॉल वेगा", "Put Vega": "पुट वेगा", "Call Theta": "कॉल थीटा", "Put Theta": "पुट थीटा"}
+        if df.attrs.get("greek_own"):
+            _notes.append(("warn", "अपस्टॉक्स से ये ग्रीक्स नहीं आए, ऐप ने खुद निकाले हैं: " + ", ".join(_hi.get(x, x) for x in df.attrs["greek_own"])))
+        if (df.attrs.get("greek_diff") or 0) > 0.08:
+            _notes.append(("warn", f"अपस्टॉक्स और ऐप के डेल्टा में {df.attrs['greek_diff']:.2f} का फ़र्क़ है। IV या ब्याज दर की मान्यता जाँचें।"))
+        _sum = chain_summary_html(_q, _hist[_wkey], n, _notes)
         if _sum:
             st.markdown(_sum, unsafe_allow_html=True)
     except Exception as _e:
@@ -3633,10 +3745,11 @@ def render_charts(df, spot, ana, n_strikes, height=820):
             _p0 = prev_close_for(_day) if _day == date.today() else float(spot)   # market band: agle din ke level
             _iv = atm_iv(df, float(spot))
             if _p0:
-                _m2 = method_chart_data(_liq, method2_zones(_p0, float(spot), _iv), f"M2 IV {_iv:.1f}% · P0 {_p0:.0f} · {_day:%d %b}", "m2")
+                _m2 = method_chart_data(_liq, add_touch(method2_zones(_p0, float(spot), _iv), float(spot), _iv, trading_days_to(expiry_date)), f"M2 IV {_iv:.1f}% · P0 {_p0:.0f} · {_day:%d %b}", "m2")
             _combo = ana.get("combo")
             if _combo is None:
                 _combo = build_combo(df, spot, ana, n_strikes, _c5)
+            add_touch(_combo, float(spot), _iv, trading_days_to(expiry_date))
             _cz = method_chart_data(_liq, _combo, f"COMBO · {_day:%d %b}", "cz")
             _gz, _gn = greek_ranges(df, float(spot), trading_days_to(expiry_date))
             if _gn:
@@ -3644,7 +3757,9 @@ def render_charts(df, spot, ana, n_strikes, height=820):
             _gx = {"IV": "G-IV", "STR": "G-STR", "Δ16": "G-Δ", "Γ Wall": "G-Γ"}
             _extra = [(_gx[z["name"]], z["full"][0], z["full"][1]) for z in _gz if z["name"] in _gx]
             _mega = build_combo(df, spot, ana, n_strikes, _c5, extra=_extra, total=9, min_n=3, word_pre="MEGA ")
+            add_touch(_mega, float(spot), _iv, trading_days_to(expiry_date))
             _mg = method_chart_data(_liq, _mega, f"MEGA · sab 9 tarike · {_day:%d %b}", "mg")
+            add_touch(_gz, float(spot), _iv, trading_days_to(expiry_date))
             _gk = method_chart_data(_liq, _gz, f"GREEK range · expiry tak {trading_days_to(expiry_date)} din · {_day:%d %b}", "gk")
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
