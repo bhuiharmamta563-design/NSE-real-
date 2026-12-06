@@ -128,7 +128,7 @@ SIDEBAR_FIX = """<style>
   display: flex !important; visibility: visible !important; opacity: 1 !important; z-index: 999999 !important;
 }
 [data-testid="stHeader"] {display: flex !important; visibility: visible !important;}
-@media (max-width: 640px) {.block-container, [data-testid="stMainBlockContainer"] {padding-left: 0.4rem !important; padding-right: 0.4rem !important;}}
+.block-container, [data-testid="stMainBlockContainer"] {padding-left: 0.25rem !important; padding-right: 0.25rem !important; max-width: 100% !important;}
 </style>"""
 INPUT_CSS_LIGHT = """<style>
 html, body, textarea, input {color-scheme: light;}
@@ -824,25 +824,6 @@ def method2_zones(p0, spot, iv):
     return out
 
 
-def straddle_chart_data(base, q, spot, iv, td, title):
-    """ATM straddle ki upar / neeche wali line (strike +- Call+Put) chart par, patli patti ki tarah."""
-    if not base or not q:
-        return None
-    pad = float(spot) * 0.00025
-    zs = [{"name": "STRADDLE UPAR", "sup": True, "full": (q["hi"] - pad, q["hi"] + pad)},
-          {"name": "STRADDLE NEECHE", "sup": False, "full": (q["lo"] - pad, q["lo"] + pad)}]
-    add_touch(zs, float(spot), iv, td)
-    out = method_chart_data(base, zs, title, "sd")
-    if not out:
-        return None
-    for lv, z in zip(sorted(out["lq"]["levels"], key=lambda x: -x["hi"]), sorted(zs, key=lambda z: -z["full"][1])):
-        v = q["hi"] if z["sup"] else q["lo"]
-        lv["color"] = "#7c3aed"
-        wk = "WEEKLY" if (td or 0) <= 5 else "EXPIRY"
-        lv["lab"] = f"{wk} {'RESISTANCE' if z['sup'] else 'SUPPORT'} {v:,.0f}  (ATM {'+' if z['sup'] else '-'}{q['val']:.1f})" + (f"  ~{z['prob']:.0f}% chhuye" if "prob" in z else "")
-    return out
-
-
 def prev_close_for(day):
     """`day` se pehle wale trading din ka aakhri close."""
     d_ = day
@@ -1011,7 +992,7 @@ def wall_shift(df, prev, now):
     return state
 
 
-def chain_summary_html(straddle, walls, n=None, notes=(), header=True):
+def chain_summary_html(straddle, walls, n=None, notes=()):
     """Option chain ke upar ki patti (Hindi): Straddle, Theta/Vega, Gamma, OI Wall aur chetavani."""
     def row(icon, title, body, color="#1e293b", bg="#ffffff", border="#e2e8f0"):
         return (f"<div style='display:flex;gap:6px;align-items:flex-start;background:{bg};border:1px solid {border};"
@@ -1047,8 +1028,7 @@ def chain_summary_html(straddle, walls, n=None, notes=(), header=True):
     if not rows:
         return ""
     return ("<div style='background:#f1f5f9;border:1px solid #cbd5e1;border-radius:10px;padding:2px 6px 6px 6px;margin:2px 0'>"
-            + ("<div style='font-size:12px;font-weight:800;color:#0f172a;padding:3px 2px 0 2px'>📊 ऑप्शन चेन सारांश</div>" if header else "")
-            + "".join(rows) + "</div>")
+            "<div style='font-size:12px;font-weight:800;color:#0f172a;padding:3px 2px 0 2px'>📊 ऑप्शन चेन सारांश</div>" + "".join(rows) + "</div>")
 
 
 def strike_extra_tags(strikes, ana):
@@ -1812,7 +1792,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         tags.setdefault(ana["max_pain"], []).append('<span class="chip m">🎯 MAX PAIN</span>')
 
     ITM, NORM = "#fff7cc", "#ffffff"
-    ncols = 7 if compact else (13 if show_summary else 11)
+    ncols = 7 if compact else (12 if show_summary else 11)
     rows, spot_done = [], False
     pcr_tags = []
     spot_row = (
@@ -1833,13 +1813,10 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         else:
             bg_css = f"background-color:{strike_bg}"
 
-        zone_td, pcr_td = "", ""
+        zone_td = ""
         if show_summary:
-            pcr_s = r["Put OI"] / r["Call OI"] if r["Call OI"] else 0
-            pcr_col = "#16a34a" if pcr_s > 1 else "#dc2626"
             sbg = "#faf5ff"
             zone_td = f'<td style="background-color:{sbg}">{"".join(tags.get(fs(s), [])) or "-"}</td>'
-            pcr_td = f'<td style="background-color:{sbg};color:{pcr_col};font-weight:700">{pcr_s:.2f}</td>'
 
         _p = r["Put OI"] / r["Call OI"] if r["Call OI"] else 0
         pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])))
@@ -1856,14 +1833,13 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
                f'<div style="font-size:9px;font-weight:700;color:#bbf7d0">{mk["bot"]}</div></td>' if (mk and mk.get("both")) else
                (f'<td style="{bg_css};font-weight:800;font-size:14px;color:#ffffff">' + f'<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][0][0]}</div>{fs(s)}<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][1][0]}</div></td>' if (mk and mk.get("dual")) else f'<td style="{bg_css};font-weight:800;font-size:14px{(";color:" + mk["numfg"]) if mk else ""}">{fs(s)}' + (f'<div style="font-size:9px;font-weight:700;color:{mk["fg"]}">{mk["txt"]}</div>' if mk else '') + '</td>'))
             + "<!--/strike-->"
-            # PUTS: Volume | OI | OI Chg | LTP | Zone | PCR | IV
+            # PUTS: Volume | OI | OI Chg | LTP | IV | Zone  (PCR column hata diya)
             + bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green")
             + bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green")
             + into_cell(chg_cell(r["Put OI Chg"], pbg), buildup_tag(r, "Put"))
             + ("" if compact else into_cell(ltp_cell(r["Put LTP"], pbg, False, s, spot), bs_html(bsm.get((s, "Put")))))
-            + zone_td
-            + pcr_td
             + ("" if compact else plain_cell(_iv_txt(r["Put IV"]), pbg))
+            + zone_td
             + "</tr>"
         )
     if not spot_done:
@@ -1875,7 +1851,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             k_ = head_.rfind("</td>")
             rows[i] = head_[:k_] + pcr_tags.pop(0) + head_[k_:] + tail_
 
-    put_cols = 7 if show_summary else 5
+    put_cols = 6 if show_summary else 5
     call_cols = 3 if compact else 5
     if shift:
         mid = f'<th class="shmid">🔀 {shift["cut"]} → {shift["asof"]}</th>'
@@ -1893,11 +1869,11 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         minw = 520
     else:
         head2 = "<tr><th>IV</th><th>LTP</th><th>OI Chg (L)</th><th>OI (L)</th><th>Volume</th><th>Strike</th>"
-        head2 += "<th>Volume</th><th>OI (L)</th><th>OI Chg (L)</th><th>LTP</th>"
+        head2 += "<th>Volume</th><th>OI (L)</th><th>OI Chg (L)</th><th>LTP</th><th>IV</th>"
         if show_summary:
-            head2 += "<th>Zone</th><th>PCR</th>"
-        head2 += "<th>IV</th></tr>"
-        minw = 1150 if show_summary else 950
+            head2 += "<th>Zone</th>"
+        head2 += "</tr>"
+        minw = 1080 if show_summary else 950
 
     return f'<table style="min-width:{minw}px">{head1}{head2}{"".join(rows)}</table>'
 
@@ -1944,7 +1920,7 @@ TABLE_CSS = """
       body{margin:0;font-family:Arial,Helvetica,sans-serif;}
       .wrap{overflow-x:auto;touch-action:pan-x pan-y;}
       .zb{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:7px 11px;font-size:13px;font-weight:700;cursor:pointer;margin-right:6px;}
-      .bar{display:flex;flex-wrap:wrap;gap:4px 0;align-items:center;justify-content:flex-end;padding:4px 2px 6px 2px;position:sticky;top:0;z-index:20;background:#fff;}
+      .bar{display:flex;flex-wrap:wrap;gap:4px 0;align-items:center;justify-content:flex-end;padding:4px 8px 6px 8px;box-sizing:border-box;width:100%;position:sticky;top:0;z-index:20;background:#fff;}
       .sb{background:#059669;}
       .sv{background:#7c3aed;} .sm{background:#475569;}
       .sx{background:#6b7280;padding:7px 9px;}
@@ -2042,13 +2018,49 @@ window.__update = function(p){
 </script>"""
 
 
+BLEED_JS = r"""
+<script>
+(function(){
+  /* Option chain ko screen ke ek kinare se doosre kinare tak (edge-to-edge) failata hai:
+     Streamlit ke page padding (safed patti) ke bahar tak iframe ko khinch deta hai. */
+  function bleed(){
+    try {
+      var f = window.frameElement; if (!f) return;
+      var pd = f.ownerDocument;
+      if (pd.fullscreenElement || pd.webkitFullscreenElement) return;
+      var host = f.parentElement; if (!host) return;
+      var m = f.closest ? f.closest('[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main') : null;
+      var vw = m ? m.clientWidth : pd.documentElement.clientWidth;
+      var ml = m ? (m.getBoundingClientRect().left + (m.clientLeft || 0)) : 0;
+      try { var iw = pd.defaultView.innerWidth; if (iw && iw < vw) vw = iw; } catch(e) {}
+      var left = host.getBoundingClientRect().left - ml;
+      if (!vw || vw < 200) return;
+      f.style.setProperty('max-width', 'none', 'important');
+      f.style.setProperty('width', vw + 'px', 'important');
+      f.style.setProperty('margin-left', (-left) + 'px', 'important');
+      f.style.setProperty('display', 'block', 'important');
+      var a = host, k = 0;
+      while (a && a !== pd.body && k < 8) {
+        if (a.getAttribute && a.getAttribute('data-testid') === 'stMainBlockContainer') break;
+        a.style.setProperty('overflow', 'visible', 'important'); a = a.parentElement; k++;
+      }
+    } catch(e) {}
+  }
+  bleed();
+  window.addEventListener('resize', bleed);
+  try { window.parent.addEventListener('resize', bleed); window.parent.addEventListener('orientationchange', bleed); } catch(e) {}
+  setInterval(bleed, 1000);
+})();
+</script>"""
+
+
 def table_shell_html():
     """Ye hissa kabhi badalta nahi, isliye refresh par iframe reload nahi hota (Full Screen bana rehta hai)."""
     return (
         DARK_CSS + TABLE_CSS
         + '<div id="oc" class="' + _wc() + '"><div class="bar"><button class="zb sv" id="vsay">🔊 बोलो</button><button class="zb sm" id="vmute">🔇 म्यूट</button><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo">🔀 Shifting</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
-        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + VOICE_BAR_JS
+        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + VOICE_BAR_JS + BLEED_JS
     )
 
 
@@ -2404,8 +2416,8 @@ function spread(ys, gap){
 function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
-var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null, gk: null, mg: null, sd: null};
-var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2', cz: 'zcz', gk: 'zgk', mg: 'zmg', sd: 'zsd'};                 // alag view wale button
+var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null, gk: null, mg: null};
+var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2', cz: 'zcz', gk: 'zgk', mg: 'zmg'};                 // alag view wale button
 function isX(m){ return XB.hasOwnProperty(m); }
 var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv)) wantX = o3.xv; } catch(e) {}
@@ -2852,7 +2864,7 @@ window.__update = function(p){
 
 
 _CHART_CFG = {
-    "price": {"kind": "price", "W": 440, "H": 760, "L": 6, "R": 74, "T": 10, "B": 26, "panY": True, "anchorBottom": False},
+    "price": {"kind": "price", "W": 440, "H": 1000, "L": 2, "R": 74, "T": 10, "B": 26, "panY": True, "anchorBottom": False},
     "oi": {"kind": "oi", "W": 440, "H": 354, "L": 32, "R": 6, "T": 70, "B": 34, "panY": False, "anchorBottom": True},
 }
 
@@ -2886,7 +2898,7 @@ def _zoom_shell_html_base(kind):
     ax0, ax1 = cfg["yax"]
     css = (
         "<meta charset=\"utf-8\"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#fff}"
-        ".sc{overflow-x:auto;padding:0 2px}"
+        ".sc{overflow-x:auto;padding:0}"
         ".top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px;padding:6px 8px 0 8px;position:sticky;top:0;z-index:20;background:#fff}"
         ".btns{display:flex;flex-wrap:wrap;gap:5px}"
         ".btns button{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:13px;font-weight:700;cursor:pointer}"
@@ -2908,16 +2920,16 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zmg" class="g" title="Chart ke sabhi tarikon ka milan (9)">🔱 MEGA</button><button id="zsd" class="g" title="ATM Straddle: expiry tak ki upar / neeche ki range">📏 Straddle</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zmg" class="g" title="Chart ke sabhi tarikon ka milan (9)">🔱 MEGA</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
-        '<div class="sc"><div class="inner" style="min-width:360px;max-width:900px;margin:auto"><div id="stage">'
+        '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
         f'<div id="zp" class="ov" style="left:{pc(L, W)};top:{pc(T, H)};width:{pc(pw, W)};height:{pc(ph, H)}"></div>'
         f'<div id="za" class="ov" style="left:{pc(ax0, W)};top:{pc(T, H)};width:{pc(ax1 - ax0, W)};height:{pc(ph, H)}"></div>'
         f'<div id="zt" class="ov" style="left:{pc(L, W)};top:{pc(T + ph, H)};width:{pc(pw, W)};height:{pc(H - T - ph, H)}"></div>'
         + '</div></div></div></div>'
     )
-    return DARK_CSS + html + ZOOM_JS.replace("__CFG__", json.dumps(cfg)) + FS_JS + SCROLL_JS
+    return DARK_CSS + html + ZOOM_JS.replace("__CFG__", json.dumps(cfg)) + FS_JS + SCROLL_JS + BLEED_JS
 
 
 def detect_ob(c, mult=1.5, keep=3):
@@ -3636,12 +3648,13 @@ def render_vix_range(spot):
     live = now.weekday() < 5 and dt_time(9, 15) <= now.time() <= dt_time(15, 35)
     prev = prev_close_for(now.date()) if live else None
     base, name = (prev, "pichhla close") if prev else (float(spot), "abhi ka bhav")
-    st.markdown(vix_range_html(base, vix, name), unsafe_allow_html=True)
+    return vix_range_html(base, vix, name)
 
 
 def render_table(df, spot, n, ana, show_summary, label, height):
+    _vix_html = None
     try:
-        render_vix_range(spot)
+        _vix_html = render_vix_range(spot)
     except Exception as _e:
         st.caption(f"VIX range nahi bani: {_e}")
     try:
@@ -3661,10 +3674,16 @@ def render_table(df, spot, n, ana, show_summary, label, height):
             _notes.append(("warn", "अपस्टॉक्स से ये ग्रीक्स नहीं आए, ऐप ने खुद निकाले हैं: " + ", ".join(_hi.get(x, x) for x in df.attrs["greek_own"])))
         if (df.attrs.get("greek_diff") or 0) > 0.08:
             _notes.append(("warn", f"अपस्टॉक्स और ऐप के डेल्टा में {df.attrs['greek_diff']:.2f} का फ़र्क़ है। IV या ब्याज दर की मान्यता जाँचें।"))
-        _sum = chain_summary_html(_q, _hist[_wkey], n, _notes, header=False)
+        _sum = chain_summary_html(_q, _hist[_wkey], n, _notes)
     except Exception as _e:
         _sum = None
         st.caption(f"Straddle / OI wall nahi bana: {_e}")
+    # VIX range (left) + ऑप्शन चेन सारांश (right): ek hi row mein, chhoti screen par neeche-upar
+    _cells = [h.replace("\n", " ") for h in (_vix_html, _sum) if h]
+    if _cells:
+        st.markdown('<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;width:100%">'
+                    + "".join(f'<div style="flex:1 1 320px;min-width:0">{h}</div>' for h in _cells) + '</div>',
+                    unsafe_allow_html=True)
     components.html(table_shell_html(), height=height, scrolling=True)
     vm_txt = None
     _iv = iv_max_info(df, spot, n)
@@ -3685,7 +3704,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
             st.caption(f"Shifting {_sh['cut']} se {_sh['asof']} tak. {_sh['n_ok']}/{_sh['n_all']} options ki history mili.")
 
 
-def render_charts(df, spot, ana, n_strikes, height=820):
+def render_charts(df, spot, ana, n_strikes, height=1250):
     mode = "price"          # mode aur timeframe ab chart ke toolbar (Price / OI / Vol / OB, 1m / 5m / 15m) se badalte hain
     tf = 5                  # zone test ke liye default timeframe
     is_hist = chart_day != date.today()
@@ -3755,7 +3774,7 @@ def render_charts(df, spot, ana, n_strikes, height=820):
     except Exception as _e:
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
-    _m1 = _m2 = _cz = _gk = _mg = _sd = None
+    _m1 = _m2 = _cz = _gk = _mg = None
     try:
         if _liq:
             _m1 = method_chart_data(_liq, method1_zones(df, float(spot)), f"M1 Premium · {_liq['lq']['title']}", "m1")
@@ -3779,11 +3798,10 @@ def render_charts(df, spot, ana, n_strikes, height=820):
             add_touch(_mega, float(spot), _iv, trading_days_to(expiry_date))
             _mg = method_chart_data(_liq, _mega, f"MEGA · sab 9 tarike · {_day:%d %b}", "mg")
             add_touch(_gz, float(spot), _iv, trading_days_to(expiry_date))
-            _sd = straddle_chart_data(_liq, atm_straddle(df, float(spot)), float(spot), _iv, trading_days_to(expiry_date), f"ATM Straddle range · expiry tak · {_day:%d %b}")
             _gk = method_chart_data(_liq, _gz, f"GREEK range · expiry tak {trading_days_to(expiry_date)} din · {_day:%d %b}", "gk")
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "sd": _sd, "alerts": ana.get("zalerts") or []}), height=0)
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "alerts": ana.get("zalerts") or []}), height=0)
 
 
 # ---------------- Page ----------------
@@ -4585,8 +4603,7 @@ def render_voice_controls(text, events, alerts=()):
 def render_page():
     df, spot = fetch_option_chain(inst_key, expiry_date)
     if not df.empty and chart_day == date.today():
-        df, _ov_msg = live_option_overlay(df, spot, n_strikes)
-        st.caption(_ov_msg)
+        df, _ov_msg = live_option_overlay(df, spot, n_strikes)   # message ab screen par nahi dikhta
     is_past = chart_day != date.today()
     if is_past and st.session_state.get("play_on"):
         _advance_play()
@@ -4662,25 +4679,15 @@ def render_page():
         if chart_focus:
             st.markdown("<style>.block-container{padding-top:0.3rem !important;padding-bottom:0 !important;}.stApp h1,.stApp [data-testid=stCaptionContainer]{display:none !important;}</style>", unsafe_allow_html=True)
             st.caption(f"{inst_name} Spot {spot:,.2f} | Expiry {expiry_date} | Bias {ana['bias']}")
-            render_charts(df, spot, ana, n_strikes, height=920)
+            render_charts(df, spot, ana, n_strikes, height=1300)
             return
 
-        # ---- Smart Analysis ----
-        st.markdown("---")
-        st.subheader("🧠 Smart Analysis")
-
+        # ---- Smart Analysis (heading, line aur Market Bias patti hata di gayi) ----
         bias_col = "#dcfce7" if "BULL" in ana["bias"] else "#fee2e2" if "BEAR" in ana["bias"] else "#fef9c3"
         _br = st.session_state.get("breaches") or []
         _br_slot = st.empty()
         if _br:
             _br_slot.markdown(breach_banner_html(_br), unsafe_allow_html=True)
-        st.markdown(
-            f'<div style="background:{bias_col};color:#111;padding:10px 14px;border-radius:10px;font-size:15px;line-height:1.5;min-height:65px;box-sizing:border-box;">'
-            f'<b>Market Bias: {ana["bias"]}</b> &nbsp;|&nbsp; Score: {ana["points"]:+d} &nbsp;|&nbsp; PCR: {ana["pcr"]:.2f}'
-            f' &nbsp;|&nbsp; Spot: {spot:,.2f}</div>',
-            unsafe_allow_html=True,
-        )
-        st.write("")
         try:
             render_all_in_one(df, spot, ana)
         except Exception as _e:
@@ -4877,18 +4884,12 @@ def structure_events_df(inst_key, months):
 
 
 def render_structure_controls():
-    """Chart ke upar: range (1M/2M/4M) aur structure lines ke toggles. 1H / 1D buttons chart ke toolbar mein hain."""
+    """Chart ke upar ke 1M/2M/4M/SH-SL/BO-Rev buttons hata diye gaye; pehle se chuni hui values hi use hoti hain (2 mahina, SH/SL + BO/Rev on)."""
     st.session_state.setdefault("struct_months", 2)
     st.session_state.setdefault("struct_sw", True)
     st.session_state.setdefault("struct_bos", True)
     months = st.session_state["struct_months"]
     sw_on, bos_on = st.session_state["struct_sw"], st.session_state["struct_bos"]
-    b3, b4, b5, t1, t2 = st.columns(5)
-    b3.button(("✅ " if months == 1 else "") + "1M", on_click=_set_struct, args=("struct_months", 1), key="st_m1")
-    b4.button(("✅ " if months == 2 else "") + "2M", on_click=_set_struct, args=("struct_months", 2), key="st_m2")
-    b5.button(("✅ " if months == 4 else "") + "4M", on_click=_set_struct, args=("struct_months", 4), key="st_m4")
-    t1.button(("✅ " if sw_on else "⬜ ") + "SH/SL", on_click=_flip_struct, args=("struct_sw",), key="st_sw")
-    t2.button(("✅ " if bos_on else "⬜ ") + "BO/Rev", on_click=_flip_struct, args=("struct_bos",), key="st_bos")
     return months, sw_on, bos_on
 
 
@@ -5051,12 +5052,18 @@ def render_poi_panel(df, spot, ana):
                 level, zone = h.split(" + ", 1)
                 if zone.startswith(kind):
                     by_zone.setdefault(zone.split(" zone ", 1)[1], []).append(level)
-            num = {f"{fs(round(z['lo']))}–{fs(round(z['hi']))}": z["no"]
-                   for z in number_zones([z for z in zones if poi_confluence(lv, [z], tol)], spot) if z["type"].upper() == kind}
-            items = "".join(f"<div style='margin-top:6px'><span style='background:{bd_};color:#fff;border-radius:6px;padding:1px 6px;"
-                            f"font-size:11px;font-weight:700'>{kind} {num.get(rng, '')}</span><div><b>{rng}</b></div>"
-                            f"<div style='font-size:11px;opacity:.8'>{', '.join(lv_)}</div></div>"
-                            for rng, lv_ in sorted(by_zone.items(), key=lambda kv: num.get(kv[0], 99))) or "<div style='margin-top:6px'>—</div>"
+            allz = [z for z in number_zones(zones, spot) if z["type"].upper() == kind]
+            rows_ = []                                     # matched zone + (4 tak) baaki sabse paas wale zone, 1 ke baad 2, 3, 4 saath-saath
+            for z in sorted(allz, key=lambda z: z["no"]):
+                rng = f"{fs(round(z['lo']))}–{fs(round(z['hi']))}"
+                if rng in by_zone or z["no"] <= 4:
+                    rows_.append((z["no"], rng, by_zone.get(rng)))
+            items = "".join(f"<div style='flex:1 1 105px;min-width:0;margin-top:6px;{'' if lv_ else 'opacity:.6'}'>"
+                            f"<span style='background:{bd_};color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700'>{kind} {no_}</span>"
+                            f"<div><b>{rng}</b></div>"
+                            f"<div style='font-size:11px;opacity:.8'>{', '.join(lv_) if lv_ else 'OI match nahi'}</div></div>"
+                            for no_, rng, lv_ in rows_) or "<div style='margin-top:6px'>—</div>"
+            items = f"<div style='display:flex;flex-wrap:wrap;gap:0 10px'>{items}</div>"
             return (f"<div style='flex:1;min-width:0;background:{bg_};border:1px solid {bd_};border-radius:8px;padding:6px 8px'>"
                     f"<b>{title}</b>{items}</div>")
         no_bg = "#7f1d1d" if dark else "#fee2e2"
