@@ -298,6 +298,10 @@ def fetch_option_chain(inst_key, expiry):
                 "Put OI": pm.get("oi", 0),
                 "Put OI Chg": pm.get("oi", 0) - pm.get("prev_oi", 0),
                 "Put Vol": pm.get("volume", 0),
+                "Call Delta": cg.get("delta", 0) or 0, "Put Delta": pg.get("delta", 0) or 0,
+                "Call Gamma": cg.get("gamma", 0) or 0, "Put Gamma": pg.get("gamma", 0) or 0,
+                "Call Vega": cg.get("vega", 0) or 0, "Put Vega": pg.get("vega", 0) or 0,
+                "Call Theta": cg.get("theta", 0) or 0, "Put Theta": pg.get("theta", 0) or 0,
             })
         return pd.DataFrame(rows), spot
     except Exception as e:
@@ -770,7 +774,7 @@ def method_chart_data(base, zones, title, key):
     return out
 
 
-def combo_zones(spot, vi, m1, m2, lv, areas, keep=2):
+def combo_zones(spot, vi, m1, m2, lv, areas, keep=2, extra=None, total=5, min_n=2, word_pre=""):
     """Sab tarikon ko milao: jahan kam se kam 2 alag tarike ek hi jagah aayen wahi COMBO zone.
     Tarike: VI, M1 (tight), M2, OI (POI + OI wall), LIQ."""
     pad = float(spot) * 0.0003
@@ -781,6 +785,7 @@ def combo_zones(spot, vi, m1, m2, lv, areas, keep=2):
     src += [("M2", z["full"][0], z["full"][1]) for z in m2]
     src += [("OI", k - pad, k + pad) for k in (lv["poi"], lv["top_call"][0], lv["top_put"][0])]
     src += [("LIQ", q["lo"] - pad, q["hi"] + pad) for q in areas]
+    src += list(extra or [])
     edges = sorted({float(x) for _, a, b in src for x in (a, b)})
     segs = []
     for a, b in zip(edges, edges[1:]):
@@ -788,7 +793,7 @@ def combo_zones(spot, vi, m1, m2, lv, areas, keep=2):
         segs.append((a, b, who))
     clusters, cur = [], []
     for seg in segs + [(0, 0, frozenset())]:
-        if len(seg[2]) >= 2:
+        if len(seg[2]) >= min_n:
             cur.append(seg)
         elif cur:
             clusters.append(cur)
@@ -810,7 +815,7 @@ def combo_zones(spot, vi, m1, m2, lv, areas, keep=2):
         side = sorted((z for z in found if z["sup"] == sup), key=lambda z: (-z["n"], abs(sum(z["full"]) / 2 - spot)))[:keep]
         side.sort(key=lambda z: abs(sum(z["full"]) / 2 - spot))
         for i, z in enumerate(side, 1):
-            z["name"] = f"{word} {i}  {z['n']}/5 {'+'.join(z['who'])}"
+            z["name"] = f"{word_pre}{word} {i}  {z['n']}/{total} {'+'.join(z['who'])}"
             out.append(z)
     return out
 
@@ -836,7 +841,7 @@ def combo_moves(zones, spot, prev, now):
     return state
 
 
-def build_combo(df, spot, ana, n_strikes, c5, hist=None):
+def build_combo(df, spot, ana, n_strikes, c5, hist=None, extra=None, total=5, min_n=2, word_pre="", hkey=""):
     """COMBO zone ek jagah banao taaki chart aur option chain dono mein same dikhe."""
     if c5 is None or c5.empty:
         return []
@@ -846,7 +851,9 @@ def build_combo(df, spot, ana, n_strikes, c5, hist=None):
     ana["m2"] = method2_zones(p0, float(spot), atm_iv(df, float(spot))) if p0 else []
     zones = combo_zones(float(spot), ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV")),
                         method1_zones(df, float(spot)), ana["m2"],
-                        poi_levels(df, spot, ana, n_strikes), areas)
+                        poi_levels(df, spot, ana, n_strikes), areas, extra=extra, total=total, min_n=min_n, word_pre=word_pre)
+    if extra:                                         # MEGA: khiskne ka record nahi
+        return zones
     if hist is None:                                  # background thread apna hist deta hai (wahan session nahi hota)
         hist = st.session_state.setdefault("combo_hist", {})
     key = f"{inst_name}|{day}"
@@ -861,7 +868,9 @@ def atm_straddle(df, spot):
     if not (ce > 0 and pe > 0):
         return None
     k = float(r["Strike"])
-    return {"k": k, "ce": ce, "pe": pe, "val": ce + pe, "lo": k - ce - pe, "hi": k + ce + pe}
+    g = lambda c: float(r.get(c, 0) or 0)
+    return {"k": k, "ce": ce, "pe": pe, "val": ce + pe, "lo": k - ce - pe, "hi": k + ce + pe,
+            "theta": g("Call Theta") + g("Put Theta"), "vega": g("Call Vega") + g("Put Vega")}
 
 
 def atm_window(df, spot, n):
@@ -896,6 +905,9 @@ def chain_summary_html(straddle, walls, n=None):
         q = straddle
         parts.append(f"<b>📏 ATM Straddle {fs(q['k'])}:</b> {q['ce']:.1f} + {q['pe']:.1f} = <b>{q['val']:.1f}</b> "
                      f"· Expiry range <b>{q['lo']:,.0f} – {q['hi']:,.0f}</b>")
+    if straddle and (straddle.get("theta") or straddle.get("vega")):
+        parts.append(f"<b>Θ Theta</b> {abs(straddle['theta']):.1f} point/din (straddle roz itna ghatega) · "
+                     f"<b>Vega</b> {straddle['vega']:.1f} (IV 1% badhe to itna badhega)")
     for side, nm, col in (("Call", "CALL WALL", "#b91c1c"), ("Put", "PUT WALL", "#15803d")):
         w = (walls or {}).get(side)
         if not w:
@@ -1211,6 +1223,80 @@ def render_zone_record():
     st.download_button("📥 Aaj ka record download (CSV)", pd.DataFrame(rows).to_csv(index=False).encode("utf-8") if rows else b"",
                        file_name=f"zone_record_{ist_now():%Y-%m-%d}.csv", mime="text/csv", key="dl_zone_record", disabled=not rows)
     st.caption("Record agle din apne aap delete ho jata hai. Usi din download kar lein.")
+
+
+def trading_days_to(expiry):
+    """Aaj (agar weekday) se expiry tak ke trading din, kam se kam 1."""
+    try:
+        e = pd.Timestamp(str(expiry)).date() + timedelta(days=1)
+        return max(1, int(np.busday_count(date.today(), e)))
+    except Exception:
+        return 1
+
+
+def greek_ranges(df, spot, td):
+    """Greeks wali rang: IV, Straddle, 16-Delta, Gamma Wall (sab 'expiry tak', td trading din).
+    Wapas: (zones, notes). Zone dict: name, sup, full. 3/4 milne par 'PAKKI' band."""
+    spot, pad, notes = float(spot), float(spot) * 0.0002, []
+    d = df.copy()
+    for c in ("Strike", "Call OI", "Put OI", "Call Delta", "Put Delta", "Call Gamma", "Put Gamma"):
+        d[c] = pd.to_numeric(d.get(c, 0), errors="coerce").fillna(0.0)
+    up, dn = {}, {}
+    iv = atm_iv(d, spot)
+    if iv > 0:
+        mv = spot * iv / 100 * math.sqrt(td / 252)
+        up["IV"], dn["IV"] = spot + mv, spot - mv
+    else:
+        notes.append("IV")
+    q = atm_straddle(d, spot)
+    if q:
+        up["STR"], dn["STR"] = q["hi"], q["lo"]
+    else:
+        notes.append("Straddle")
+    cu, pu = d[(d["Strike"] > spot) & (d["Call Delta"] > 0)], d[(d["Strike"] < spot) & (d["Put Delta"] < 0)]
+    if len(cu) >= 3 and len(pu) >= 3:
+        up["D16"] = float(cu.loc[(cu["Call Delta"] - 0.16).abs().idxmin(), "Strike"])
+        dn["D16"] = float(pu.loc[(pu["Put Delta"].abs() - 0.16).abs().idxmin(), "Strike"])
+    else:
+        notes.append("Delta")
+    ca, pa = d[d["Strike"] > spot], d[d["Strike"] < spot]
+    cg, pg = ca["Call Gamma"] * ca["Call OI"], pa["Put Gamma"] * pa["Put OI"]
+    flip = None
+    if cg.max() > 0 and pg.max() > 0:
+        up["GAM"], dn["GAM"] = float(ca.loc[cg.idxmax(), "Strike"]), float(pa.loc[pg.idxmax(), "Strike"])
+        s_ = d.sort_values("Strike").reset_index(drop=True)
+        net = s_["Call Gamma"] * s_["Call OI"] - s_["Put Gamma"] * s_["Put OI"]
+        best = None
+        for i in range(len(s_) - 1):
+            a, b = float(net[i]), float(net[i + 1])
+            if a == 0 or a * b < 0:
+                k = float(s_["Strike"][i]) + (float(s_["Strike"][i + 1]) - float(s_["Strike"][i])) * (abs(a) / (abs(a) + abs(b)) if a else 0)
+                if best is None or abs(k - spot) < abs(best - spot):
+                    best = k
+        flip = best
+    else:
+        notes.append("Gamma")
+    zones = []
+    word = {"IV": "IV", "STR": "STR", "D16": "Δ16", "GAM": "Γ Wall"}
+    tag = {"IV": "IV", "STR": "STR", "D16": "Δ", "GAM": "Γ"}
+    for sup, edges in ((True, up), (False, dn)):
+        for k, v in edges.items():
+            zones.append({"name": f"{word[k]}", "sup": sup, "full": (v - pad, v + pad)})
+        vals = sorted(edges.items(), key=lambda kv: kv[1])
+        best = None
+        for i in range(len(vals)):
+            for j in range(i + 2, len(vals)):          # kam se kam 3 ek saath
+                w = vals[j][1] - vals[i][1]
+                if w <= spot * 0.01 and (best is None or (j - i, -w) > (best[0], -best[1])):
+                    best = (j - i, w, i, j)
+        if best:
+            _, _, i, j = best
+            grp = vals[i:j + 1]
+            zones.append({"name": f"PAKKI {len(grp)}/{len(edges)} " + "+".join(tag[k] for k, _ in grp),
+                          "sup": sup, "full": (grp[0][1] - pad * 2, grp[-1][1] + pad * 2)})
+    if flip:
+        zones.append({"name": "Gamma Flip", "sup": flip > spot, "full": (flip - pad, flip + pad)})
+    return zones, notes
 
 
 def liq_chart_data(c5, spot, vi, lv, name):
@@ -2198,8 +2284,8 @@ function spread(ys, gap){
 function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
-var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null};
-var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2', cz: 'zcz'};                 // alag view wale button
+var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null, gk: null, mg: null};
+var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2', cz: 'zcz', gk: 'zgk', mg: 'zmg'};                 // alag view wale button
 function isX(m){ return XB.hasOwnProperty(m); }
 var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv)) wantX = o3.xv; } catch(e) {}
@@ -2702,7 +2788,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zmg" class="g" title="Chart ke sabhi tarikon ka milan (9)">🔱 MEGA</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:900px;margin:auto"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -3538,7 +3624,7 @@ def render_charts(df, spot, ana, n_strikes, height=820):
     except Exception as _e:
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
-    _m1 = _m2 = _cz = None
+    _m1 = _m2 = _cz = _gk = _mg = None
     try:
         if _liq:
             _m1 = method_chart_data(_liq, method1_zones(df, float(spot)), f"M1 Premium · {_liq['lq']['title']}", "m1")
@@ -3552,9 +3638,17 @@ def render_charts(df, spot, ana, n_strikes, height=820):
             if _combo is None:
                 _combo = build_combo(df, spot, ana, n_strikes, _c5)
             _cz = method_chart_data(_liq, _combo, f"COMBO · {_day:%d %b}", "cz")
+            _gz, _gn = greek_ranges(df, float(spot), trading_days_to(expiry_date))
+            if _gn:
+                st.caption("Greek range mein ye tarike nahi ban paaye (data 0 / nahi aaya): " + ", ".join(_gn))
+            _gx = {"IV": "G-IV", "STR": "G-STR", "Δ16": "G-Δ", "Γ Wall": "G-Γ"}
+            _extra = [(_gx[z["name"]], z["full"][0], z["full"][1]) for z in _gz if z["name"] in _gx]
+            _mega = build_combo(df, spot, ana, n_strikes, _c5, extra=_extra, total=9, min_n=3, word_pre="MEGA ")
+            _mg = method_chart_data(_liq, _mega, f"MEGA · sab 9 tarike · {_day:%d %b}", "mg")
+            _gk = method_chart_data(_liq, _gz, f"GREEK range · expiry tak {trading_days_to(expiry_date)} din · {_day:%d %b}", "gk")
     except Exception as _e:
-        st.caption(f"M1 / M2 view nahi bana: {_e}")
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "alerts": ana.get("zalerts") or []}), height=0)
+        st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "alerts": ana.get("zalerts") or []}), height=0)
 
 
 # ---------------- Page ----------------
