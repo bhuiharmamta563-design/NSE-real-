@@ -128,7 +128,7 @@ SIDEBAR_FIX = """<style>
   display: flex !important; visibility: visible !important; opacity: 1 !important; z-index: 999999 !important;
 }
 [data-testid="stHeader"] {display: flex !important; visibility: visible !important;}
-@media (max-width: 640px) {.block-container, [data-testid="stMainBlockContainer"] {padding-left: 0.4rem !important; padding-right: 0.4rem !important;}}
+.block-container, [data-testid="stMainBlockContainer"] {padding-left: 0.25rem !important; padding-right: 0.25rem !important; max-width: 100% !important;}
 </style>"""
 INPUT_CSS_LIGHT = """<style>
 html, body, textarea, input {color-scheme: light;}
@@ -1924,7 +1924,7 @@ TABLE_CSS = """
       body{margin:0;font-family:Arial,Helvetica,sans-serif;}
       .wrap{overflow-x:auto;touch-action:pan-x pan-y;}
       .zb{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:7px 11px;font-size:13px;font-weight:700;cursor:pointer;margin-right:6px;}
-      .bar{display:flex;flex-wrap:wrap;gap:4px 0;align-items:center;justify-content:flex-end;padding:4px 2px 6px 2px;position:sticky;top:0;z-index:20;background:#fff;}
+      .bar{display:flex;flex-wrap:wrap;gap:4px 0;align-items:center;justify-content:flex-end;padding:4px 8px 6px 8px;box-sizing:border-box;width:100%;position:sticky;top:0;z-index:20;background:#fff;}
       .sb{background:#059669;}
       .sv{background:#7c3aed;} .sm{background:#475569;}
       .sx{background:#6b7280;padding:7px 9px;}
@@ -2033,8 +2033,11 @@ BLEED_JS = r"""
       var pd = f.ownerDocument;
       if (pd.fullscreenElement || pd.webkitFullscreenElement) return;
       var host = f.parentElement; if (!host) return;
-      var vw = pd.documentElement.clientWidth;
-      var left = host.getBoundingClientRect().left;
+      var m = f.closest ? f.closest('[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main') : null;
+      var vw = m ? m.clientWidth : pd.documentElement.clientWidth;
+      var ml = m ? (m.getBoundingClientRect().left + (m.clientLeft || 0)) : 0;
+      try { var iw = pd.defaultView.innerWidth; if (iw && iw < vw) vw = iw; } catch(e) {}
+      var left = host.getBoundingClientRect().left - ml;
       if (!vw || vw < 200) return;
       f.style.setProperty('max-width', 'none', 'important');
       f.style.setProperty('width', vw + 'px', 'important');
@@ -3649,12 +3652,13 @@ def render_vix_range(spot):
     live = now.weekday() < 5 and dt_time(9, 15) <= now.time() <= dt_time(15, 35)
     prev = prev_close_for(now.date()) if live else None
     base, name = (prev, "pichhla close") if prev else (float(spot), "abhi ka bhav")
-    st.markdown(vix_range_html(base, vix, name), unsafe_allow_html=True)
+    return vix_range_html(base, vix, name)
 
 
 def render_table(df, spot, n, ana, show_summary, label, height):
+    _vix_html = None
     try:
-        render_vix_range(spot)
+        _vix_html = render_vix_range(spot)
     except Exception as _e:
         st.caption(f"VIX range nahi bani: {_e}")
     try:
@@ -3678,9 +3682,13 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     except Exception as _e:
         _sum = None
         st.caption(f"Straddle / OI wall nahi bana: {_e}")
+    # VIX range (left) + ऑप्शन चेन सारांश (right): ek hi row mein, chhoti screen par neeche-upar
+    _cells = [h.replace("\n", " ") for h in (_vix_html, _sum) if h]
+    if _cells:
+        st.markdown('<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;width:100%">'
+                    + "".join(f'<div style="flex:1 1 320px;min-width:0">{h}</div>' for h in _cells) + '</div>',
+                    unsafe_allow_html=True)
     components.html(table_shell_html(), height=height, scrolling=True)
-    if _sum:
-        st.markdown(_sum, unsafe_allow_html=True)
     vm_txt = None
     _iv = iv_max_info(df, spot, n)
     if _iv:
