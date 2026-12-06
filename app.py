@@ -5067,12 +5067,18 @@ def render_poi_panel(df, spot, ana):
                 level, zone = h.split(" + ", 1)
                 if zone.startswith(kind):
                     by_zone.setdefault(zone.split(" zone ", 1)[1], []).append(level)
-            num = {f"{fs(round(z['lo']))}–{fs(round(z['hi']))}": z["no"]
-                   for z in number_zones([z for z in zones if poi_confluence(lv, [z], tol)], spot) if z["type"].upper() == kind}
-            items = "".join(f"<div style='margin-top:6px'><span style='background:{bd_};color:#fff;border-radius:6px;padding:1px 6px;"
-                            f"font-size:11px;font-weight:700'>{kind} {num.get(rng, '')}</span><div><b>{rng}</b></div>"
-                            f"<div style='font-size:11px;opacity:.8'>{', '.join(lv_)}</div></div>"
-                            for rng, lv_ in sorted(by_zone.items(), key=lambda kv: num.get(kv[0], 99))) or "<div style='margin-top:6px'>—</div>"
+            allz = [z for z in number_zones(zones, spot) if z["type"].upper() == kind]
+            rows_ = []                                     # matched zone + (4 tak) baaki sabse paas wale zone, 1 ke baad 2, 3, 4 saath-saath
+            for z in sorted(allz, key=lambda z: z["no"]):
+                rng = f"{fs(round(z['lo']))}–{fs(round(z['hi']))}"
+                if rng in by_zone or z["no"] <= 4:
+                    rows_.append((z["no"], rng, by_zone.get(rng)))
+            items = "".join(f"<div style='flex:1 1 105px;min-width:0;margin-top:6px;{'' if lv_ else 'opacity:.6'}'>"
+                            f"<span style='background:{bd_};color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700'>{kind} {no_}</span>"
+                            f"<div><b>{rng}</b></div>"
+                            f"<div style='font-size:11px;opacity:.8'>{', '.join(lv_) if lv_ else 'OI match nahi'}</div></div>"
+                            for no_, rng, lv_ in rows_) or "<div style='margin-top:6px'>—</div>"
+            items = f"<div style='display:flex;flex-wrap:wrap;gap:0 10px'>{items}</div>"
             return (f"<div style='flex:1;min-width:0;background:{bg_};border:1px solid {bd_};border-radius:8px;padding:6px 8px'>"
                     f"<b>{title}</b>{items}</div>")
         no_bg = "#7f1d1d" if dark else "#fee2e2"
