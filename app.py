@@ -2450,14 +2450,15 @@ try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv)) wantX = o3
 var smcOn = false;
 var labOn = false;
 var poiOn = false, poiD = null, zonesOff = false, rngD = null;
-function rangeLines(){                                    // एक्सपायरी तक की (वीकली) रेंज: हर बटन / मोड में दिखती है
+function rangeLines(){                                    // वीकली और 1 दिन का रेजिस्टेंस / सपोर्ट: हर बटन / मोड में दिखता है
   if (!rngD) return [];
-  var f = function(v){ return Math.round(v).toLocaleString('en-IN'); };
-  return [{val: rngD.hi, lab: 'वीकली रेंज \u25B2 ' + f(rngD.hi), tag: 'वीकली \u25B2' + Math.round(rngD.hi), color: '#c026d3', dash: '6 4', wk: 1},
-          {val: rngD.lo, lab: 'वीकली रेंज \u25BC ' + f(rngD.lo), tag: 'वीकली \u25BC' + Math.round(rngD.lo), color: '#c026d3', dash: '6 4', wk: 1}]
-    .concat((rngD.dhi && rngD.dlo) ? [
-          {val: rngD.dhi, lab: '1 दिन रेंज \u25B2 ' + f(rngD.dhi), tag: '1दिन \u25B2' + Math.round(rngD.dhi), color: '#64748b', dash: '2 4', wk: 1},
-          {val: rngD.dlo, lab: '1 दिन रेंज \u25BC ' + f(rngD.dlo), tag: '1दिन \u25BC' + Math.round(rngD.dlo), color: '#64748b', dash: '2 4', wk: 1}] : []);
+  var f = function(v){ return Math.round(v).toLocaleString('en-IN'); }, r = Math.round;
+  var out = [{val: rngD.hi, lab: 'वीकली रेजिस्टेंस ' + f(rngD.hi), tag: 'वीक R ' + r(rngD.hi), color: '#c026d3', dash: '6 4', wk: 1},
+             {val: rngD.lo, lab: 'वीकली सपोर्ट ' + f(rngD.lo), tag: 'वीक S ' + r(rngD.lo), color: '#c026d3', dash: '6 4', wk: 1}];
+  if (rngD.dhi && rngD.dlo) out.push(
+             {val: rngD.dhi, lab: '1 दिन रेजिस्टेंस ' + f(rngD.dhi), tag: 'दिन R ' + r(rngD.dhi), color: '#64748b', dash: '2 4', wk: 1},
+             {val: rngD.dlo, lab: '1 दिन सपोर्ट ' + f(rngD.dlo), tag: 'दिन S ' + r(rngD.dlo), color: '#64748b', dash: '2 4', wk: 1});
+  return out;
 }
 function poiLine(){ return (poiOn && poiD) ? poiD.levels.map(function(l){ return {val: l.val, lab: l.lab.replace(/ \(.*\)/, '').replace('🎯 ', ''), color: l.color, dash: '8 3'}; }) : []; }
 function fitPoi(){
@@ -3700,7 +3701,23 @@ def day_range_now(spot):
     return float(r[2]), float(r[3])
 
 
-def weekly_range_alert(q, spot):
+def sr_speech(ana, spot, upper):
+    """Range alert ke saath sirf option chain ka सपोर्ट aur रेजिस्टेंस bolta hai (dono)."""
+    try:
+        oc = st.session_state.get("oc_levels") or {}
+        if oc.get("inst") != inst_name:
+            return ""
+        parts = []
+        if oc.get("sup") is not None:
+            parts.append(f"ऑप्शन चेन सपोर्ट {float(oc['sup']):,.0f}")
+        if oc.get("res") is not None:
+            parts.append(f"ऑप्शन चेन रेजिस्टेंस {float(oc['res']):,.0f}")
+        return (", " + ", ".join(parts)) if parts else ""
+    except Exception:
+        return ""
+
+
+def weekly_range_alert(q, spot, ana=None):
     """Spot वीकली रेंज ke upar/neeche ke hisse ke paas aaye ya bahar nikle to ek baar bolo (mute ho to chup)."""
     if not q or chart_day != date.today():
         return
@@ -3724,10 +3741,14 @@ def weekly_range_alert(q, spot):
     st.session_state["rng_alert"] = {"key": key, "st": cur, "n": mem.get("n", 0) + (1 if prev is not None and cur != prev else 0)}
     if prev is None or cur == prev:                 # pehli baar ya badlav nahi: chup
         return
+    up = cur in ("above", "top")
+    extra = sr_speech(ana, float(spot), up) if (ana is not None and cur != "mid") else ""
     msg = {"above": f"स्पॉट वीकली रेंज के ऊपर निकल गया, ऊपर की रेंज {hi:,.0f}",
            "below": f"स्पॉट वीकली रेंज के नीचे निकल गया, नीचे की रेंज {lo:,.0f}",
            "top": f"स्पॉट वीकली रेंज के ऊपरी हिस्से के पास है, ऊपर की रेंज {hi:,.0f}",
            "bot": f"स्पॉट वीकली रेंज के निचले हिस्से के पास है, नीचे की रेंज {lo:,.0f}"}.get(cur)
+    if msg:
+        msg += extra
     if not msg:
         return
     try:
@@ -3806,7 +3827,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     except Exception:
         pass
     try:
-        weekly_range_alert(_q, spot)
+        weekly_range_alert(_q, spot, ana)
     except Exception:
         pass
     mode = "price"          # mode aur timeframe ab chart ke toolbar (Price / OI / Vol / OB, 1m / 5m / 15m) se badalte hain
