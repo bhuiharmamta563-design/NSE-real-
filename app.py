@@ -995,10 +995,10 @@ def wall_shift(df, prev, now):
 def chain_summary_html(straddle, walls, n=None, notes=()):
     """Option chain ke upar ki patti (Hindi): Straddle, Theta/Vega, Gamma, OI Wall aur chetavani."""
     def row(icon, title, body, color="#1e293b", bg="#ffffff", border="#e2e8f0"):
-        return (f"<div style='display:flex;gap:8px;align-items:flex-start;background:{bg};border:1px solid {border};"
-                f"border-radius:10px;padding:7px 9px;margin-top:6px'><div style='font-size:18px;line-height:1.3'>{icon}</div>"
-                f"<div style='flex:1;min-width:0'><div style='font-size:11px;font-weight:700;letter-spacing:.3px;color:#64748b'>{title}</div>"
-                f"<div style='font-size:13.5px;line-height:1.55;color:{color}'>{body}</div></div></div>")
+        return (f"<div style='display:flex;gap:6px;align-items:flex-start;background:{bg};border:1px solid {border};"
+                f"border-radius:8px;padding:4px 7px;margin-top:3px'><div style='font-size:14px;line-height:1.3'>{icon}</div>"
+                f"<div style='flex:1;min-width:0'><div style='font-size:10px;font-weight:700;color:#64748b'>{title}</div>"
+                f"<div style='font-size:12px;line-height:1.35;color:{color}'>{body}</div></div></div>")
     rows = []
     if straddle:
         q = straddle
@@ -1007,8 +1007,8 @@ def chain_summary_html(straddle, walls, n=None, notes=()):
                         f"एक्सपायरी तक रेंज: <b style='color:#15803d'>{q['lo']:,.0f}</b> से <b style='color:#b91c1c'>{q['hi']:,.0f}</b>"))
         if q.get("theta") or q.get("vega"):
             rows.append(row("⏳", "थीटा और वेगा",
-                            f"<b>Θ थीटा:</b> {abs(q['theta']):.1f} पॉइंट/दिन (लगभग {abs(q['theta']) / 6.25:.1f} प्रति घंटा), स्ट्रैडल इतना घटेगा<br>"
-                            f"<b>वेगा:</b> {q['vega']:.1f}, IV 1% बढ़ने पर स्ट्रैडल इतना बढ़ेगा"))
+                            f"<b>Θ थीटा:</b> {abs(q['theta']):.1f} पॉइंट/दिन (≈{abs(q['theta']) / 6.25:.1f}/घंटा) घटेगा · "
+                            f"<b>वेगा:</b> {q['vega']:.1f} (IV +1% पर बढ़ेगा)"))
     for kind, html in notes:
         if kind == "gamma":
             rows.append(row("🌀", "गामा", html))
@@ -1027,8 +1027,8 @@ def chain_summary_html(straddle, walls, n=None, notes=()):
         rows.append(row("🧱", f"सबसे बड़ी OI वॉल (ATM ±{n} स्ट्राइक)" if n else "सबसे बड़ी OI वॉल", "<br>".join(wall_html)))
     if not rows:
         return ""
-    return ("<div style='background:#f1f5f9;border:1px solid #cbd5e1;border-radius:12px;padding:4px 8px 8px 8px;margin:4px 0'>"
-            "<div style='font-size:13px;font-weight:800;color:#0f172a;padding:6px 2px 0 2px'>📊 ऑप्शन चेन सारांश</div>" + "".join(rows) + "</div>")
+    return ("<div style='background:#f1f5f9;border:1px solid #cbd5e1;border-radius:10px;padding:2px 6px 6px 6px;margin:2px 0'>"
+            "<div style='font-size:12px;font-weight:800;color:#0f172a;padding:3px 2px 0 2px'>📊 ऑप्शन चेन सारांश</div>" + "".join(rows) + "</div>")
 
 
 def strike_extra_tags(strikes, ana):
@@ -3642,11 +3642,12 @@ def render_table(df, spot, n, ana, show_summary, label, height):
         if (df.attrs.get("greek_diff") or 0) > 0.08:
             _notes.append(("warn", f"अपस्टॉक्स और ऐप के डेल्टा में {df.attrs['greek_diff']:.2f} का फ़र्क़ है। IV या ब्याज दर की मान्यता जाँचें।"))
         _sum = chain_summary_html(_q, _hist[_wkey], n, _notes)
-        if _sum:
-            st.markdown(_sum, unsafe_allow_html=True)
     except Exception as _e:
+        _sum = None
         st.caption(f"Straddle / OI wall nahi bana: {_e}")
     components.html(table_shell_html(), height=height, scrolling=True)
+    if _sum:
+        st.markdown(_sum, unsafe_allow_html=True)
     vm_txt = None
     _iv = iv_max_info(df, spot, n)
     if _iv:
