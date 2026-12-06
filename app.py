@@ -167,7 +167,9 @@ else:
 
 st.title(f"📊 Veer Zone Pro · {inst_name}")
 st.caption("Live Option Chain & Zone Analytics")
-_banner_slot = st.container()   # Nifty LIVE banner yahin dikhega (fragment niche define hone ke baad bharta hai)
+_top_l, _top_r = st.columns([1, 2.2], gap="small")
+_banner_slot = _top_l.container()   # Nifty LIVE banner yahin dikhega (fragment niche define hone ke baad bharta hai)
+_vix_slot = _top_r.empty()          # India VIX range ka box Nifty LIVE ke side mein
 
 
 # ---------------- Expiry dates (auto) ----------------
@@ -990,6 +992,27 @@ def wall_shift(df, prev, now):
             w = dict(old) if old["k"] == k else {"k": k, "from": old["k"], "time": now}
         state[side] = w
     return state
+
+
+def wall_bar_html(walls):
+    """Button wali line ke left mein: sabse badi OI wall (call / put)."""
+    out = []
+    for side, nm, col in (("Call", "कॉल वॉल", "#b91c1c"), ("Put", "पुट वॉल", "#15803d")):
+        w = (walls or {}).get(side)
+        if not w:
+            continue
+        arrow = "" if w["from"] is None else (" ▲" if w["k"] > w["from"] else " ▼")
+        out.append(f"<div>🧱 <b style='color:{col}'>{nm} {fs(w['k'])}{arrow}</b></div>")
+    return "".join(out)
+
+
+def straddle_strip_html(q):
+    """Charts ke upar: ATM straddle aur expiry tak ki range."""
+    dk = _dark()
+    bg, fg, bd = ("#1e293b", "#e5e7eb", "#334155") if dk else ("#f1f5f9", "#1e293b", "#cbd5e1")
+    return (f"<div style='background:{bg};color:{fg};border:1px solid {bd};border-radius:10px;padding:5px 10px;font-size:12px;line-height:1.5;margin:2px 0'>"
+            f"📏 <b>ATM स्ट्रैडल · {fs(q['k'])}</b> : कॉल <b>{q['ce']:.1f}</b> + पुट <b>{q['pe']:.1f}</b> = <b>{q['val']:.1f}</b>"
+            f" · एक्सपायरी तक रेंज: <b style='color:#15803d'>{q['lo']:,.0f}</b> से <b style='color:#b91c1c'>{q['hi']:,.0f}</b></div>")
 
 
 def chain_summary_html(straddle, walls, n=None, notes=()):
@@ -1911,6 +1934,7 @@ body:has(.dk){background:#0e1117;}
 .dk .pb.hi{background:#0d1117;color:#c4b5fd;border-color:#7c3aed;}
 .dk .sh{color:#e5e7eb;}
 .dk #info{color:#c9d1d9;}
+.dk #wallbar{color:#e5e7eb;}
 .dk #wait{color:#8b949e;}
 .dk .btns button.g{background:#334155;}
 </style>"""
@@ -1924,6 +1948,7 @@ TABLE_CSS = """
       .sb{background:#059669;}
       .sv{background:#7c3aed;} .sm{background:#475569;}
       .sx{background:#6b7280;padding:7px 9px;}
+      #wallbar{margin-right:auto;font-size:11px;line-height:1.4;color:#111;padding-left:2px;text-align:left;font-weight:600;}
       #shtime{font-size:13px;padding:5px 4px;border:1px solid #cbd5e1;border-radius:8px;margin-right:6px;background:#fff;color:#111;}
       #fsbtn{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;}
       #fsbtn:active{background:#1d4ed8;}
@@ -2008,6 +2033,7 @@ function morphKids(a, b){
 }
 window.__update = function(p){
   if (p.say !== undefined) window.__say = p.say;
+  if (p.wall !== undefined) { var wb = document.getElementById('wallbar'); if (wb) wb.innerHTML = p.wall; }
   if (p.v === lastV) return;
   var first = (lastV === null); lastV = p.v;
   if (first) wrapEl.innerHTML = p.html;
@@ -2058,7 +2084,7 @@ def table_shell_html():
     """Ye hissa kabhi badalta nahi, isliye refresh par iframe reload nahi hota (Full Screen bana rehta hai)."""
     return (
         DARK_CSS + TABLE_CSS
-        + '<div id="oc" class="' + _wc() + '"><div class="bar"><button class="zb sv" id="vsay">🔊 बोलो</button><button class="zb sm" id="vmute">🔇 म्यूट</button><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo">🔀 Shifting</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
+        + '<div id="oc" class="' + _wc() + '"><div class="bar"><div id="wallbar" title="सबसे बड़ी OI वॉल"></div><button class="zb sv" id="vsay">🔊 बोलो</button><button class="zb sm" id="vmute">🔇 म्यूट</button><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo">🔀 Shifting</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
         + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + VOICE_BAR_JS + BLEED_JS
     )
@@ -3662,28 +3688,15 @@ def render_table(df, spot, n, ana, show_summary, label, height):
         _wkey = f"{inst_name}|{expiry_date}|{chart_day}"
         _hist[_wkey] = wall_shift(atm_window(df, spot, n), _hist.get(_wkey, {}), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}" if chart_day == date.today() else f"{cur_past_t():%H:%M}")
         ana["walls"] = _hist[_wkey]
-        _q = atm_straddle(df, spot)
-        _notes = []
-        _fl, _net = gamma_profile(df, spot)
-        if _fl:
-            _notes.append(("gamma", f"<b>Γ फ्लिप {fs(_fl)}</b>, भाव अभी उसके {'ऊपर' if spot > _fl else 'नीचे'} है<br>"
-                           f"नेट गामा {'पॉज़िटिव (मान्यता: भाव एक दायरे में रुकता है)' if _net > 0 else 'नेगेटिव (मान्यता: चाल तेज़ हो सकती है)'}"))
-        _hi = {"Call Delta": "कॉल डेल्टा", "Put Delta": "पुट डेल्टा", "Call Gamma": "कॉल गामा", "Put Gamma": "पुट गामा",
-               "Call Vega": "कॉल वेगा", "Put Vega": "पुट वेगा", "Call Theta": "कॉल थीटा", "Put Theta": "पुट थीटा"}
-        if df.attrs.get("greek_own"):
-            _notes.append(("warn", "अपस्टॉक्स से ये ग्रीक्स नहीं आए, ऐप ने खुद निकाले हैं: " + ", ".join(_hi.get(x, x) for x in df.attrs["greek_own"])))
-        if (df.attrs.get("greek_diff") or 0) > 0.08:
-            _notes.append(("warn", f"अपस्टॉक्स और ऐप के डेल्टा में {df.attrs['greek_diff']:.2f} का फ़र्क़ है। IV या ब्याज दर की मान्यता जाँचें।"))
-        _sum = chain_summary_html(_q, _hist[_wkey], n, _notes)
+        _wall_bar = wall_bar_html(_hist[_wkey])
     except Exception as _e:
-        _sum = None
-        st.caption(f"Straddle / OI wall nahi bana: {_e}")
-    # VIX range (left) + ऑप्शन चेन सारांश (right): ek hi row mein, chhoti screen par neeche-upar
-    _cells = [h.replace("\n", " ") for h in (_vix_html, _sum) if h]
-    if _cells:
-        st.markdown('<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;width:100%">'
-                    + "".join(f'<div style="flex:1 1 320px;min-width:0">{h}</div>' for h in _cells) + '</div>',
-                    unsafe_allow_html=True)
+        _wall_bar = ""
+        st.caption(f"OI wall nahi bana: {_e}")
+    if _vix_html:                                  # VIX box upar Nifty LIVE ke side mein
+        try:
+            _vix_slot.markdown(_vix_html.replace("\n", " "), unsafe_allow_html=True)
+        except Exception:
+            st.markdown(_vix_html.replace("\n", " "), unsafe_allow_html=True)
     components.html(table_shell_html(), height=height, scrolling=True)
     vm_txt = None
     _iv = iv_max_info(df, spot, n)
@@ -3695,7 +3708,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     st.session_state["oc_levels"] = {"inst": inst_name, "exp": expiry_date,
                                      "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
                                      "res": float(_lv_out["supply"]) if _lv_out.get("supply") is not None else None}
-    components.html(push_html("table", {"html": _tbl, "say": st.session_state.get("voice_text", "")}), height=0)
+    components.html(push_html("table", {"html": _tbl, "say": st.session_state.get("voice_text", ""), "wall": _wall_bar}), height=0)
     _sh = st.session_state.get("shift")
     if _sh and _sh.get("inst") == inst_name and _sh.get("exp") == expiry_date:
         if _sh.get("error"):
@@ -3705,6 +3718,12 @@ def render_table(df, spot, n, ana, show_summary, label, height):
 
 
 def render_charts(df, spot, ana, n_strikes, height=1250):
+    try:
+        _q = atm_straddle(df, spot)
+        if _q:
+            st.markdown(straddle_strip_html(_q), unsafe_allow_html=True)
+    except Exception:
+        pass
     mode = "price"          # mode aur timeframe ab chart ke toolbar (Price / OI / Vol / OB, 1m / 5m / 15m) se badalte hain
     tf = 5                  # zone test ke liye default timeframe
     is_hist = chart_day != date.today()
