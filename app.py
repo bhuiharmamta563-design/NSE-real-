@@ -2449,9 +2449,9 @@ var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv)) wantX = o3.xv; } catch(e) {}
 var smcOn = false;
 var labOn = false;
-var poiOn = false, poiD = null, zonesOff = false, rngD = null;
+var poiOn = false, poiD = null, zonesOff = false, rngD = null, rngOn = true;
 function rangeLines(){                                    // वीकली और 1 दिन का रेजिस्टेंस / सपोर्ट: हर बटन / मोड में दिखता है
-  if (!rngD) return [];
+  if (!rngD || !rngOn) return [];
   var f = function(v){ return Math.round(v).toLocaleString('en-IN'); }, r = Math.round;
   var out = [{val: rngD.hi, lab: 'वीकली रेजिस्टेंस ' + f(rngD.hi), tag: 'वीक R ' + r(rngD.hi), color: '#c026d3', dash: '6 4', wk: 1},
              {val: rngD.lo, lab: 'वीकली सपोर्ट ' + f(rngD.lo), tag: 'वीक S ' + r(rngD.lo), color: '#c026d3', dash: '6 4', wk: 1}];
@@ -2823,6 +2823,14 @@ if (zpoi) zpoi.addEventListener('click', function(){
   try { var o = JSON.parse(window.name || '{}') || {}; o.poi = poiOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
 });
 applyPoi();
+var zrg = document.getElementById('zrg');                       // 📐 दिन / वीकली सपोर्ट-रेजिस्टेंस का बटन
+try { var o3 = JSON.parse(window.name || '{}') || {}; rngOn = (o3.rg !== 0); } catch(e) {}
+function applyRg(){ if (zrg) { zrg.textContent = rngOn ? '📐 दिन/वीक S-R ✓' : '📐 दिन/वीक S-R'; zrg.style.background = rngOn ? '#c026d3' : '#475569'; } }
+if (zrg) zrg.addEventListener('click', function(){
+  rngOn = !rngOn; applyRg(); if (D) draw();
+  try { var o = JSON.parse(window.name || '{}') || {}; o.rg = rngOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
+});
+applyRg();
 markTFBtns();
 var zm = document.getElementById('zm'), zp = document.getElementById('zp'), zoomOn = true;
 try { var o1 = JSON.parse(window.name || '{}') || {}; if (o1.zm === 0) zoomOn = false; } catch(e) {}
@@ -2970,7 +2978,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zmg" class="g" title="Chart ke sabhi tarikon ka milan (9)">🔱 MEGA</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zrg" class="g" title="1 दिन aur वीकली सपोर्ट / रेजिस्टेंस lines dikhao ya chhupao">📐 दिन/वीक S-R</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zmg" class="g" title="Chart ke sabhi tarikon ka milan (9)">🔱 MEGA</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
