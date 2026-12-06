@@ -2022,13 +2022,46 @@ window.__update = function(p){
 </script>"""
 
 
+BLEED_JS = r"""
+<script>
+(function(){
+  /* Option chain ko screen ke ek kinare se doosre kinare tak (edge-to-edge) failata hai:
+     Streamlit ke page padding (safed patti) ke bahar tak iframe ko khinch deta hai. */
+  function bleed(){
+    try {
+      var f = window.frameElement; if (!f) return;
+      var pd = f.ownerDocument;
+      if (pd.fullscreenElement || pd.webkitFullscreenElement) return;
+      var host = f.parentElement; if (!host) return;
+      var vw = pd.documentElement.clientWidth;
+      var left = host.getBoundingClientRect().left;
+      if (!vw || vw < 200) return;
+      f.style.setProperty('max-width', 'none', 'important');
+      f.style.setProperty('width', vw + 'px', 'important');
+      f.style.setProperty('margin-left', (-left) + 'px', 'important');
+      f.style.setProperty('display', 'block', 'important');
+      var a = host, k = 0;
+      while (a && a !== pd.body && k < 8) {
+        if (a.getAttribute && a.getAttribute('data-testid') === 'stMainBlockContainer') break;
+        a.style.setProperty('overflow', 'visible', 'important'); a = a.parentElement; k++;
+      }
+    } catch(e) {}
+  }
+  bleed();
+  window.addEventListener('resize', bleed);
+  try { window.parent.addEventListener('resize', bleed); window.parent.addEventListener('orientationchange', bleed); } catch(e) {}
+  setInterval(bleed, 1000);
+})();
+</script>"""
+
+
 def table_shell_html():
     """Ye hissa kabhi badalta nahi, isliye refresh par iframe reload nahi hota (Full Screen bana rehta hai)."""
     return (
         DARK_CSS + TABLE_CSS
         + '<div id="oc" class="' + _wc() + '"><div class="bar"><button class="zb sv" id="vsay">🔊 बोलो</button><button class="zb sm" id="vmute">🔇 म्यूट</button><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo">🔀 Shifting</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
-        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + VOICE_BAR_JS
+        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + VOICE_BAR_JS + BLEED_JS
     )
 
 
