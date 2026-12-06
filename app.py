@@ -4607,8 +4607,7 @@ def render_voice_controls(text, events, alerts=()):
 def render_page():
     df, spot = fetch_option_chain(inst_key, expiry_date)
     if not df.empty and chart_day == date.today():
-        df, _ov_msg = live_option_overlay(df, spot, n_strikes)
-        st.caption(_ov_msg)
+        df, _ov_msg = live_option_overlay(df, spot, n_strikes)   # message ab screen par nahi dikhta
     is_past = chart_day != date.today()
     if is_past and st.session_state.get("play_on"):
         _advance_play()
@@ -4687,22 +4686,12 @@ def render_page():
             render_charts(df, spot, ana, n_strikes, height=1300)
             return
 
-        # ---- Smart Analysis ----
-        st.markdown("---")
-        st.subheader("🧠 Smart Analysis")
-
+        # ---- Smart Analysis (heading, line aur Market Bias patti hata di gayi) ----
         bias_col = "#dcfce7" if "BULL" in ana["bias"] else "#fee2e2" if "BEAR" in ana["bias"] else "#fef9c3"
         _br = st.session_state.get("breaches") or []
         _br_slot = st.empty()
         if _br:
             _br_slot.markdown(breach_banner_html(_br), unsafe_allow_html=True)
-        st.markdown(
-            f'<div style="background:{bias_col};color:#111;padding:10px 14px;border-radius:10px;font-size:15px;line-height:1.5;min-height:65px;box-sizing:border-box;">'
-            f'<b>Market Bias: {ana["bias"]}</b> &nbsp;|&nbsp; Score: {ana["points"]:+d} &nbsp;|&nbsp; PCR: {ana["pcr"]:.2f}'
-            f' &nbsp;|&nbsp; Spot: {spot:,.2f}</div>',
-            unsafe_allow_html=True,
-        )
-        st.write("")
         try:
             render_all_in_one(df, spot, ana)
         except Exception as _e:
