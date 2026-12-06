@@ -1792,7 +1792,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         tags.setdefault(ana["max_pain"], []).append('<span class="chip m">🎯 MAX PAIN</span>')
 
     ITM, NORM = "#fff7cc", "#ffffff"
-    ncols = 7 if compact else (13 if show_summary else 11)
+    ncols = 7 if compact else (12 if show_summary else 11)
     rows, spot_done = [], False
     pcr_tags = []
     spot_row = (
@@ -1813,13 +1813,10 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         else:
             bg_css = f"background-color:{strike_bg}"
 
-        zone_td, pcr_td = "", ""
+        zone_td = ""
         if show_summary:
-            pcr_s = r["Put OI"] / r["Call OI"] if r["Call OI"] else 0
-            pcr_col = "#16a34a" if pcr_s > 1 else "#dc2626"
             sbg = "#faf5ff"
             zone_td = f'<td style="background-color:{sbg}">{"".join(tags.get(fs(s), [])) or "-"}</td>'
-            pcr_td = f'<td style="background-color:{sbg};color:{pcr_col};font-weight:700">{pcr_s:.2f}</td>'
 
         _p = r["Put OI"] / r["Call OI"] if r["Call OI"] else 0
         pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])))
@@ -1836,14 +1833,13 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
                f'<div style="font-size:9px;font-weight:700;color:#bbf7d0">{mk["bot"]}</div></td>' if (mk and mk.get("both")) else
                (f'<td style="{bg_css};font-weight:800;font-size:14px;color:#ffffff">' + f'<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][0][0]}</div>{fs(s)}<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][1][0]}</div></td>' if (mk and mk.get("dual")) else f'<td style="{bg_css};font-weight:800;font-size:14px{(";color:" + mk["numfg"]) if mk else ""}">{fs(s)}' + (f'<div style="font-size:9px;font-weight:700;color:{mk["fg"]}">{mk["txt"]}</div>' if mk else '') + '</td>'))
             + "<!--/strike-->"
-            # PUTS: Volume | OI | OI Chg | LTP | Zone | PCR | IV
+            # PUTS: Volume | OI | OI Chg | LTP | IV | Zone  (PCR column hata diya)
             + bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green")
             + bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green")
             + into_cell(chg_cell(r["Put OI Chg"], pbg), buildup_tag(r, "Put"))
             + ("" if compact else into_cell(ltp_cell(r["Put LTP"], pbg, False, s, spot), bs_html(bsm.get((s, "Put")))))
-            + zone_td
-            + pcr_td
             + ("" if compact else plain_cell(_iv_txt(r["Put IV"]), pbg))
+            + zone_td
             + "</tr>"
         )
     if not spot_done:
@@ -1855,7 +1851,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             k_ = head_.rfind("</td>")
             rows[i] = head_[:k_] + pcr_tags.pop(0) + head_[k_:] + tail_
 
-    put_cols = 7 if show_summary else 5
+    put_cols = 6 if show_summary else 5
     call_cols = 3 if compact else 5
     if shift:
         mid = f'<th class="shmid">🔀 {shift["cut"]} → {shift["asof"]}</th>'
@@ -1873,11 +1869,11 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         minw = 520
     else:
         head2 = "<tr><th>IV</th><th>LTP</th><th>OI Chg (L)</th><th>OI (L)</th><th>Volume</th><th>Strike</th>"
-        head2 += "<th>Volume</th><th>OI (L)</th><th>OI Chg (L)</th><th>LTP</th>"
+        head2 += "<th>Volume</th><th>OI (L)</th><th>OI Chg (L)</th><th>LTP</th><th>IV</th>"
         if show_summary:
-            head2 += "<th>Zone</th><th>PCR</th>"
-        head2 += "<th>IV</th></tr>"
-        minw = 1150 if show_summary else 950
+            head2 += "<th>Zone</th>"
+        head2 += "</tr>"
+        minw = 1080 if show_summary else 950
 
     return f'<table style="min-width:{minw}px">{head1}{head2}{"".join(rows)}</table>'
 
