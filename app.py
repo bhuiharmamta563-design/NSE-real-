@@ -2449,7 +2449,13 @@ var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv)) wantX = o3.xv; } catch(e) {}
 var smcOn = false;
 var labOn = false;
-var poiOn = false, poiD = null, zonesOff = false;
+var poiOn = false, poiD = null, zonesOff = false, rngD = null;
+function rangeLines(){                                    // एक्सपायरी तक की (वीकली) रेंज: हर बटन / मोड में दिखती है
+  if (!rngD) return [];
+  var f = function(v){ return Math.round(v).toLocaleString('en-IN'); };
+  return [{val: rngD.hi, lab: 'वीकली रेंज \u25B2 ' + f(rngD.hi), tag: 'वीकली \u25B2' + Math.round(rngD.hi), color: '#c026d3', dash: '6 4', wk: 1},
+          {val: rngD.lo, lab: 'वीकली रेंज \u25BC ' + f(rngD.lo), tag: 'वीकली \u25BC' + Math.round(rngD.lo), color: '#c026d3', dash: '6 4', wk: 1}];
+}
 function poiLine(){ return (poiOn && poiD) ? poiD.levels.map(function(l){ return {val: l.val, lab: l.lab.replace(/ \(.*\)/, '').replace('🎯 ', ''), color: l.color, dash: '8 3'}; }) : []; }
 function fitPoi(){
   if (!poiOn || !poiD || !D || MODE === 'oi' || isX(MODE)) return;
@@ -2460,7 +2466,14 @@ function fitPoi(){
 }
 function getDS(m){ var k = modeKey(m); if (k === 'oi') return DS.oi; if (isX(k)) return DS[k]; var bucket = (k === 'vol') ? DS.vol : DS.price; return (bucket && bucket[TF]) || null; }
 function tick(e, on){ if (e) e.textContent = e.textContent.replace(' ✓', '') + (on ? ' ✓' : ''); }
-function markTFBtns(){ [1,5,15,60,1440].forEach(function(t){ var e = document.getElementById('t' + t); if (e) { e.style.outline = (t === TF) ? '2px solid #facc15' : 'none'; tick(e, t === TF); } }); }
+var lastMin = 5;                                          // 1m / 5m / 15m mein se sirf ek button dikhta hai; dabane par agla (1 → 5 → 15 → 1)
+function markTFBtns(){
+  if (TF === 1 || TF === 5 || TF === 15) lastMin = TF;
+  [1,5,15,60,1440].forEach(function(t){ var e = document.getElementById('t' + t); if (e) {
+    e.style.outline = (t === TF) ? '2px solid #facc15' : 'none'; tick(e, t === TF);
+    if (t <= 15) e.style.display = (t === lastMin) ? '' : 'none';
+  } });
+}
 function modeKey(m){ return (m === 'vol') ? 'vol' : (m === 'oi') ? 'oi' : isX(m) ? m : 'price'; }
 function setOverlaysVisible(v){ ['zp','za','zt'].forEach(function(id){ var e = document.getElementById(id); if (e) e.style.display = v ? '' : 'none'; }); }
 function markModeBtns(){
@@ -2560,6 +2573,7 @@ function drawPrice(){
   var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
   if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0; });
   if (!liqOn) LN = LN.concat(poiLine());
+  LN = LN.concat(rangeLines());
   var a = view.a, b = view.b, lo = view.lo, hi = view.hi, span = b - a, slot = pw / span, rng = hi - lo;
   function Y(v){ return T + (hi - v) / rng * ph; }
   function X(i){ return L + (i - a + 0.5) * slot; }
@@ -2602,6 +2616,7 @@ function drawPrice(){
   LN.forEach(function(l){
     var y = Y(l.val);
     cl.push('<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + f1(y) + '" y2="' + f1(y) + '" stroke="' + l.color + '" stroke-width="1.4" stroke-dasharray="' + l.dash + '"/>');
+    if (l.wk) cl.push('<text x="' + (L + pw - 4) + '" y="' + f1(y - 4) + '" font-size="10" font-weight="700" fill="' + l.color + '" text-anchor="end" stroke="' + HALO + '" stroke-width="3" paint-order="stroke">' + l.lab + '</text>');
   });
   if (liqOn) liqLabels(cl, Y);
   if (showPoi) {
@@ -2629,7 +2644,7 @@ function drawPrice(){
   var tg = LN.map(function(l){
     var y = Y(l.val), arrow = '';
     if (y < T) { y = T + 9; arrow = '\u25B2 '; } else if (y > T + ph) { y = T + ph - 9; arrow = '\u25BC '; }
-    return {l: l, y: y, t: arrow + l.lab};
+    return {l: l, y: y, t: arrow + (l.tag || l.lab)};
   });
   ZS.forEach(function(z){                       // screen se bahar ke zone ka tag (▲ / ▼)
     var yc = Y((z.lo + z.hi) / 2);
@@ -2690,7 +2705,7 @@ function drawOI(){
             '<rect x="' + f1(x + 0.5) + '" y="' + f1(Y(D.put[i])) + '" width="' + f1(bw) + '" height="' + f1(Math.max(Y(0) - Y(D.put[i]), 0)) + '" fill="#22c55e"/></g>');
   }
   var tags = [];
-  D.lines.concat(poiLine()).forEach(function(l){
+  D.lines.concat(poiLine()).concat(rangeLines()).forEach(function(l){
     var x = XS(l.val);
     if (x < L || x > L + pw) return;
     cl.push('<line x1="' + f1(x) + '" x2="' + f1(x) + '" y1="' + (T - 52) + '" y2="' + (T + ph) + '" stroke="' + l.color + '" stroke-width="1.6" stroke-dasharray="' + l.dash + '"/>');
@@ -2781,7 +2796,10 @@ Object.keys(MB).forEach(function(id){ var e = document.getElementById(id); if (e
   if (m === 'vol' && poiOn) zpoi.click();                          // Vol aur POI ek saath nahi
   switchMode(m); markModeBtns(); draw();
 }); });
-[1,5,15,60,1440].forEach(function(t){ var e = document.getElementById('t' + t); if (e) e.addEventListener('click', function(){ switchTF(t); }); });
+[1,5,15,60,1440].forEach(function(t){ var e = document.getElementById('t' + t); if (e) e.addEventListener('click', function(){
+  if (t <= 15) { var o = [1,5,15]; switchTF((TF === 1 || TF === 5 || TF === 15) ? o[(o.indexOf(TF) + 1) % 3] : lastMin); }
+  else switchTF(t);
+}); });
 Object.keys(XB).forEach(function(k){
   var btn = document.getElementById(XB[k]);
   if (btn) btn.addEventListener('click', function(){
@@ -2870,6 +2888,7 @@ window.__update = function(p){
   if (p.vol) DS.vol = p.vol;
   if (p.oi) DS.oi = p.oi;
   if (p.poi !== undefined) poiD = p.poi;
+  if (p.rng !== undefined) rngD = p.rng;
   Object.keys(XB).forEach(function(k){ if (p[k] !== undefined) DS[k] = p[k]; });
   if (isX(MODE) && !DS[MODE]) { switchMode('price'); }
   if (wantX && MODE !== wantX && DS[wantX]) {
@@ -2926,9 +2945,10 @@ def _zoom_shell_html_base(kind):
         "<meta charset=\"utf-8\"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#fff}"
         ".sc{overflow-x:auto;padding:0}"
         ".top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px;padding:6px 8px 0 8px;position:sticky;top:0;z-index:20;background:#fff}"
-        ".btns{display:flex;flex-wrap:wrap;gap:5px}"
-        ".btns button{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:13px;font-weight:700;cursor:pointer}"
-        ".btns button.g{background:#475569;padding:6px 10px}"
+        ".btns{display:flex;flex-wrap:wrap;gap:3px}"
+        ".btns button{background:#2563eb;color:#fff;border:none;border-radius:6px;padding:3px 7px;font-size:11px;font-weight:700;cursor:pointer;line-height:1.3}"
+        "#oc:fullscreen .btns button,#oc:-webkit-full-screen .btns button{padding:2px 6px;font-size:10px}"
+        ".btns button.g{background:#475569;padding:3px 7px}"
         ".btns button:active{opacity:.8}"
         "#info{font-size:11px;color:#334155;min-height:16px;padding:4px 10px 4px 10px;line-height:1.35}#info:empty{display:none}"
         "#wait{font-size:13px;color:#6b7280;padding:14px 10px}"
@@ -3718,6 +3738,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
 
 
 def render_charts(df, spot, ana, n_strikes, height=1250):
+    _q = None
     try:
         _q = atm_straddle(df, spot)
         if _q:
@@ -3820,7 +3841,8 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             _gk = method_chart_data(_liq, _gz, f"GREEK range · expiry tak {trading_days_to(expiry_date)} din · {_day:%d %b}", "gk")
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "alerts": ana.get("zalerts") or []}), height=0)
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "alerts": ana.get("zalerts") or [],
+                                                 "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"])} if _q else None)}), height=0)
 
 
 # ---------------- Page ----------------
