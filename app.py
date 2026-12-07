@@ -2595,7 +2595,7 @@ function setData(nd){
     // same chart ka refresh: chart frame (X-window + Y-range) wahi rahe, sirf price (candles / lines) naye bhav par
     var sh = n - oldN;
     view.a = prev.a + sh; view.b = prev.b + sh; view.lo = prev.lo; view.hi = prev.hi;
-    markModeBtns(); clampView(); draw();
+    markModeBtns(); clampView(); saveView(); draw();
     return;
   }
   // naya chart (instrument / timeframe / pehli baar): fresh fit
@@ -2607,9 +2607,16 @@ function setData(nd){
   if (!(view.b - view.a > 0.5)) { view = copyDef(); touched = false; }
   markModeBtns();
   if (!touched) fitPoi();
-  clampView(); draw();
+  clampView(); saveView(); draw();
 }
 
+function saveView(){                          // har refresh par current frame save: nayi iframe bhi wahi frame uthaaye
+  try {
+    var o = {}; try { o = JSON.parse(window.name || '{}') || {}; } catch(e) { o = {}; }
+    o.z = {sig: D.sig, ra: n - view.a, rb: n - view.b, lo: view.lo, hi: view.hi};
+    window.name = JSON.stringify(o);
+  } catch(e) {}
+}
 function persist(clear){
   touched = !clear;
   try {
