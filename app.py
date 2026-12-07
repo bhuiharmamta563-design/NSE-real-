@@ -937,7 +937,7 @@ def combo_moves(zones, spot, prev, now):
     return state
 
 
-def build_combo(df, spot, ana, n_strikes, c5, hist=None, extra=None, total=5, min_n=2, word_pre="", hkey=""):
+def build_combo(df, spot, ana, n_strikes, c5, hist=None, extra=None, total=5, min_n=2, word_pre="", hkey="", keep=2):
     """COMBO zone ek jagah banao taaki chart aur option chain dono mein same dikhe."""
     if c5 is None or c5.empty:
         return []
@@ -947,7 +947,7 @@ def build_combo(df, spot, ana, n_strikes, c5, hist=None, extra=None, total=5, mi
     ana["m2"] = method2_zones(p0, float(spot), atm_iv(df, float(spot))) if p0 else []
     zones = combo_zones(float(spot), ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV")),
                         method1_zones(df, float(spot)), ana["m2"],
-                        poi_levels(df, spot, ana, n_strikes), areas, extra=extra, total=total, min_n=min_n, word_pre=word_pre)
+                        poi_levels(df, spot, ana, n_strikes), areas, keep=keep, extra=extra, total=total, min_n=min_n, word_pre=word_pre)
     if extra:                                         # MEGA: khiskne ka record nahi
         return zones
     if hist is None:                                  # background thread apna hist deta hai (wahan session nahi hota)
@@ -955,6 +955,84 @@ def build_combo(df, spot, ana, n_strikes, c5, hist=None, extra=None, total=5, mi
     key = f"{inst_name}|{day}"
     hist[key] = combo_moves(zones, float(spot), hist.get(key, []), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}")
     return zones
+
+
+def deep_sources(df, spot, ana, n_strikes, wk=None, day=None):
+    """DEEP view ke liye sab tarikon ke level: PIN (max pain), OI badlav, IV max, PCR, Gamma flip, वीकली aur 1 दिन ki range.
+    Wapas: (extra, info). extra = [(naam, lo, hi), ...] — combo_zones ke baaki tarikon (VI, M1, M2, OI, LIQ) ke saath milenge."""
+    spot = float(spot)
+    pad = spot * 0.0006
+    pts = lambda nm, k: (nm, float(k) - pad, float(k) + pad)
+    d = df.copy()
+    for c in ("Strike", "Call OI", "Put OI", "Call OI Chg", "Put OI Chg"):
+        d[c] = pd.to_numeric(d[c], errors="coerce").fillna(0.0) if c in d.columns else 0.0
+    d = d.sort_values("Strike").reset_index(drop=True)
+    extra, info = [], {}
+    try:                                                              # PIN = max pain
+        mp = float(str(ana.get("max_pain")).replace(",", ""))
+        extra.append(pts("PIN", mp)); info["pin"] = mp
+    except Exception:
+        pass
+    try:                                                              # OIΔ: sabse zyada naya Call OI (resistance) / Put OI (support)
+        if d["Call OI Chg"].max() > 0:
+            extra.append(pts("OIΔ", d.loc[d["Call OI Chg"].idxmax(), "Strike"]))
+        if d["Put OI Chg"].max() > 0:
+            extra.append(pts("OIΔ", d.loc[d["Put OI Chg"].idxmax(), "Strike"]))
+    except Exception:
+        pass
+    try:                                                              # IVx: sabse zyada IV wala strike
+        iv = iv_max_info(df, spot, n_strikes)
+        if iv:
+            extra.append(pts("IVx", iv["strike"]))
+    except Exception:
+        pass
+    try:                                                              # PCR: strike-wise Put/Call OI (sabse zyada = support, sabse kam = resistance)
+        ai = int((d["Strike"] - spot).abs().idxmin())
+        v = d.iloc[max(ai - n_strikes, 0): ai + n_strikes + 1]
+        v = v[(v["Call OI"] > 0) & (v["Put OI"] > 0)]
+        big = max(float(v["Call OI"].max()), float(v["Put OI"].max())) * 0.15 if len(v) else 0
+        v = v[(v["Call OI"] + v["Put OI"]) > big]                      # bahut patle OI wale strike ka PCR nahi ginte
+        if len(v) >= 3:
+            pc = v["Put OI"] / v["Call OI"]
+            extra.append(pts("PCR", v.loc[pc.idxmax(), "Strike"]))
+            extra.append(pts("PCR", v.loc[pc.idxmin(), "Strike"]))
+    except Exception:
+        pass
+    try:                                                              # Gamma flip
+        fl = gamma_profile(df, spot)
+        if fl[0]:
+            extra.append(pts("FLIP", fl[0]))
+        info["gnet"] = fl[1]
+    except Exception:
+        pass
+    if wk:                                                            # वीकली range
+        extra += [pts("WK", wk[0]), pts("WK", wk[1])]
+    if day:                                                           # 1 दिन range
+        extra += [pts("DAY", day[0]), pts("DAY", day[1])]
+    q = None
+    try:
+        q = atm_straddle(df, spot)
+    except Exception:
+        pass
+    info.update(pcr=ana.get("pcr"), theta=(q or {}).get("theta"), vega=(q or {}).get("vega"))
+    return extra, info
+
+
+def deep_title(info, n_src):
+    bits = [f"DEEP · {n_src} tarike"]
+    try:
+        bits.append(f"PCR {float(info['pcr']):.2f}")
+    except Exception:
+        pass
+    if info.get("pin"):
+        bits.append(f"Pin {info['pin']:.0f}")
+    if info.get("gnet"):
+        bits.append("Γ Call bhaari" if info["gnet"] > 0 else "Γ Put bhaari")
+    if info.get("theta"):
+        bits.append(f"Θ {-abs(info['theta']):.0f}/din")
+    if info.get("vega"):
+        bits.append(f"Vega {abs(info['vega']):.0f}")
+    return " · ".join(bits)
 
 
 def atm_straddle(df, spot):
@@ -1366,62 +1444,6 @@ def trading_days_to(expiry):
         return 1
 
 
-def gex_profile(df, spot, T=None):
-    """Gamma Exposure (GEX) ka poora hisaab, ₹ mein, spot ke 1% hilne par.
-    Maanyata (gamma_profile jaisi): Call OI wala Gamma +, Put OI wala Gamma −  (dealer ka side sirf andaza hai, pakka nahi).
-      per strike : Gamma x OI x spot^2 x 1%
-      zero_gamma : spot ko ±6% hilakar har bhav par Gamma dobara nikala (IV har strike ki apni), jahan net GEX 0 hota hai woh bhav
-    Wapas: dict(net_cr, zero, top_pos=(strike, cr), top_neg=(strike, cr)) ya None."""
-    import numpy as np
-    d = df.copy()
-    for c in ("Strike", "Call OI", "Put OI", "Call IV", "Put IV", "Call Gamma", "Put Gamma"):
-        d[c] = pd.to_numeric(d[c], errors="coerce").fillna(0.0) if c in d.columns else 0.0
-    d = d[d["Strike"] > 0].sort_values("Strike").reset_index(drop=True)
-    if d.empty or not (d["Call OI"].sum() + d["Put OI"].sum() > 0):
-        return None
-    spot = float(spot)
-    T = float(T) if T else years_to_expiry(expiry_date)
-    K = d["Strike"].to_numpy(float)
-    ivc, ivp = d["Call IV"].to_numpy(float), d["Put IV"].to_numpy(float)
-    atm = atm_iv(d, spot) or 15.0
-    ivc, ivp = np.where(ivc > 0, ivc, atm) / 100, np.where(ivp > 0, ivp, atm) / 100
-    coi, poi = d["Call OI"].to_numpy(float), d["Put OI"].to_numpy(float)
-
-    def gam(S, sg):
-        sq = sg * math.sqrt(T)
-        d1 = (np.log(S / K) + (RISK_FREE + sg * sg / 2) * T) / sq
-        return np.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi) / (S * sq)
-
-    def net_at(S):
-        return (gam(S, ivc) * coi - gam(S, ivp) * poi) * S * S * 0.01
-
-    per = net_at(spot)                                     # har strike ka net GEX (₹)
-    grid = np.linspace(spot * 0.94, spot * 1.06, 121)
-    tot = np.array([net_at(S).sum() for S in grid])
-    zero = None
-    for i in range(len(grid) - 1):
-        a, b = tot[i], tot[i + 1]
-        if a * b < 0:
-            z = grid[i] + (grid[i + 1] - grid[i]) * abs(a) / (abs(a) + abs(b))
-            if zero is None or abs(z - spot) < abs(zero - spot):
-                zero = float(z)
-    ip, ineg = int(np.argmax(per)), int(np.argmin(per))
-    return {"net_cr": float(per.sum()) / 1e7, "zero": zero,
-            "top_pos": (float(K[ip]), float(per[ip]) / 1e7) if per[ip] > 0 else None,
-            "top_neg": (float(K[ineg]), float(per[ineg]) / 1e7) if per[ineg] < 0 else None}
-
-
-def gex_title_bits(df, spot):
-    try:
-        g = gex_profile(df, spot)
-        if not g:
-            return ""
-        mood = "शांत / पिन" if g["net_cr"] > 0 else "तेज़ चाल"
-        return f" · Net GEX {g['net_cr']:+,.1f}Cr ({mood})"
-    except Exception:
-        return ""
-
-
 def greek_ranges(df, spot, td):
     """Greeks wali rang: IV, Straddle, 16-Delta, Gamma Wall (sab 'expiry tak', td trading din).
     Wapas: (zones, notes). Zone dict: name, sup, full. 3/4 milne par 'PAKKI' band."""
@@ -1475,19 +1497,6 @@ def greek_ranges(df, spot, td):
                           "sup": sup, "full": (grp[0][1] - pad * 2, grp[-1][1] + pad * 2)})
     if flip:
         zones.append({"name": "Gamma Flip", "sup": flip > spot, "full": (flip - pad, flip + pad)})
-    try:                                                   # GEX (₹) : sahi zero-gamma + sabse bade +/- GEX strike
-        g = gex_profile(d, spot)
-        if g:
-            if g["zero"] and abs(g["zero"] - spot) <= spot * 0.05:
-                zones.append({"name": "Zero-Γ (GEX)", "sup": g["zero"] > spot, "full": (g["zero"] - pad, g["zero"] + pad)})
-            if g["top_pos"]:
-                k, cr = g["top_pos"]
-                zones.append({"name": f"GEX+ {cr:,.0f}Cr", "sup": k > spot, "full": (k - pad, k + pad)})
-            if g["top_neg"]:
-                k, cr = g["top_neg"]
-                zones.append({"name": f"GEX− {abs(cr):,.0f}Cr", "sup": k > spot, "full": (k - pad, k + pad)})
-    except Exception:
-        notes.append("GEX")
     return zones, notes
 
 
@@ -2512,10 +2521,10 @@ function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
 var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null, gk: null, mg: null};
-var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2', cz: 'zcz', gk: 'zgk', mg: 'zmg'};                 // alag view wale button
+var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2', cz: 'zcz', gk: 'zgk', mg: 'zmg', dp: 'zdp'};                 // alag view wale button
 function isX(m){ return XB.hasOwnProperty(m); }
 var wantX = null;
-try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv)) wantX = o3.xv; } catch(e) {}
+try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv) && o3.xv !== 'liq') wantX = o3.xv; } catch(e) {}
 var smcOn = false;
 var labOn = false;
 var poiOn = false, poiD = null, zonesOff = false, rngD = null, rngOn = true;
@@ -3047,7 +3056,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zrg" class="g" title="1 दिन aur वीकली सपोर्ट / रेजिस्टेंस lines dikhao ya chhupao">📐 दिन/वीक S-R</button><button id="zliq" class="g" title="Liquidity area (5 min, poora din)">💧 LIQ</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zmg" class="g" title="Chart ke sabhi tarikon ka milan (9)">🔱 MEGA</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zrg" class="g" title="1 दिन aur वीकली सपोर्ट / रेजिस्टेंस lines dikhao ya chhupao">📐 दिन/वीक S-R</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zmg" class="g" title="Chart ke sabhi tarikon ka milan (9)">🔱 MEGA</button><button id="zdp" class="g" title="Greeks, Pin, OI badlav, IV, Liquidity, PCR, वीकली aur 1 दिन range ka deep milan (16 tarike)">🧠 DEEP</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -3976,7 +3985,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     except Exception as _e:
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
-    _m1 = _m2 = _cz = _gk = _mg = None
+    _m1 = _m2 = _cz = _gk = _mg = _dp = None
     try:
         if _liq:
             _m1 = method_chart_data(_liq, method1_zones(df, float(spot)), f"M1 Premium · {_liq['lq']['title']}", "m1")
@@ -4000,10 +4009,18 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             add_touch(_mega, float(spot), _iv, trading_days_to(expiry_date))
             _mg = method_chart_data(_liq, _mega, f"MEGA · sab 9 tarike · {_day:%d %b}", "mg")
             add_touch(_gz, float(spot), _iv, trading_days_to(expiry_date))
-            _gk = method_chart_data(_liq, _gz, f"GREEK range · expiry tak {trading_days_to(expiry_date)} din · {_day:%d %b}" + gex_title_bits(df, float(spot)), "gk")
+            _gk = method_chart_data(_liq, _gz, f"GREEK range · expiry tak {trading_days_to(expiry_date)} din · {_day:%d %b}", "gk")
+            try:                                          # 🧠 DEEP: Greeks + Pin + OI badlav + IV + Liquidity + PCR + वीकली / 1 दिन range
+                _dx, _dinfo = deep_sources(df, float(spot), ana, n_strikes, (float(_q["lo"]), float(_q["hi"])) if _q else None, _dr)
+                _dextra = _extra + _dx
+                _deep = build_combo(df, spot, ana, n_strikes, _c5, extra=_dextra, total=16, min_n=3, word_pre="DEEP ", keep=3)
+                add_touch(_deep, float(spot), _iv, trading_days_to(expiry_date))
+                _dp = method_chart_data(_liq, _deep, deep_title(_dinfo, 16) + f" · {_day:%d %b}", "dp")
+            except Exception as _e2:
+                st.caption(f"DEEP view nahi bana: {_e2}")
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "alerts": ana.get("zalerts") or [],
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "dp": _dp, "alerts": ana.get("zalerts") or [],
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
 
