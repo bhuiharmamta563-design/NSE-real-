@@ -1072,28 +1072,34 @@ def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
 
 
 def plan_box_html(plans):
-    """PROB view: Chart ke upar BUY aur SELL plan, bold aur colourful (entry = neela, exit = laal, target = hara)."""
+    """PROB view: Chart ke upar BUY aur SELL plan, bold aur halke rang mein (entry = neela, exit = laal, target = hara)."""
     f0 = lambda v: f"{v:,.0f}"
     dk = _dark()
-    chip = ("display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:78px;flex:1 1 78px;box-sizing:border-box;"
-            "padding:4px 6px;border-radius:10px;color:#fff;line-height:1.15;box-shadow:0 2px 4px rgba(0,0,0,.25)")
+    chip = ("display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:78px;flex:1 1 78px;"
+            "box-sizing:border-box;padding:4px 6px;border-radius:10px;line-height:1.15")
+    # (background, border, text): halke tint + patla border + gehra text, taaki rang kam gaadha dikhe
+    tone = ({"ent": ("rgba(59,130,246,.20)", "#3b82f6", "#bfdbfe"), "ex": ("rgba(239,68,68,.20)", "#ef4444", "#fecaca"),
+             "tg": ("rgba(34,197,94,.20)", "#22c55e", "#bbf7d0")} if dk else
+            {"ent": ("#eff6ff", "#93c5fd", "#1d4ed8"), "ex": ("#fef2f2", "#fca5a5", "#b91c1c"),
+             "tg": ("#f0fdf4", "#86efac", "#15803d")})
 
-    def one(c, bg_):
-        return (f"<div style='{chip};background:{bg_}'><span style='font-size:11px;font-weight:800;letter-spacing:.3px;opacity:.95'>{c[0]}</span>"
-                f"<span style='font-size:20px;font-weight:900'>{c[1]}</span></div>")
+    def one(lbl, val, k):
+        bg_, bd_, tx_ = tone[k]
+        return (f"<div style='{chip};background:{bg_};border:2px solid {bd_};color:{tx_}'>"
+                f"<span style='font-size:11px;font-weight:800;letter-spacing:.3px'>{lbl}</span>"
+                f"<span style='font-size:20px;font-weight:900'>{val}</span></div>")
 
     def row(tag, tcol, row_bg, row_bd, p):
         pill = (f"<div style='background:{tcol};color:#fff;font-weight:900;font-size:18px;padding:6px 10px;border-radius:10px;"
-                f"min-width:74px;box-sizing:border-box;text-align:center;box-shadow:0 2px 4px rgba(0,0,0,.25)'>{tag}</div>")
+                f"min-width:74px;box-sizing:border-box;text-align:center'>{tag}</div>")
         if p:
-            chips = (one(("एंट्री", f0(p["ent"])), "#2563eb") + one(("एग्जिट", f0(p["sl"])), "#dc2626")
-                     + one(("टारगेट", f0(p["tg"][0])), "#16a34a"))
+            chips = one("एंट्री", f0(p["ent"]), "ent") + one("एग्जिट", f0(p["sl"]), "ex") + one("टारगेट", f0(p["tg"][0]), "tg")
         else:
             chips = f"<div style='font-size:21px;font-weight:900;color:{'#fff' if dk else tcol}'>—</div>"
         return (f"<div style='display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:{row_bg};border:2px solid {row_bd};"
                 f"border-left:8px solid {row_bd};border-radius:12px;padding:6px 8px;margin-top:6px'>{pill}{chips}</div>")
 
-    buy_bg, sell_bg = ("#14532d", "#7f1d1d") if dk else ("#dcfce7", "#fee2e2")
+    buy_bg, sell_bg = ("#14532d", "#7f1d1d") if dk else ("#f0fdf4", "#fef2f2")
     return (row("▲ BUY", "#15803d", buy_bg, "#16a34a", plans.get("BUY"))
             + row("▼ SELL", "#b91c1c", sell_bg, "#dc2626", plans.get("SELL")))
 
