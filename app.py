@@ -1075,8 +1075,8 @@ def plan_box_html(plans):
     """PROB view: Chart ke upar BUY aur SELL plan, bold aur halke rang mein (entry = neela, exit = laal, target = hara)."""
     f0 = lambda v: f"{v:,.0f}"
     dk = _dark()
-    chip = ("display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:92px;flex:1 1 92px;"
-            "box-sizing:border-box;padding:4px 6px;border-radius:10px;line-height:1.15")
+    chip = ("display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:110px;flex:1 1 110px;"
+            "box-sizing:border-box;padding:14px 4px;border-radius:12px;line-height:1.1")
     # (background, border, text): halke tint + patla border + gehra text, taaki rang kam gaadha dikhe
     tone = ({"ent": ("rgba(59,130,246,.20)", "#3b82f6", "#bfdbfe"), "ex": ("rgba(239,68,68,.20)", "#ef4444", "#fecaca"),
              "tg": ("rgba(34,197,94,.20)", "#22c55e", "#bbf7d0")} if dk else
@@ -1086,12 +1086,12 @@ def plan_box_html(plans):
     def one(lbl, val, k):
         bg_, bd_, tx_ = tone[k]
         return (f"<div style='{chip};background:{bg_};border:2px solid {bd_};color:{tx_}'>"
-                f"<span style='font-size:13px;font-weight:800;letter-spacing:.3px'>{lbl}</span>"
-                f"<span style='font-size:28px;font-weight:900'>{val}</span></div>")
+                f"<span style='font-size:20px;font-weight:800;letter-spacing:.3px'>{lbl}</span>"
+                f"<span style='font-size:54px;font-weight:900'>{val}</span></div>")
 
     def row(tag, tcol, row_bg, row_bd, p):
-        pill = (f"<div style='background:{tcol};color:#fff;font-weight:900;font-size:18px;padding:6px 10px;border-radius:10px;"
-                f"min-width:74px;box-sizing:border-box;text-align:center'>{tag}</div>")
+        pill = (f"<div style='background:{tcol};color:#fff;font-weight:900;font-size:30px;padding:26px 12px;border-radius:12px;"
+                f"min-width:96px;box-sizing:border-box;text-align:center'>{tag}</div>")
         if p:
             chips = one("एंट्री", f0(p["ent"]), "ent") + one("एग्जिट", f0(p["sl"]), "ex") + one("टारगेट", f0(p["tg"][0]), "tg")
         else:
@@ -4072,8 +4072,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     _q = None
     try:
         _q = atm_straddle(df, spot)
-        if _q:
-            st.markdown(straddle_strip_html(_q), unsafe_allow_html=True)
+        pass                                                          # ATM straddle strip hata diya
     except Exception:
         pass
     _dr = None
@@ -5113,7 +5112,6 @@ def render_page():
 
         # ---- Charts with Supply / Demand zones ----
         st.markdown("---")
-        st.subheader("📈 Charts – Supply / Demand Zones")
         render_charts(df, spot, ana, n_strikes)
 
 
