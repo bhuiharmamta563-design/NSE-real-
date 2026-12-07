@@ -847,7 +847,7 @@ def method_chart_data(base, zones, title, key):
     num = (lambda v: f"{v:.0f}") if dhi >= 1000 else (lambda v: f"{v:.2f}")
     levels = []
     for z in zones:
-        col = "#be185d" if z["sup"] else "#0f766e"
+        col = z.get("color") or ("#be185d" if z["sup"] else "#0f766e")
         a, b = z["full"]
         levels.append({"lo": float(a), "hi": float(b), "color": col, "lab": f"{z['name']}  {num(a)}-{num(b)}" + (f"  ~{z['prob']:.0f}% chhuye" if "prob" in z else ""), "always": 1})
         if "move" in z:
@@ -955,6 +955,76 @@ def build_combo(df, spot, ana, n_strikes, c5, hist=None, extra=None, total=5, mi
     key = f"{inst_name}|{day}"
     hist[key] = combo_moves(zones, float(spot), hist.get(key, []), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}")
     return zones
+
+
+def implied_density(df, spot, T):
+    """Option prices se bazaar ki apni sambhavna (Breeden-Litzenberger): f(K) = e^(rT) * d2C/dK2.
+    OTM option ka bhav lete hain (K>=spot: Call, K<spot: Put -> put-call parity se Call). Wapas dict ya None."""
+    import numpy as np
+    d = df.copy()
+    for c in ("Strike", "Call LTP", "Put LTP"):
+        d[c] = pd.to_numeric(d[c], errors="coerce") if c in d.columns else np.nan
+    d = d.dropna(subset=["Strike", "Call LTP", "Put LTP"]).sort_values("Strike")
+    d = d[(d["Call LTP"] > 0) & (d["Put LTP"] > 0)].drop_duplicates("Strike")
+    if len(d) < 9:
+        return None
+    K = d["Strike"].to_numpy(float)
+    steps = np.diff(K)
+    h = float(np.median(steps))
+    if h <= 0 or (np.abs(steps - h) < 1e-6).mean() < 0.8:
+        return None
+    disc = math.exp(-RISK_FREE * T)
+    C = np.where(K >= spot, d["Call LTP"].to_numpy(float), d["Put LTP"].to_numpy(float) + spot - K * disc)
+    f = np.clip(C[:-2] - 2 * C[1:-1] + C[2:], 0, None) / (h * h) / disc
+    f = np.convolve(f, [0.25, 0.5, 0.25], mode="same")
+    Km = K[1:-1]
+    raw = float(f.sum() * h)
+    if raw <= 0:
+        return None
+    f = f / raw
+    cdf = np.maximum.accumulate(np.cumsum(f) * h - 0.5 * f * h)     # cell ke beech par (aadha step ka jhukav nahi)
+    cdf = cdf / cdf[-1]
+    return {"K": Km, "f": f, "cdf": cdf, "h": h, "cover": raw}
+
+
+def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
+    """🎲 PROB: zone ka score alag-alag 'parivaar' se (volatility / positioning / price), sambhavna option prices se.
+    Wapas: (zones, title)."""
+    import numpy as np
+    spot = float(spot)
+    fams = {"VOL": {"G-IV", "G-STR", "G-Δ", "WK", "DAY", "M2", "IVx"},
+            "POS": {"OI", "OIΔ", "PCR", "PIN", "FLIP", "G-Γ"},
+            "PX": {"LIQ", "VI", "M1"}}
+    fam_hi = {"VOL": "vol", "POS": "OI", "PX": "price"}
+    dens = implied_density(df, spot, years_to_expiry(expiry_date))
+    pabove = (lambda x: float(1 - np.interp(x, dens["K"], dens["cdf"], left=0.0, right=1.0))) if dens else None
+    raw = build_combo(df, spot, ana, n_strikes, c5, extra=extra, total=16, min_n=2, word_pre="PROB ", keep=8)
+    zones = []
+    for sup, word in ((True, "SUPPLY"), (False, "DEMAND")):
+        side = [z for z in raw if z["sup"] == sup]
+        for z in side:
+            z["fam"] = [f for f, names in fams.items() if names & set(z["who"])]
+        side.sort(key=lambda z: (-len(z["fam"]), -z["n"], abs(sum(z["full"]) / 2 - spot)))
+        for i, z in enumerate(side[:3], 1):
+            ftxt = "+".join(fam_hi[f] for f in z["fam"]) or "-"
+            z["name"] = f"PROB {word} {i}  {'★' * len(z['fam'])}{len(z['fam'])}/3 parivaar ({ftxt}) · {z['n']} tarike"
+            if pabove:
+                lo_, hi_ = z["full"]
+                z["name"] += (f" · expiry par upar {100 * pabove(hi_):.0f}%" if sup else f" · expiry par niche {100 * (1 - pabove(lo_)):.0f}%")
+            zones.append(z)
+    if zones:
+        add_touch(zones, spot, iv, td)
+    title = "PROB"
+    if dens:
+        K, f, cdf, h = dens["K"], dens["f"], dens["cdf"], dens["h"]
+        p16, p50, p84 = (float(np.interp(q, cdf, K)) for q in (0.16, 0.5, 0.84))
+        pk = float(K[int(np.argmax(f))])
+        pu = 100 * pabove(spot)
+        zones.append({"name": "68% BAND", "sup": False, "full": (p16, p84), "color": "#2563eb"})
+        zones.append({"name": "PEAK (sabse zyada sambhavna)", "sup": False, "full": (pk - h / 2, pk + h / 2), "color": "#7c3aed"})
+        title = (f"PROB · expiry par ऊपर {pu:.0f}% / नीचे {100 - pu:.0f}% · 68% band {p16:.0f}-{p84:.0f} · median {p50:.0f}"
+                 + ("" if dens["cover"] >= 0.7 else " (chain chhoti, andaza)"))
+    return zones, title
 
 
 def deep_sources(df, spot, ana, n_strikes, wk=None, day=None):
@@ -2521,10 +2591,10 @@ function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
 var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null, gk: null, mg: null};
-var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2', cz: 'zcz', gk: 'zgk', mg: 'zmg', dp: 'zdp'};                 // alag view wale button
+var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2', cz: 'zcz', gk: 'zgk', mg: 'zmg', dp: 'zdp', pb: 'zpb'};                 // alag view wale button
 function isX(m){ return XB.hasOwnProperty(m); }
 var wantX = null;
-try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv) && o3.xv !== 'liq') wantX = o3.xv; } catch(e) {}
+try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv) && o3.xv !== 'liq' && o3.xv !== 'm2') wantX = o3.xv; } catch(e) {}
 var smcOn = false;
 var labOn = false;
 var poiOn = false, poiD = null, zonesOff = false, rngD = null, rngOn = true;
@@ -3056,7 +3126,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zrg" class="g" title="1 दिन aur वीकली सपोर्ट / रेजिस्टेंस lines dikhao ya chhupao">📐 दिन/वीक S-R</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zm2" class="g" title="Method 2: IV + Fibonacci">M2 IV</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zmg" class="g" title="Chart ke sabhi tarikon ka milan (9)">🔱 MEGA</button><button id="zdp" class="g" title="Greeks, Pin, OI badlav, IV, Liquidity, PCR, वीकली aur 1 दिन range ka deep milan (16 tarike)">🧠 DEEP</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zrg" class="g" title="1 दिन aur वीकली सपोर्ट / रेजिस्टेंस lines dikhao ya chhupao">📐 दिन/वीक S-R</button><button id="zm1" class="g" title="Method 1: Premium breakeven">M1 Premium</button><button id="zcz" class="g" title="Sab tarikon ka milan">⭐ COMBO</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zmg" class="g" title="Chart ke sabhi tarikon ka milan (9)">🔱 MEGA</button><button id="zdp" class="g" title="Greeks, Pin, OI badlav, IV, Liquidity, PCR, वीकली aur 1 दिन range ka deep milan (16 tarike)">🧠 DEEP</button><button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Volume zones">📊 Vol</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -3985,7 +4055,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     except Exception as _e:
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
-    _m1 = _m2 = _cz = _gk = _mg = _dp = None
+    _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = None
     try:
         if _liq:
             _m1 = method_chart_data(_liq, method1_zones(df, float(spot)), f"M1 Premium · {_liq['lq']['title']}", "m1")
@@ -4016,11 +4086,14 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 _deep = build_combo(df, spot, ana, n_strikes, _c5, extra=_dextra, total=16, min_n=3, word_pre="DEEP ", keep=3)
                 add_touch(_deep, float(spot), _iv, trading_days_to(expiry_date))
                 _dp = method_chart_data(_liq, _deep, deep_title(_dinfo, 16) + f" · {_day:%d %b}", "dp")
+                _pz, _ptitle = prob_view(df, spot, ana, n_strikes, _dextra, _c5, _iv, trading_days_to(expiry_date))
+                if _pz:
+                    _pb = method_chart_data(_liq, _pz, _ptitle + f" · {_day:%d %b}", "pb")
             except Exception as _e2:
-                st.caption(f"DEEP view nahi bana: {_e2}")
+                st.caption(f"DEEP / PROB view nahi bana: {_e2}")
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "dp": _dp, "alerts": ana.get("zalerts") or [],
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "dp": _dp, "pb": _pb, "alerts": ana.get("zalerts") or [],
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
 
