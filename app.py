@@ -1086,7 +1086,20 @@ def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
     _sm = " ‖ ".join(f"{k}: एंट्री {f0(v['ent'])} | एग्जिट {f0(v['sl'])} | टारगेट {f0(v['tg'][0])}" for k, v in plans.items())
     if _sm:
         title = _sm + " · " + title
-    return zones, title
+    return zones, title, plans
+
+
+def plan_box_html(plans):
+    """PROB view: Chart ke upar wale gol ghere mein BUY (entry / exit / target) aur neeche SELL (entry / exit)."""
+    f0 = lambda v: f"{v:,.0f}"
+    box = "padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;margin:4px 0;font-size:13px;line-height:1.6"
+    b = plans.get("BUY")
+    sl_ = plans.get("SELL")
+    buy = (f"<div><b style='color:#15803d'>▲ BUY</b> · एंट्री <b>{f0(b['ent'])}</b> · एग्जिट <b style='color:#b91c1c'>{f0(b['sl'])}</b> · टारगेट <b style='color:#15803d'>{f0(b['tg'][0])}</b></div>"
+           if b else "<div><b style='color:#15803d'>▲ BUY</b> · —</div>")
+    sell = (f"<div><b style='color:#dc2626'>▼ SELL</b> · एंट्री <b>{f0(sl_['ent'])}</b> · एग्जिट <b style='color:#b91c1c'>{f0(sl_['sl'])}</b> · टारगेट <b style='color:#15803d'>{f0(sl_['tg'][0])}</b></div>"
+            if sl_ else "<div><b style='color:#dc2626'>▼ SELL</b> · —</div>")
+    return f"<div style='{box}'>{buy}{sell}</div>"
 
 
 def deep_sources(df, spot, ana, n_strikes, wk=None, day=None):
@@ -4107,13 +4120,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     vol_sets.update(sv_)
     _tf_lbl = st.session_state.get("struct_tf", "1 दिन")
     _tr = structure_trend(inst_key, _tf_lbl, months_s)
-    if _tr:
-        _col = {"UPTREND": "#16a34a", "DOWNTREND": "#dc2626"}.get(_tr["label"], "#64748b")
-        _shv = f"{_tr['sh']:,.2f}" if _tr["sh"] is not None else "—"
-        _slv = f"{_tr['sl']:,.2f}" if _tr["sl"] is not None else "—"
-        st.markdown(f"<div style='padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;margin:4px 0'>"
-                    f"📈 Trend ({_tf_lbl}, {months_s} mahina): <b style='color:{_col}'>{_tr['label']}</b> · {_tr['detail']} · "
-                    f"last SH {_shv} / SL {_slv}</div>", unsafe_allow_html=True)
+    _plan_box = st.empty()          # PROB view ka BUY / SELL plan yahin dikhega (trend line hata di gayi)
     components.html(zoom_shell_html("price", "-main"), height=height, scrolling=True)
     # mode sirf tab bhejें jab badle, warna page refresh par chart apne aap price mode mein wapas chala jata
     _prev_mode = st.session_state.get("_cmode")
@@ -4161,7 +4168,9 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 _deep = build_combo(df, spot, ana, n_strikes, _c5, extra=_dextra, total=16, min_n=3, word_pre="DEEP ", keep=3)
                 add_touch(_deep, float(spot), _iv, trading_days_to(expiry_date))
                 _dp = method_chart_data(_liq, _deep, deep_title(_dinfo, 16) + f" · {_day:%d %b}", "dp")
-                _pz, _ptitle = prob_view(df, spot, ana, n_strikes, _dextra, _c5, _iv, trading_days_to(expiry_date))
+                _pz, _ptitle, _pplans = prob_view(df, spot, ana, n_strikes, _dextra, _c5, _iv, trading_days_to(expiry_date))
+                if _pplans:
+                    _plan_box.markdown(plan_box_html(_pplans), unsafe_allow_html=True)
                 if _pz:
                     _pb = method_chart_data(_liq, _pz, _ptitle + f" · {_day:%d %b}", "pb")
             except Exception as _e2:
