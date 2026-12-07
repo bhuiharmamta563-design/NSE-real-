@@ -2587,31 +2587,27 @@ var D = null, n = 0, sel = -1, touched = false, lastV = null, HINT = info.textCo
 var DEF = {a: 0, b: 1, lo: 0, hi: 1}, view = {a: 0, b: 1, lo: 0, hi: 1};
 function copyDef(){ return {a: DEF.a, b: DEF.b, lo: DEF.lo, hi: DEF.hi}; }
 function setData(nd){
-  var prevV = {a: view.a, b: view.b, lo: view.lo, hi: view.hi};
-  var oldN = n, same = (D !== null) && D.sig === nd.sig;
-  var held = (same && !touched) ? {lo: view.lo, hi: view.hi} : null;
+  var same = (D !== null) && D.sig === nd.sig;
+  var prev = {a: view.a, b: view.b, lo: view.lo, hi: view.hi}, oldN = n;
   D = nd; n = D.n;
   DEF = {a: D.defA, b: D.defB, lo: D.lo, hi: D.hi};
-  if (!same) {
-    view = copyDef(); touched = false; sel = -1;
-    try {
-      var o0 = JSON.parse(window.name || '{}') || {}, z0 = o0.z;
-      if (z0 && z0.sig === D.sig) { view.a = n - z0.ra; view.b = n - z0.rb; view.lo = z0.lo; view.hi = z0.hi; touched = true; }
-    } catch(e) {}
-    if (!(view.b - view.a > 0.5)) { view = copyDef(); touched = false; }
-  } else if (touched) {
-    var sh = n - oldN; view.a += sh; view.b += sh;
-  } else { view = copyDef(); }
+  if (same && prev.b - prev.a > 0.5 && prev.hi > prev.lo) {
+    // same chart ka refresh: chart frame (X-window + Y-range) wahi rahe, sirf price (candles / lines) naye bhav par
+    var sh = n - oldN;
+    view.a = prev.a + sh; view.b = prev.b + sh; view.lo = prev.lo; view.hi = prev.hi;
+    markModeBtns(); clampView(); draw();
+    return;
+  }
+  // naya chart (instrument / timeframe / pehli baar): fresh fit
+  view = copyDef(); touched = false; sel = -1;
+  try {
+    var o0 = JSON.parse(window.name || '{}') || {}, z0 = o0.z;
+    if (z0 && z0.sig === D.sig) { view.a = n - z0.ra; view.b = n - z0.rb; view.lo = z0.lo; view.hi = z0.hi; touched = true; }
+  } catch(e) {}
+  if (!(view.b - view.a > 0.5)) { view = copyDef(); touched = false; }
   markModeBtns();
   if (!touched) fitPoi();
-  if (held) {                                  // sirf candle/price hile, poora chart upar-neeche na ho
-    var last = D.c && D.c.length ? D.c[D.c.length - 1] : null, r = held.hi - held.lo, nr = view.hi - view.lo;
-    if (last && last[1] < held.hi - r * 0.03 && last[2] > held.lo + r * 0.03 && nr > r * 0.75 && nr < r * 1.3) { view.lo = held.lo; view.hi = held.hi; }
-  }
-  clampView();
-  if (same && prevV.b > prevV.a && prevV.hi > prevV.lo) {  // same chart ka refresh: purane view se naye tak smooth
-    tweenView(prevV, {a: view.a, b: view.b, lo: view.lo, hi: view.hi}, 380);
-  } else draw();
+  clampView(); draw();
 }
 
 function persist(clear){
@@ -2959,22 +2955,7 @@ function drawOI(){
 
 function draw(){ if (!D) return; if (MODE === 'oi') drawOI(); else drawPrice(); window.__view = view; window.__mode = MODE; window.__tf = TF; }
 var _rafQ = false;
-var _tw = 0;
-function tweenView(from, to, ms){                       // refresh par chart smoothly naye range par jaaye (jhatka nahi)
-  if (_tw) { cancelAnimationFrame(_tw); _tw = 0; }
-  view.a = from.a; view.b = from.b; view.lo = from.lo; view.hi = from.hi;
-  var t0 = null;
-  function step(now){
-    if (t0 === null) t0 = now;
-    var k = Math.min(1, (now - t0) / ms); k = k * k * (3 - 2 * k);
-    view.a = from.a + (to.a - from.a) * k; view.b = from.b + (to.b - from.b) * k;
-    view.lo = from.lo + (to.lo - from.lo) * k; view.hi = from.hi + (to.hi - from.hi) * k;
-    draw();
-    _tw = k < 1 ? requestAnimationFrame(step) : 0;
-  }
-  _tw = requestAnimationFrame(step);
-}
-function changed(){ if (_tw) { cancelAnimationFrame(_tw); _tw = 0; } clampView(); if (!_rafQ) { _rafQ = true; requestAnimationFrame(function(){ _rafQ = false; persist(false); draw(); }); } }
+function changed(){ clampView(); if (!_rafQ) { _rafQ = true; requestAnimationFrame(function(){ _rafQ = false; persist(false); draw(); }); } }
 
 var P = {};
 function handle(e, p, zone){
