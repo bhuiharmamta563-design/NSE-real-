@@ -4111,7 +4111,14 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     vol_sets.update(sv_)
     _tf_lbl = st.session_state.get("struct_tf", "1 दिन")
     _tr = structure_trend(inst_key, _tf_lbl, months_s)
+    # Smooth chart: har refresh par yeh box kuch der khali hota tha aur chart upar-neeche koodta tha.
+    # Isliye pichhla box turant dikha dete hain, naya bante hi badal dete hain (jagah kabhi khali nahi hoti).
+    _plan_key = (inst_name, str(chart_day))
+    _plan_old = st.session_state.get("_plan_cache")
     _plan_box = st.empty()          # PROB view ka BUY / SELL plan yahin dikhega (trend line hata di gayi)
+    if _plan_old and _plan_old[0] == _plan_key:
+        _plan_box.markdown(_plan_old[1], unsafe_allow_html=True)
+    _plan_new = False
     components.html(zoom_shell_html("price", "-main"), height=height, scrolling=True)
     # mode sirf tab bhejें jab badle, warna page refresh par chart apne aap price mode mein wapas chala jata
     _prev_mode = st.session_state.get("_cmode")
@@ -4161,13 +4168,19 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 _dp = method_chart_data(_liq, _deep, deep_title(_dinfo, 16) + f" · {_day:%d %b}", "dp")
                 _pz, _ptitle, _pplans = prob_view(df, spot, ana, n_strikes, _dextra, _c5, _iv, trading_days_to(expiry_date))
                 if _pplans:
-                    _plan_box.markdown(plan_box_html(_pplans), unsafe_allow_html=True)
+                    _plan_html = plan_box_html(_pplans)
+                    _plan_box.markdown(_plan_html, unsafe_allow_html=True)
+                    st.session_state["_plan_cache"] = (_plan_key, _plan_html)
+                    _plan_new = True
                 if _pz:
                     _pb = method_chart_data(_liq, _pz, _ptitle + f" · {_day:%d %b}", "pb")
             except Exception as _e2:
                 st.caption(f"DEEP / PROB view nahi bana: {_e2}")
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
+    if not _plan_new:                  # is baar plan nahi bana to purana box hata do (pehle jaisa hi)
+        _plan_box.empty()
+        st.session_state.pop("_plan_cache", None)
     components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "dp": _dp, "pb": _pb, "alerts": ana.get("zalerts") or [],
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
