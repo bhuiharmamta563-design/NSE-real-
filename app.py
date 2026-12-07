@@ -1072,16 +1072,30 @@ def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
 
 
 def plan_box_html(plans):
-    """PROB view: Chart ke upar wale gol ghere mein BUY (entry / exit / target) aur neeche SELL (entry / exit)."""
+    """PROB view: Chart ke upar BUY aur SELL plan, bold aur colourful (entry = neela, exit = laal, target = hara)."""
     f0 = lambda v: f"{v:,.0f}"
-    box = "padding:10px 14px;border-radius:10px;border:1px solid #cbd5e1;margin:6px 0;font-size:18px;line-height:1.75"
-    b = plans.get("BUY")
-    sl_ = plans.get("SELL")
-    buy = (f"<div><b style='color:#15803d'>▲ BUY</b> · एंट्री <b>{f0(b['ent'])}</b> · एग्जिट <b style='color:#b91c1c'>{f0(b['sl'])}</b> · टारगेट <b style='color:#15803d'>{f0(b['tg'][0])}</b></div>"
-           if b else "<div><b style='color:#15803d'>▲ BUY</b> · —</div>")
-    sell = (f"<div><b style='color:#dc2626'>▼ SELL</b> · एंट्री <b>{f0(sl_['ent'])}</b> · एग्जिट <b style='color:#b91c1c'>{f0(sl_['sl'])}</b> · टारगेट <b style='color:#15803d'>{f0(sl_['tg'][0])}</b></div>"
-            if sl_ else "<div><b style='color:#dc2626'>▼ SELL</b> · —</div>")
-    return f"<div style='{box}'>{buy}{sell}</div>"
+    dk = _dark()
+    chip = ("display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:78px;flex:1 1 78px;box-sizing:border-box;"
+            "padding:4px 6px;border-radius:10px;color:#fff;line-height:1.15;box-shadow:0 2px 4px rgba(0,0,0,.25)")
+
+    def one(c, bg_):
+        return (f"<div style='{chip};background:{bg_}'><span style='font-size:11px;font-weight:800;letter-spacing:.3px;opacity:.95'>{c[0]}</span>"
+                f"<span style='font-size:20px;font-weight:900'>{c[1]}</span></div>")
+
+    def row(tag, tcol, row_bg, row_bd, p):
+        pill = (f"<div style='background:{tcol};color:#fff;font-weight:900;font-size:18px;padding:6px 10px;border-radius:10px;"
+                f"min-width:74px;box-sizing:border-box;text-align:center;box-shadow:0 2px 4px rgba(0,0,0,.25)'>{tag}</div>")
+        if p:
+            chips = (one(("एंट्री", f0(p["ent"])), "#2563eb") + one(("एग्जिट", f0(p["sl"])), "#dc2626")
+                     + one(("टारगेट", f0(p["tg"][0])), "#16a34a"))
+        else:
+            chips = f"<div style='font-size:21px;font-weight:900;color:{'#fff' if dk else tcol}'>—</div>"
+        return (f"<div style='display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:{row_bg};border:2px solid {row_bd};"
+                f"border-left:8px solid {row_bd};border-radius:12px;padding:6px 8px;margin-top:6px'>{pill}{chips}</div>")
+
+    buy_bg, sell_bg = ("#14532d", "#7f1d1d") if dk else ("#dcfce7", "#fee2e2")
+    return (row("▲ BUY", "#15803d", buy_bg, "#16a34a", plans.get("BUY"))
+            + row("▼ SELL", "#b91c1c", sell_bg, "#dc2626", plans.get("SELL")))
 
 
 def deep_sources(df, spot, ana, n_strikes, wk=None, day=None):
