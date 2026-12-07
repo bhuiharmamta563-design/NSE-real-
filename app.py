@@ -1068,31 +1068,13 @@ def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
         else:
             why = "दोनों तरफ़ बराबर – भाव ज़ोन पर आने का इंतज़ार"
     title = f"{why} · " + title
-    def line(nm, price, col, lab, **kw):
-        zones.append({"name": nm, "sup": False, "full": (float(price), float(price)), "color": col, "alpha": 0.9, "lab": lab, **kw})
-    for slot, (side, col, up_) in enumerate((("BUY", "#16a34a", "up"), ("SELL", "#dc2626", "down"))):
-        pl = plans.get(side)
-        if not pl:
-            continue
-        star = "⭐ " if side == best else ""
-        wait = ("अभी (भाव ज़ोन में है)" if pl["wait"] < 1 else f"भाव यहाँ आने पर, spot से {pl['wait']:,.0f} पॉइंट {'नीचे' if side == 'BUY' else 'ऊपर'}")
-        verb = "खरीदें" if side == "BUY" else "बेचें"
-        line(f"{side} ENTRY", pl["ent"], col, f"{star}{'▲' if side == 'BUY' else '▼'} {side} ENTRY (एंट्री) {f0(pl['ent'])} · {wait} {verb}",
-             arrow=up_, to=pl["tg"][0], sl=pl["sl"], slot=slot)
-        line(f"{side} SL", pl["sl"], "#b91c1c", f"⛔ {side} EXIT / SL (एग्जिट) {f0(pl['sl'])} · यहाँ {'टूटे' if side == 'BUY' else 'ऊपर टिके'} तो निकलो")
-        line(f"{side} TARGET", pl["tg"][0], "#15803d", f"🎯 {side} TARGET (टारगेट) {f0(pl['tg'][0])}" + (f" · अगला {f0(pl['tg'][1])}" if len(pl["tg"]) > 1 else "")
-             + f" · जोखिम:फ़ायदा 1:{pl['rr']:.1f}" + ("" if pl["rr"] >= 1 else " (कम)"))
-    # साफ़ सारांश (title में): एंट्री | एग्जिट | टारगेट
-    _sm = " ‖ ".join(f"{k}: एंट्री {f0(v['ent'])} | एग्जिट {f0(v['sl'])} | टारगेट {f0(v['tg'][0])}" for k, v in plans.items())
-    if _sm:
-        title = _sm + " · " + title
     return zones, title, plans
 
 
 def plan_box_html(plans):
     """PROB view: Chart ke upar wale gol ghere mein BUY (entry / exit / target) aur neeche SELL (entry / exit)."""
     f0 = lambda v: f"{v:,.0f}"
-    box = "padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;margin:4px 0;font-size:13px;line-height:1.6"
+    box = "padding:10px 14px;border-radius:10px;border:1px solid #cbd5e1;margin:6px 0;font-size:18px;line-height:1.75"
     b = plans.get("BUY")
     sl_ = plans.get("SELL")
     buy = (f"<div><b style='color:#15803d'>▲ BUY</b> · एंट्री <b>{f0(b['ent'])}</b> · एग्जिट <b style='color:#b91c1c'>{f0(b['sl'])}</b> · टारगेट <b style='color:#15803d'>{f0(b['tg'][0])}</b></div>"
@@ -2605,6 +2587,7 @@ var D = null, n = 0, sel = -1, touched = false, lastV = null, HINT = info.textCo
 var DEF = {a: 0, b: 1, lo: 0, hi: 1}, view = {a: 0, b: 1, lo: 0, hi: 1};
 function copyDef(){ return {a: DEF.a, b: DEF.b, lo: DEF.lo, hi: DEF.hi}; }
 function setData(nd){
+  var prevV = {a: view.a, b: view.b, lo: view.lo, hi: view.hi};
   var oldN = n, same = (D !== null) && D.sig === nd.sig;
   var held = (same && !touched) ? {lo: view.lo, hi: view.hi} : null;
   D = nd; n = D.n;
@@ -2625,7 +2608,10 @@ function setData(nd){
     var last = D.c && D.c.length ? D.c[D.c.length - 1] : null, r = held.hi - held.lo, nr = view.hi - view.lo;
     if (last && last[1] < held.hi - r * 0.03 && last[2] > held.lo + r * 0.03 && nr > r * 0.75 && nr < r * 1.3) { view.lo = held.lo; view.hi = held.hi; }
   }
-  clampView(); draw();
+  clampView();
+  if (same && prevV.b > prevV.a && prevV.hi > prevV.lo) {  // same chart ka refresh: purane view se naye tak smooth
+    tweenView(prevV, {a: view.a, b: view.b, lo: view.lo, hi: view.hi}, 380);
+  } else draw();
 }
 
 function persist(clear){
@@ -2973,7 +2959,22 @@ function drawOI(){
 
 function draw(){ if (!D) return; if (MODE === 'oi') drawOI(); else drawPrice(); window.__view = view; window.__mode = MODE; window.__tf = TF; }
 var _rafQ = false;
-function changed(){ clampView(); if (!_rafQ) { _rafQ = true; requestAnimationFrame(function(){ _rafQ = false; persist(false); draw(); }); } }
+var _tw = 0;
+function tweenView(from, to, ms){                       // refresh par chart smoothly naye range par jaaye (jhatka nahi)
+  if (_tw) { cancelAnimationFrame(_tw); _tw = 0; }
+  view.a = from.a; view.b = from.b; view.lo = from.lo; view.hi = from.hi;
+  var t0 = null;
+  function step(now){
+    if (t0 === null) t0 = now;
+    var k = Math.min(1, (now - t0) / ms); k = k * k * (3 - 2 * k);
+    view.a = from.a + (to.a - from.a) * k; view.b = from.b + (to.b - from.b) * k;
+    view.lo = from.lo + (to.lo - from.lo) * k; view.hi = from.hi + (to.hi - from.hi) * k;
+    draw();
+    _tw = k < 1 ? requestAnimationFrame(step) : 0;
+  }
+  _tw = requestAnimationFrame(step);
+}
+function changed(){ if (_tw) { cancelAnimationFrame(_tw); _tw = 0; } clampView(); if (!_rafQ) { _rafQ = true; requestAnimationFrame(function(){ _rafQ = false; persist(false); draw(); }); } }
 
 var P = {};
 function handle(e, p, zone){
