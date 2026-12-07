@@ -1366,6 +1366,62 @@ def trading_days_to(expiry):
         return 1
 
 
+def gex_profile(df, spot, T=None):
+    """Gamma Exposure (GEX) ka poora hisaab, ₹ mein, spot ke 1% hilne par.
+    Maanyata (gamma_profile jaisi): Call OI wala Gamma +, Put OI wala Gamma −  (dealer ka side sirf andaza hai, pakka nahi).
+      per strike : Gamma x OI x spot^2 x 1%
+      zero_gamma : spot ko ±6% hilakar har bhav par Gamma dobara nikala (IV har strike ki apni), jahan net GEX 0 hota hai woh bhav
+    Wapas: dict(net_cr, zero, top_pos=(strike, cr), top_neg=(strike, cr)) ya None."""
+    import numpy as np
+    d = df.copy()
+    for c in ("Strike", "Call OI", "Put OI", "Call IV", "Put IV", "Call Gamma", "Put Gamma"):
+        d[c] = pd.to_numeric(d[c], errors="coerce").fillna(0.0) if c in d.columns else 0.0
+    d = d[d["Strike"] > 0].sort_values("Strike").reset_index(drop=True)
+    if d.empty or not (d["Call OI"].sum() + d["Put OI"].sum() > 0):
+        return None
+    spot = float(spot)
+    T = float(T) if T else years_to_expiry(expiry_date)
+    K = d["Strike"].to_numpy(float)
+    ivc, ivp = d["Call IV"].to_numpy(float), d["Put IV"].to_numpy(float)
+    atm = atm_iv(d, spot) or 15.0
+    ivc, ivp = np.where(ivc > 0, ivc, atm) / 100, np.where(ivp > 0, ivp, atm) / 100
+    coi, poi = d["Call OI"].to_numpy(float), d["Put OI"].to_numpy(float)
+
+    def gam(S, sg):
+        sq = sg * math.sqrt(T)
+        d1 = (np.log(S / K) + (RISK_FREE + sg * sg / 2) * T) / sq
+        return np.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi) / (S * sq)
+
+    def net_at(S):
+        return (gam(S, ivc) * coi - gam(S, ivp) * poi) * S * S * 0.01
+
+    per = net_at(spot)                                     # har strike ka net GEX (₹)
+    grid = np.linspace(spot * 0.94, spot * 1.06, 121)
+    tot = np.array([net_at(S).sum() for S in grid])
+    zero = None
+    for i in range(len(grid) - 1):
+        a, b = tot[i], tot[i + 1]
+        if a * b < 0:
+            z = grid[i] + (grid[i + 1] - grid[i]) * abs(a) / (abs(a) + abs(b))
+            if zero is None or abs(z - spot) < abs(zero - spot):
+                zero = float(z)
+    ip, ineg = int(np.argmax(per)), int(np.argmin(per))
+    return {"net_cr": float(per.sum()) / 1e7, "zero": zero,
+            "top_pos": (float(K[ip]), float(per[ip]) / 1e7) if per[ip] > 0 else None,
+            "top_neg": (float(K[ineg]), float(per[ineg]) / 1e7) if per[ineg] < 0 else None}
+
+
+def gex_title_bits(df, spot):
+    try:
+        g = gex_profile(df, spot)
+        if not g:
+            return ""
+        mood = "शांत / पिन" if g["net_cr"] > 0 else "तेज़ चाल"
+        return f" · Net GEX {g['net_cr']:+,.1f}Cr ({mood})"
+    except Exception:
+        return ""
+
+
 def greek_ranges(df, spot, td):
     """Greeks wali rang: IV, Straddle, 16-Delta, Gamma Wall (sab 'expiry tak', td trading din).
     Wapas: (zones, notes). Zone dict: name, sup, full. 3/4 milne par 'PAKKI' band."""
@@ -1419,6 +1475,19 @@ def greek_ranges(df, spot, td):
                           "sup": sup, "full": (grp[0][1] - pad * 2, grp[-1][1] + pad * 2)})
     if flip:
         zones.append({"name": "Gamma Flip", "sup": flip > spot, "full": (flip - pad, flip + pad)})
+    try:                                                   # GEX (₹) : sahi zero-gamma + sabse bade +/- GEX strike
+        g = gex_profile(d, spot)
+        if g:
+            if g["zero"] and abs(g["zero"] - spot) <= spot * 0.05:
+                zones.append({"name": "Zero-Γ (GEX)", "sup": g["zero"] > spot, "full": (g["zero"] - pad, g["zero"] + pad)})
+            if g["top_pos"]:
+                k, cr = g["top_pos"]
+                zones.append({"name": f"GEX+ {cr:,.0f}Cr", "sup": k > spot, "full": (k - pad, k + pad)})
+            if g["top_neg"]:
+                k, cr = g["top_neg"]
+                zones.append({"name": f"GEX− {abs(cr):,.0f}Cr", "sup": k > spot, "full": (k - pad, k + pad)})
+    except Exception:
+        notes.append("GEX")
     return zones, notes
 
 
@@ -3931,7 +4000,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             add_touch(_mega, float(spot), _iv, trading_days_to(expiry_date))
             _mg = method_chart_data(_liq, _mega, f"MEGA · sab 9 tarike · {_day:%d %b}", "mg")
             add_touch(_gz, float(spot), _iv, trading_days_to(expiry_date))
-            _gk = method_chart_data(_liq, _gz, f"GREEK range · expiry tak {trading_days_to(expiry_date)} din · {_day:%d %b}", "gk")
+            _gk = method_chart_data(_liq, _gz, f"GREEK range · expiry tak {trading_days_to(expiry_date)} din · {_day:%d %b}" + gex_title_bits(df, float(spot)), "gk")
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
     components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "alerts": ana.get("zalerts") or [],
