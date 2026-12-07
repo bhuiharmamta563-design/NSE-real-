@@ -2804,7 +2804,7 @@ function drawPrice(){
   while (v <= hi && g++ < 80) {
     var y = Y(v);
     cl.push('<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + f1(y) + '" y2="' + f1(y) + '" stroke="' + GRID + '"/>');
-    ticks.push('<text x="' + (L + pw + 4) + '" y="' + f1(y + 3) + '" font-size="10" fill="#9ca3af">' + pfmt(v) + '</text>');
+    ticks.push({y: y, t: pfmt(v)});
     v += step;
   }
   var zl = [];
@@ -2862,20 +2862,25 @@ function drawPrice(){
     });
     poiD.head.forEach(function(h, k){ txt(L + 6, T + 12 + k * 16, h, k ? '#7c3aed' : '#2563eb', 'start'); });
   }
-  out.push('<g clip-path="url(#cp)">' + cl.join('') + '</g>', ticks.join(''));
+  out.push('<g clip-path="url(#cp)">' + cl.join('') + '</g>');
   var tg = LN.map(function(l){
     var y = Y(l.val), arrow = '';
     if (y < T) { y = T + 9; arrow = '\u25B2 '; } else if (y > T + ph) { y = T + ph - 9; arrow = '\u25BC '; }
-    return {l: l, y: y, t: arrow + (l.tag || l.lab)};
+    return {l: l, y: y, t: arrow + pfmt(l.val)};
   });
   ZS.forEach(function(z){                       // screen se bahar ke zone ka tag (▲ / ▼)
     var yc = Y((z.lo + z.hi) / 2);
-    if (yc < T || yc > T + ph) tg.push({l: {color: z.color}, y: yc < T ? T + 9 : T + ph - 9, t: (yc < T ? '\u25B2 ' : '\u25BC ') + z.short});
+    if (yc < T || yc > T + ph) tg.push({l: {color: z.color}, y: yc < T ? T + 9 : T + ph - 9, t: (yc < T ? '\u25B2 ' : '\u25BC ') + pfmt((z.lo + z.hi) / 2)});
   });
   var ys = spread(tg.map(function(o){ return o.y; }), 15);
-  tg.forEach(function(o, k){
-    out.push('<rect x="' + (L + pw + 2) + '" y="' + f1(ys[k] - 8) + '" width="' + (CFG.R - 4) + '" height="15" rx="4" fill="' + o.l.color + '"/>' +
-             '<text x="' + (L + pw + 2 + (CFG.R - 4) / 2) + '" y="' + f1(ys[k] + 3) + '" font-size="' + (o.t.length > 11 ? 8.3 : 9.5) + '" font-weight="700" fill="#fff" text-anchor="middle">' + o.t + '</text>');
+  ticks.forEach(function(q){                    // sirf price (bina patti): plot ke daayen kinare par, tag ke paas wale chhod do
+    if (tg.some(function(o, k){ return Math.abs(ys[k] - q.y) < 11; })) return;
+    out.push('<text x="' + (L + pw - 4) + '" y="' + f1(q.y + 3) + '" font-size="10" fill="#9ca3af" text-anchor="end" stroke="' + HALO + '" stroke-width="3" paint-order="stroke">' + q.t + '</text>');
+  });
+  tg.forEach(function(o, k){                    // sirf price likha rahega (SPOT / सपोर्ट / वीक R जैसा naam nahi)
+    var tw = 50;
+    out.push('<rect x="' + (L + pw - tw - 2) + '" y="' + f1(ys[k] - 8) + '" width="' + tw + '" height="15" rx="4" fill="' + o.l.color + '" fill-opacity="0.92"/>' +
+             '<text x="' + (L + pw - 2 - tw / 2) + '" y="' + f1(ys[k] + 3) + '" font-size="9.5" font-weight="700" fill="#fff" text-anchor="middle">' + o.t + '</text>');
   });
   for (var k = 0; k < 5; k++) {
     var idx = Math.round(a + span * k / 4 - 0.5);
@@ -3139,7 +3144,7 @@ window.__update = function(p){
 
 
 _CHART_CFG = {
-    "price": {"kind": "price", "W": 440, "H": 1000, "L": 2, "R": 74, "T": 10, "B": 26, "panY": True, "anchorBottom": False},
+    "price": {"kind": "price", "W": 440, "H": 1000, "L": 2, "R": 2, "T": 10, "B": 26, "panY": True, "anchorBottom": False},
     "oi": {"kind": "oi", "W": 440, "H": 354, "L": 32, "R": 6, "T": 70, "B": 34, "panY": False, "anchorBottom": True},
 }
 
@@ -3147,7 +3152,7 @@ _CHART_CFG = {
 def _cfg(kind):
     c = dict(_CHART_CFG[kind])
     c["pw"], c["ph"] = c["W"] - c["L"] - c["R"], c["H"] - c["T"] - c["B"]
-    c["yax"] = [c["L"] + c["pw"], c["W"]] if kind == "price" else [0, c["L"]]
+    c["yax"] = [c["L"] + c["pw"] - 52, c["L"] + c["pw"]] if kind == "price" else [0, c["L"]]
     return c
 
 
