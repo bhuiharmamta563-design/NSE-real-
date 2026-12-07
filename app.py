@@ -1012,12 +1012,12 @@ def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
     if zones:
         add_touch(zones, spot, iv, td)
     f0 = lambda v: f"{v:,.0f}"
-    for sup, word in ((True, "रुकावट"), (False, "सपोर्ट")):
+    for sup, word in ((True, "रुकावट"), (False, "S")):
         for i, z in enumerate(sorted(sides[sup], key=lambda z: abs(sum(z["full"]) / 2 - spot)), 1):
             st_ = {1: "हल्का", 2: "मज़बूत", 3: "बहुत मज़बूत"}.get(len(z["fam"]), "हल्का")
             z["color"] = RED if sup else GREEN
-            z["lab"] = (f"{word} {i} · {f0(z['full'][0])}–{f0(z['full'][1])} · {st_} {'★' * max(len(z['fam']), 1)} ({z['n']} तरीके)"
-                        + (f" · छूने की संभावना {z['prob']:.0f}%" if "prob" in z else ""))
+            z["lab"] = (f"{word} {i} · {f0(z['full'][0])}–{f0(z['full'][1])} · {st_} {'★' * max(len(z['fam']), 1)}"
+                        + (f" {z['prob']:.0f}%" if "prob" in z else ""))
     sides[True].sort(key=lambda z: z["full"][0])                     # upar wale: paas se door
     sides[False].sort(key=lambda z: -z["full"][1])                   # neeche wale: paas se door
     title = "PROB"
@@ -2686,8 +2686,8 @@ var poiOn = false, poiD = null, zonesOff = false, rngD = null, rngOn = true;
 function rangeLines(){                                    // वीकली और 1 दिन का रेजिस्टेंस / सपोर्ट: हर बटन / मोड में दिखता है
   if (!rngD || !rngOn) return [];
   var f = function(v){ return Math.round(v).toLocaleString('en-IN'); }, r = Math.round;
-  var out = [{val: rngD.hi, lab: 'वीकली रेजिस्टेंस ' + f(rngD.hi), tag: 'वीक R ' + r(rngD.hi), color: '#c026d3', dash: '6 4', wk: 1},
-             {val: rngD.lo, lab: 'वीकली सपोर्ट ' + f(rngD.lo), tag: 'वीक S ' + r(rngD.lo), color: '#c026d3', dash: '6 4', wk: 1}];
+  var out = [{val: rngD.hi, lab: 'Weekly Resistance ' + f(rngD.hi), tag: 'वीक R ' + r(rngD.hi), color: '#c026d3', dash: '6 4', wk: 1},
+             {val: rngD.lo, lab: 'Weekly Support ' + f(rngD.lo), tag: 'वीक S ' + r(rngD.lo), color: '#c026d3', dash: '6 4', wk: 1}];
   if (rngD.dhi && rngD.dlo) out.push(
              {val: rngD.dhi, lab: '1 दिन रेजिस्टेंस ' + f(rngD.dhi), tag: 'दिन R ' + r(rngD.dhi), color: '#64748b', dash: '2 4', wk: 1},
              {val: rngD.dlo, lab: '1 दिन सपोर्ट ' + f(rngD.dlo), tag: 'दिन S ' + r(rngD.dlo), color: '#64748b', dash: '2 4', wk: 1});
