@@ -2586,8 +2586,9 @@ var GRID = CFG.dark ? '#263241' : '#eef0f3', HALO = CFG.dark ? '#0e1117' : '#fff
 var D = null, n = 0, sel = -1, touched = false, lastV = null, HINT = info.textContent;
 var DEF = {a: 0, b: 1, lo: 0, hi: 1}, view = {a: 0, b: 1, lo: 0, hi: 1};
 function copyDef(){ return {a: DEF.a, b: DEF.b, lo: DEF.lo, hi: DEF.hi}; }
+function chartKey(sg){ return String(sg).split('|').slice(0, 3).join('|'); }   // inst|tf|src — breach count / zone badlav se chart 'naya' na maana jaye
 function setData(nd){
-  var same = (D !== null) && D.sig === nd.sig;
+  var same = (D !== null) && chartKey(D.sig) === chartKey(nd.sig);
   var prev = {a: view.a, b: view.b, lo: view.lo, hi: view.hi}, oldN = n;
   D = nd; n = D.n;
   DEF = {a: D.defA, b: D.defB, lo: D.lo, hi: D.hi};
