@@ -231,7 +231,7 @@ if not expiry_options:
 st.sidebar.header("Settings")
 expiry_date = st.sidebar.selectbox("Select Expiry Date", expiry_options)
 n_strikes = st.sidebar.slider("ATM ke upar/niche strikes", 5, 30, 10)
-show_summary = st.sidebar.checkbox("Strike ke baad PCR / Zone dikhao", value=True)
+show_summary = st.sidebar.checkbox("Strike ke baad PCR / Zone dikhao", value=False)
 def last_trading_days(n=5):
     """Aaj se shuru karke pichhle n weekdays (holidays ka check nahi)."""
     out, d = [], date.today()
