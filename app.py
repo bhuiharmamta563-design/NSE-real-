@@ -1076,7 +1076,7 @@ def plan_box_html(plans):
     f0 = lambda v: f"{v:,.0f}"
     dk = _dark()
     chip = ("display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:110px;flex:1 1 110px;"
-            "box-sizing:border-box;padding:14px 4px;border-radius:12px;line-height:1.1")
+            "box-sizing:border-box;padding:20px 4px;border-radius:12px;line-height:1.1")
     # (background, border, text): halke tint + patla border + gehra text, taaki rang kam gaadha dikhe
     tone = ({"ent": ("rgba(59,130,246,.20)", "#3b82f6", "#bfdbfe"), "ex": ("rgba(239,68,68,.20)", "#ef4444", "#fecaca"),
              "tg": ("rgba(34,197,94,.20)", "#22c55e", "#bbf7d0")} if dk else
@@ -1086,22 +1086,22 @@ def plan_box_html(plans):
     def one(lbl, val, k):
         bg_, bd_, tx_ = tone[k]
         return (f"<div style='{chip};background:{bg_};border:2px solid {bd_};color:{tx_}'>"
-                f"<span style='font-size:20px;font-weight:800;letter-spacing:.3px'>{lbl}</span>"
-                f"<span style='font-size:54px;font-weight:900'>{val}</span></div>")
+                f"<span style='font-size:22px;font-weight:800;letter-spacing:.3px'>{lbl}</span>"
+                f"<span style='font-size:62px;font-weight:900'>{val}</span></div>")
 
     def row(tag, tcol, row_bg, row_bd, p):
-        pill = (f"<div style='background:{tcol};color:#fff;font-weight:900;font-size:30px;padding:26px 12px;border-radius:12px;"
-                f"min-width:96px;box-sizing:border-box;text-align:center'>{tag}</div>")
+        pill = (f"<div style='background:{tcol};color:#fff;font-weight:900;font-size:34px;padding:34px 14px;border-radius:12px;"
+                f"min-width:110px;box-sizing:border-box;text-align:center'>{tag}</div>")
         if p:
             chips = one("एंट्री", f0(p["ent"]), "ent") + one("एग्जिट", f0(p["sl"]), "ex") + one("टारगेट", f0(p["tg"][0]), "tg")
         else:
             chips = f"<div style='font-size:21px;font-weight:900;color:{'#fff' if dk else tcol}'>—</div>"
         return (f"<div style='display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:{row_bg};border:2px solid {row_bd};"
-                f"border-left:8px solid {row_bd};border-radius:12px;padding:6px 8px;margin-top:6px'>{pill}{chips}</div>")
+                f"border-left:8px solid {row_bd};border-radius:12px;padding:8px 8px;margin-top:6px'>{pill}{chips}</div>")
 
     buy_bg, sell_bg = ("#14532d", "#7f1d1d") if dk else ("#f0fdf4", "#fef2f2")
-    return (row("▲ BUY", "#15803d", buy_bg, "#16a34a", plans.get("BUY"))
-            + row("▼ SELL", "#b91c1c", sell_bg, "#dc2626", plans.get("SELL")))
+    return ("<div style='margin-top:-24px;margin-bottom:6px'>" + row("▲ BUY", "#15803d", buy_bg, "#16a34a", plans.get("BUY"))
+            + row("▼ SELL", "#b91c1c", sell_bg, "#dc2626", plans.get("SELL")) + "</div>")
 
 
 def deep_sources(df, spot, ana, n_strikes, wk=None, day=None):
