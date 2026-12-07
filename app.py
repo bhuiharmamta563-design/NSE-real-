@@ -850,8 +850,9 @@ def method_chart_data(base, zones, title, key):
         col = z.get("color") or ("#be185d" if z["sup"] else "#0f766e")
         a, b = z["full"]
         levels.append({"lo": float(a), "hi": float(b), "color": col, "lab": z.get("lab") or (f"{z['name']}  {num(a)}-{num(b)}" + (f"  ~{z['prob']:.0f}% chhuye" if "prob" in z else "")), "always": 1})
-        if "alpha" in z:
-            levels[-1]["alpha"] = z["alpha"]
+        for k_ in ("alpha", "arrow", "to", "sl", "slot"):
+            if k_ in z:
+                levels[-1][k_] = z[k_]
         if "move" in z and not z.get("lab"):
             m = z["move"]
             arrow = "▲" if m["diff"] > 0 else "▼"
@@ -1020,7 +1021,7 @@ def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
     sides[True].sort(key=lambda z: z["full"][0])                     # upar wale: paas se door
     sides[False].sort(key=lambda z: -z["full"][1])                   # neeche wale: paas se door
     title = "PROB"
-    p16 = p84 = None
+    p16 = p84 = pu = None
     if dens:
         K, f, cdf, h = dens["K"], dens["f"], dens["cdf"], dens["h"]
         p16, p50, p84 = (float(np.interp(q, cdf, K)) for q in (0.16, 0.5, 0.84))
@@ -1034,10 +1035,9 @@ def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
                  + ("" if dens["cover"] >= 0.7 else " (chain chhoti, andaza)"))
     # ---- Entry / SL / Target (zone ke levels se; salaah nahi) ----
     buf = max(spot * 0.0005, 8.0)
-    def line(nm, price, col, lab):
-        zones.append({"name": nm, "sup": False, "full": (float(price), float(price)), "color": col, "alpha": 0.9, "lab": lab})
+    plans = {}
     dem = [z for z in sides[False] if z["full"][1] <= spot + buf]      # spot ke neeche / paas ke support
-    sup = [z for z in sides[True] if z["full"][0] >= spot - buf]
+    sup_ = [z for z in sides[True] if z["full"][0] >= spot - buf]
     if dem:
         z = max(dem, key=lambda z: (len(z["fam"]), z["n"], z["full"][1]))   # sabse majboot support
         ent, sl = min(z["full"][1], spot), z["full"][0] - buf
@@ -1045,21 +1045,43 @@ def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
         if not tg and p84:
             tg = [p84]
         if tg and ent > sl:
-            rr = (tg[0] - ent) / (ent - sl)
-            line("BUY ENTRY", ent, "#2563eb", f"🟦 BUY एंट्री {f0(ent)} (सपोर्ट से)")
-            line("BUY SL", sl, "#b91c1c", f"⛔ BUY SL {f0(sl)} (यहाँ टूटे तो निकलो)")
-            line("BUY TARGET", tg[0], "#15803d", f"🎯 BUY टारगेट {f0(tg[0])}" + (f" · अगला {f0(tg[1])}" if len(tg) > 1 else "") + f" · जोखिम:फ़ायदा 1:{rr:.1f}" + ("" if rr >= 1 else " (कम)"))
-    if sup:
-        z = max(sup, key=lambda z: (len(z["fam"]), z["n"], -z["full"][0]))
+            plans["BUY"] = {"ent": ent, "sl": sl, "tg": tg, "rr": (tg[0] - ent) / (ent - sl), "wait": spot - ent}
+    if sup_:
+        z = max(sup_, key=lambda z: (len(z["fam"]), z["n"], -z["full"][0]))
         ent, sl = max(z["full"][0], spot), z["full"][1] + buf
         tg = sorted((x["full"][1] for x in sides[False] if x["full"][1] < ent), reverse=True)
         if not tg and p16:
             tg = [p16]
         if tg and sl > ent:
-            rr = (ent - tg[0]) / (sl - ent)
-            line("SELL ENTRY", ent, "#7c3aed", f"🟪 SELL एंट्री {f0(ent)} (रुकावट से)")
-            line("SELL SL", sl, "#b91c1c", f"⛔ SELL SL {f0(sl)} (यहाँ ऊपर टिके तो निकलो)")
-            line("SELL TARGET", tg[0], "#15803d", f"🎯 SELL टारगेट {f0(tg[0])}" + (f" · अगला {f0(tg[1])}" if len(tg) > 1 else "") + f" · जोखिम:फ़ायदा 1:{rr:.1f}" + ("" if rr >= 1 else " (कम)"))
+            plans["SELL"] = {"ent": ent, "sl": sl, "tg": tg, "rr": (ent - tg[0]) / (sl - ent), "wait": ent - spot}
+    # kis taraf: jahan jokhim:fayda behtar; expiry ki sambhavna (ऊपर/neeche) ka jhukav saath dekhte hain
+    best, why = None, "कोई साफ़ तरफ़ नहीं"
+    if plans:
+        tilt = None
+        if dens:
+            tilt = "BUY" if pu >= 55 else ("SELL" if pu <= 45 else None)
+        sc = {k: v["rr"] * (1.25 if tilt == k else (0.8 if tilt and tilt != k else 1.0)) for k, v in plans.items()}
+        order = sorted(sc, key=lambda k: -sc[k])
+        if len(order) == 1 or sc[order[0]] >= sc[order[1]] * 1.1:
+            best = order[0]
+            why = f"सुझाव: {best} (जोखिम:फ़ायदा 1:{plans[best]['rr']:.1f})" + ("" if plans[best]["rr"] >= 1 else " – फ़ायदा कम, रुकना बेहतर")
+        else:
+            why = "दोनों तरफ़ बराबर – भाव ज़ोन पर आने का इंतज़ार"
+    title = f"{why} · " + title
+    def line(nm, price, col, lab, **kw):
+        zones.append({"name": nm, "sup": False, "full": (float(price), float(price)), "color": col, "alpha": 0.9, "lab": lab, **kw})
+    for slot, (side, col, up_) in enumerate((("BUY", "#16a34a", "up"), ("SELL", "#dc2626", "down"))):
+        pl = plans.get(side)
+        if not pl:
+            continue
+        star = "⭐ " if side == best else ""
+        wait = ("अभी (भाव ज़ोन में है)" if pl["wait"] < 1 else f"भाव यहाँ आने पर, spot से {pl['wait']:,.0f} पॉइंट {'नीचे' if side == 'BUY' else 'ऊपर'}")
+        verb = "खरीदें" if side == "BUY" else "बेचें"
+        line(f"{side} ENTRY", pl["ent"], col, f"{star}{'▲' if side == 'BUY' else '▼'} {side} एंट्री {f0(pl['ent'])} · {wait} {verb}",
+             arrow=up_, to=pl["tg"][0], sl=pl["sl"], slot=slot)
+        line(f"{side} SL", pl["sl"], "#b91c1c", f"⛔ {side} SL {f0(pl['sl'])} · यहाँ {'टूटे' if side == 'BUY' else 'ऊपर टिके'} तो निकलो")
+        line(f"{side} TARGET", pl["tg"][0], "#15803d", f"🎯 {side} टारगेट {f0(pl['tg'][0])}" + (f" · अगला {f0(pl['tg'][1])}" if len(pl["tg"]) > 1 else "")
+             + f" · जोखिम:फ़ायदा 1:{pl['rr']:.1f}" + ("" if pl["rr"] >= 1 else " (कम)"))
     return zones, title
 
 
@@ -2738,9 +2760,17 @@ function liqLabels(cl, Y){
   }
   var up = D.lq.levels.filter(function(z){ return z.lo > view.hi; });
   var dn = D.lq.levels.filter(function(z){ return z.hi < view.lo; });
+  function ahead(x, yTip, dir, col){ cl.push('<path d="M' + f1(x) + ' ' + f1(yTip) + ' L' + f1(x - 5) + ' ' + f1(yTip - dir * 10) + ' L' + f1(x + 5) + ' ' + f1(yTip - dir * 10) + ' Z" fill="' + col + '"/>'); }
+  function aconn(x, yA, yB, col){ cl.push('<line x1="' + f1(x) + '" x2="' + f1(x) + '" y1="' + f1(yA) + '" y2="' + f1(yB) + '" stroke="' + col + '" stroke-width="2.4"/>'); ahead(x, yB, yB > yA ? 1 : -1, col); }
   D.lq.levels.forEach(function(z){                        // zoom karke view mein aaye to line / patti
     if (z.lo > view.hi || z.hi < view.lo || !(z.always || z.lo > D.lq.dhi || z.hi < D.lq.dlo)) return;
     var y1 = Y(z.hi), y2 = Y(z.lo);
+    if (z.arrow) {                                        // BUY ▲ / SELL ▼ : entry se target (hara) aur SL (laal) ki taraf teer
+      var sx = L + pw - 22 - (z.slot || 0) * 48, up = z.arrow === 'up';
+      if (z.to !== undefined) aconn(sx, y2, Y(z.to), '#15803d');
+      if (z.sl !== undefined) aconn(sx - 15, y2, Y(z.sl), '#b91c1c');
+      cl.push('<path d="M' + f1(sx) + ' ' + f1(y2 + (up ? -9 : 9)) + ' L' + f1(sx - 8) + ' ' + f1(y2 + (up ? 5 : -5)) + ' L' + f1(sx + 8) + ' ' + f1(y2 + (up ? 5 : -5)) + ' Z" fill="' + z.color + '" stroke="#fff" stroke-width="1"/>');
+    }
     cl.push('<rect x="' + L + '" y="' + f1(y1) + '" width="' + pw + '" height="' + f1(Math.max(y2 - y1, 1.6)) + '" fill="' + z.color + '" fill-opacity="' + (z.alpha !== undefined ? z.alpha : (z.hi > z.lo ? 0.25 : 0.9)) + '"/>');
     chip(L + 6, y1 - 3, z.lab, z.color);
   });
