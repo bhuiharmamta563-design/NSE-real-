@@ -3105,6 +3105,7 @@ if (window.ResizeObserver) {                              // buttons nayi line m
 var zaList = [], zaOpen = false;
 function paintAlerts(){
   var za = document.getElementById('zal'); if (!za) return;
+  za.style.height = (zaOpen && zaList.length > 1) ? '' : '26px';   // fixed height: chart ki H kabhi na badle
   var show = zaOpen ? zaList : zaList.slice(0, 1);
   za.innerHTML = show.map(function(a, i){
     var c = {broke: ['#fee2e2', '#b91c1c'], 'in': ['#ffedd5', '#c2410c'], near: ['#fef9c3', '#a16207']}[a.kind];
@@ -3187,7 +3188,7 @@ def _zoom_shell_html_base(kind):
         "#oc:fullscreen .btns button,#oc:-webkit-full-screen .btns button{padding:2px 6px;font-size:10px}"
         ".btns button.g{background:#475569;padding:3px 7px}"
         ".btns button:active{opacity:.8}"
-        "#info{font-size:11px;color:#334155;min-height:16px;padding:4px 10px 4px 10px;line-height:1.35}#info:empty{display:none}"
+        "#zal{height:26px;overflow:hidden}#info{font-size:11px;color:#334155;min-height:16px;padding:4px 10px 4px 10px;line-height:1.35}#info:empty{display:none}"
         "#wait{font-size:13px;color:#6b7280;padding:14px 10px}"
         "#stage{position:relative;line-height:0;user-select:none;-webkit-user-select:none}"
         ".ov{position:absolute}"
