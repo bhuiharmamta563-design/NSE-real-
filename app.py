@@ -1077,11 +1077,15 @@ def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
         star = "⭐ " if side == best else ""
         wait = ("अभी (भाव ज़ोन में है)" if pl["wait"] < 1 else f"भाव यहाँ आने पर, spot से {pl['wait']:,.0f} पॉइंट {'नीचे' if side == 'BUY' else 'ऊपर'}")
         verb = "खरीदें" if side == "BUY" else "बेचें"
-        line(f"{side} ENTRY", pl["ent"], col, f"{star}{'▲' if side == 'BUY' else '▼'} {side} एंट्री {f0(pl['ent'])} · {wait} {verb}",
+        line(f"{side} ENTRY", pl["ent"], col, f"{star}{'▲' if side == 'BUY' else '▼'} {side} ENTRY (एंट्री) {f0(pl['ent'])} · {wait} {verb}",
              arrow=up_, to=pl["tg"][0], sl=pl["sl"], slot=slot)
-        line(f"{side} SL", pl["sl"], "#b91c1c", f"⛔ {side} SL {f0(pl['sl'])} · यहाँ {'टूटे' if side == 'BUY' else 'ऊपर टिके'} तो निकलो")
-        line(f"{side} TARGET", pl["tg"][0], "#15803d", f"🎯 {side} टारगेट {f0(pl['tg'][0])}" + (f" · अगला {f0(pl['tg'][1])}" if len(pl["tg"]) > 1 else "")
+        line(f"{side} SL", pl["sl"], "#b91c1c", f"⛔ {side} EXIT / SL (एग्जिट) {f0(pl['sl'])} · यहाँ {'टूटे' if side == 'BUY' else 'ऊपर टिके'} तो निकलो")
+        line(f"{side} TARGET", pl["tg"][0], "#15803d", f"🎯 {side} TARGET (टारगेट) {f0(pl['tg'][0])}" + (f" · अगला {f0(pl['tg'][1])}" if len(pl["tg"]) > 1 else "")
              + f" · जोखिम:फ़ायदा 1:{pl['rr']:.1f}" + ("" if pl["rr"] >= 1 else " (कम)"))
+    # साफ़ सारांश (title में): एंट्री | एग्जिट | टारगेट
+    _sm = " ‖ ".join(f"{k}: एंट्री {f0(v['ent'])} | एग्जिट {f0(v['sl'])} | टारगेट {f0(v['tg'][0])}" for k, v in plans.items())
+    if _sm:
+        title = _sm + " · " + title
     return zones, title
 
 
