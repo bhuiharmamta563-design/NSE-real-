@@ -849,8 +849,10 @@ def method_chart_data(base, zones, title, key):
     for z in zones:
         col = z.get("color") or ("#be185d" if z["sup"] else "#0f766e")
         a, b = z["full"]
-        levels.append({"lo": float(a), "hi": float(b), "color": col, "lab": f"{z['name']}  {num(a)}-{num(b)}" + (f"  ~{z['prob']:.0f}% chhuye" if "prob" in z else ""), "always": 1})
-        if "move" in z:
+        levels.append({"lo": float(a), "hi": float(b), "color": col, "lab": z.get("lab") or (f"{z['name']}  {num(a)}-{num(b)}" + (f"  ~{z['prob']:.0f}% chhuye" if "prob" in z else "")), "always": 1})
+        if "alpha" in z:
+            levels[-1]["alpha"] = z["alpha"]
+        if "move" in z and not z.get("lab"):
             m = z["move"]
             arrow = "▲" if m["diff"] > 0 else "▼"
             size = num(abs(m["diff"]))
@@ -989,41 +991,75 @@ def implied_density(df, spot, T):
 
 def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
     """🎲 PROB: zone ka score alag-alag 'parivaar' se (volatility / positioning / price), sambhavna option prices se.
-    Wapas: (zones, title)."""
+    Saath mein BUY / SELL ka Entry - SL - Target. Wapas: (zones, title)."""
     import numpy as np
     spot = float(spot)
     fams = {"VOL": {"G-IV", "G-STR", "G-Δ", "WK", "DAY", "M2", "IVx"},
             "POS": {"OI", "OIΔ", "PCR", "PIN", "FLIP", "G-Γ"},
             "PX": {"LIQ", "VI", "M1"}}
-    fam_hi = {"VOL": "vol", "POS": "OI", "PX": "price"}
     dens = implied_density(df, spot, years_to_expiry(expiry_date))
-    pabove = (lambda x: float(1 - np.interp(x, dens["K"], dens["cdf"], left=0.0, right=1.0))) if dens else None
     raw = build_combo(df, spot, ana, n_strikes, c5, extra=extra, total=16, min_n=2, word_pre="PROB ", keep=8)
-    zones = []
-    for sup, word in ((True, "SUPPLY"), (False, "DEMAND")):
+    RED, GREEN = "#dc2626", "#16a34a"
+    zones, sides = [], {True: [], False: []}
+    for sup in (True, False):
         side = [z for z in raw if z["sup"] == sup]
         for z in side:
             z["fam"] = [f for f, names in fams.items() if names & set(z["who"])]
         side.sort(key=lambda z: (-len(z["fam"]), -z["n"], abs(sum(z["full"]) / 2 - spot)))
-        for i, z in enumerate(side[:3], 1):
-            ftxt = "+".join(fam_hi[f] for f in z["fam"]) or "-"
-            z["name"] = f"PROB {word} {i}  {'★' * len(z['fam'])}{len(z['fam'])}/3 parivaar ({ftxt}) · {z['n']} tarike"
-            if pabove:
-                lo_, hi_ = z["full"]
-                z["name"] += (f" · expiry par upar {100 * pabove(hi_):.0f}%" if sup else f" · expiry par niche {100 * (1 - pabove(lo_)):.0f}%")
-            zones.append(z)
+        sides[sup] = side[:3]
+        zones += side[:3]
     if zones:
         add_touch(zones, spot, iv, td)
+    f0 = lambda v: f"{v:,.0f}"
+    for sup, word in ((True, "रुकावट"), (False, "सपोर्ट")):
+        for i, z in enumerate(sorted(sides[sup], key=lambda z: abs(sum(z["full"]) / 2 - spot)), 1):
+            st_ = {1: "हल्का", 2: "मज़बूत", 3: "बहुत मज़बूत"}.get(len(z["fam"]), "हल्का")
+            z["color"] = RED if sup else GREEN
+            z["lab"] = (f"{word} {i} · {f0(z['full'][0])}–{f0(z['full'][1])} · {st_} {'★' * max(len(z['fam']), 1)} ({z['n']} तरीके)"
+                        + (f" · छूने की संभावना {z['prob']:.0f}%" if "prob" in z else ""))
+    sides[True].sort(key=lambda z: z["full"][0])                     # upar wale: paas se door
+    sides[False].sort(key=lambda z: -z["full"][1])                   # neeche wale: paas se door
     title = "PROB"
+    p16 = p84 = None
     if dens:
         K, f, cdf, h = dens["K"], dens["f"], dens["cdf"], dens["h"]
         p16, p50, p84 = (float(np.interp(q, cdf, K)) for q in (0.16, 0.5, 0.84))
         pk = float(K[int(np.argmax(f))])
-        pu = 100 * pabove(spot)
-        zones.append({"name": "68% BAND", "sup": False, "full": (p16, p84), "color": "#2563eb"})
-        zones.append({"name": "PEAK (sabse zyada sambhavna)", "sup": False, "full": (pk - h / 2, pk + h / 2), "color": "#7c3aed"})
-        title = (f"PROB · expiry par ऊपर {pu:.0f}% / नीचे {100 - pu:.0f}% · 68% band {p16:.0f}-{p84:.0f} · median {p50:.0f}"
+        pu = 100 * float(1 - np.interp(spot, K, cdf, left=0.0, right=1.0))
+        zones.append({"name": "68% BAND", "sup": False, "full": (p16, p84), "color": "#60a5fa", "alpha": 0.07,
+                      "lab": f"68% दायरा · expiry पर भाव यहीं रहने की संभावना 68% · {f0(p16)}–{f0(p84)}"})
+        zones.append({"name": "PEAK", "sup": False, "full": (pk - h / 2, pk + h / 2), "color": "#d97706", "alpha": 0.12,
+                      "lab": f"सबसे संभावित भाव · {f0(pk - h / 2)}–{f0(pk + h / 2)}"})
+        title = (f"PROB · expiry पर भाव ऊपर {pu:.0f}% / नीचे {100 - pu:.0f}% · 68% दायरा {f0(p16)}–{f0(p84)} · बीच का भाव {f0(p50)}"
                  + ("" if dens["cover"] >= 0.7 else " (chain chhoti, andaza)"))
+    # ---- Entry / SL / Target (zone ke levels se; salaah nahi) ----
+    buf = max(spot * 0.0005, 8.0)
+    def line(nm, price, col, lab):
+        zones.append({"name": nm, "sup": False, "full": (float(price), float(price)), "color": col, "alpha": 0.9, "lab": lab})
+    dem = [z for z in sides[False] if z["full"][1] <= spot + buf]      # spot ke neeche / paas ke support
+    sup = [z for z in sides[True] if z["full"][0] >= spot - buf]
+    if dem:
+        z = max(dem, key=lambda z: (len(z["fam"]), z["n"], z["full"][1]))   # sabse majboot support
+        ent, sl = min(z["full"][1], spot), z["full"][0] - buf
+        tg = sorted(x["full"][0] for x in sides[True] if x["full"][0] > ent)
+        if not tg and p84:
+            tg = [p84]
+        if tg and ent > sl:
+            rr = (tg[0] - ent) / (ent - sl)
+            line("BUY ENTRY", ent, "#2563eb", f"🟦 BUY एंट्री {f0(ent)} (सपोर्ट से)")
+            line("BUY SL", sl, "#b91c1c", f"⛔ BUY SL {f0(sl)} (यहाँ टूटे तो निकलो)")
+            line("BUY TARGET", tg[0], "#15803d", f"🎯 BUY टारगेट {f0(tg[0])}" + (f" · अगला {f0(tg[1])}" if len(tg) > 1 else "") + f" · जोखिम:फ़ायदा 1:{rr:.1f}" + ("" if rr >= 1 else " (कम)"))
+    if sup:
+        z = max(sup, key=lambda z: (len(z["fam"]), z["n"], -z["full"][0]))
+        ent, sl = max(z["full"][0], spot), z["full"][1] + buf
+        tg = sorted((x["full"][1] for x in sides[False] if x["full"][1] < ent), reverse=True)
+        if not tg and p16:
+            tg = [p16]
+        if tg and sl > ent:
+            rr = (ent - tg[0]) / (sl - ent)
+            line("SELL ENTRY", ent, "#7c3aed", f"🟪 SELL एंट्री {f0(ent)} (रुकावट से)")
+            line("SELL SL", sl, "#b91c1c", f"⛔ SELL SL {f0(sl)} (यहाँ ऊपर टिके तो निकलो)")
+            line("SELL TARGET", tg[0], "#15803d", f"🎯 SELL टारगेट {f0(tg[0])}" + (f" · अगला {f0(tg[1])}" if len(tg) > 1 else "") + f" · जोखिम:फ़ायदा 1:{rr:.1f}" + ("" if rr >= 1 else " (कम)"))
     return zones, title
 
 
@@ -2705,7 +2741,7 @@ function liqLabels(cl, Y){
   D.lq.levels.forEach(function(z){                        // zoom karke view mein aaye to line / patti
     if (z.lo > view.hi || z.hi < view.lo || !(z.always || z.lo > D.lq.dhi || z.hi < D.lq.dlo)) return;
     var y1 = Y(z.hi), y2 = Y(z.lo);
-    cl.push('<rect x="' + L + '" y="' + f1(y1) + '" width="' + pw + '" height="' + f1(Math.max(y2 - y1, 1.6)) + '" fill="' + z.color + '" fill-opacity="' + (z.hi > z.lo ? 0.25 : 0.9) + '"/>');
+    cl.push('<rect x="' + L + '" y="' + f1(y1) + '" width="' + pw + '" height="' + f1(Math.max(y2 - y1, 1.6)) + '" fill="' + z.color + '" fill-opacity="' + (z.alpha !== undefined ? z.alpha : (z.hi > z.lo ? 0.25 : 0.9)) + '"/>');
     chip(L + 6, y1 - 3, z.lab, z.color);
   });
   var hu = box(up, (MODE === 'liq' ? 'Chart ke upar (price yahan tak nahi pahucha):' : 'Chart ke upar:'), true);
