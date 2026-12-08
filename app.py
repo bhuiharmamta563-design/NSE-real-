@@ -1193,9 +1193,10 @@ def plan_box_html(plans):
                 f"<span style='font-size:40px;font-weight:900'>{val}</span></div>")
 
     def row(tag, tcol, row_bg, row_bd, p, num=""):
-        sub = f"<div style='font-size:16px;font-weight:800;margin-top:2px'>{num}</div>" if num else ""
-        pill = (f"<div style='background:{tcol};color:#fff;font-weight:900;font-size:24px;padding:18px 10px;border-radius:12px;"
-                f"min-width:80px;box-sizing:border-box;text-align:center'>{tag}{sub}</div>")
+        sub = (f"<div style='background:#fff;color:{tcol};font-size:clamp(17px,2.5vw,22px);font-weight:900;margin-top:8px;padding:5px 6px;"
+               f"border-radius:8px'>{num}</div>") if num else ""
+        pill = (f"<div style='background:{tcol};color:#fff;font-weight:900;font-size:clamp(22px,3.4vw,30px);line-height:1.2;padding:12px 6px;border-radius:12px;"
+                f"min-width:clamp(92px,14vw,130px);flex:0 0 auto;white-space:nowrap;box-sizing:border-box;text-align:center'>{tag}{sub}</div>")
         if p:
             chips = one("एंट्री", f0(p["ent"]), "ent") + one("एग्जिट", f0(p["sl"]), "ex") + one("टारगेट", f0(p["tg"][0]), "tg")
         else:
