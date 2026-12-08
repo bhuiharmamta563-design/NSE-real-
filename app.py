@@ -1091,6 +1091,89 @@ def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
     return zones, title, plans
 
 
+def plans_from_zones(zs, spot, lo_t=None, hi_t=None):
+    """Kisi bhi tarike ke zones se BUY / SELL (entry, exit=SL, target). zs: [{sup, full:(lo,hi), s:taakat}].
+    PROB wale plan jaisa hi rule: neeche ke support se BUY, upar ke resistance se SELL; target samne wale zone par."""
+    spot = float(spot)
+    buf = max(spot * 0.0005, 8.0)
+    sides = {True: [z for z in zs if z["sup"]], False: [z for z in zs if not z["sup"]]}
+    dem = [z for z in sides[False] if z["full"][1] <= spot + buf]
+    sup_ = [z for z in sides[True] if z["full"][0] >= spot - buf]
+
+    def _buy(z):
+        ent, sl = min(z["full"][1], spot), z["full"][0] - buf
+        tg = sorted(x["full"][0] for x in sides[True] if x["full"][0] > ent)
+        if not tg and hi_t:
+            tg = [hi_t]
+        if tg and ent > sl:
+            return {"ent": ent, "sl": sl, "tg": tg, "rr": (tg[0] - ent) / (ent - sl)}
+        return None
+
+    def _sell(z):
+        ent, sl = max(z["full"][0], spot), z["full"][1] + buf
+        tg = sorted((x["full"][1] for x in sides[False] if x["full"][1] < ent), reverse=True)
+        if not tg and lo_t:
+            tg = [lo_t]
+        if tg and sl > ent:
+            return {"ent": ent, "sl": sl, "tg": tg, "rr": (ent - tg[0]) / (sl - ent)}
+        return None
+
+    def _top2(cands, mk, key):
+        out = []
+        for z in sorted(cands, key=key, reverse=True):
+            pl = mk(z)
+            if pl and all(abs(pl["ent"] - q["ent"]) >= buf for q in out):
+                out.append(pl)
+            if len(out) == 2:
+                break
+        return out
+
+    plans = {}
+    b2 = _top2(dem, _buy, lambda z: (z.get("s", 1), z["full"][1]))
+    if b2:
+        plans["BUY"] = dict(b2[0], alt=(b2[1] if len(b2) > 1 else None))
+    s2 = _top2(sup_, _sell, lambda z: (z.get("s", 1), -z["full"][0]))
+    if s2:
+        plans["SELL"] = dict(s2[0], alt=(s2[1] if len(s2) > 1 else None))
+    return plans
+
+
+def confluence_plans(all_plans, spot):
+    """Sab tarikon ke plan milao: jahan 2+ alag tarikon ki ENTRY paas-paas ho wahi Confluence (entry/exit/target = beech ka bhaav)."""
+    import statistics as _st
+    spot = float(spot)
+    tol = max(spot * 0.001, 15.0)
+    out = {}
+    for side in ("BUY", "SELL"):
+        items = []
+        for m, pl in all_plans.items():
+            p = (pl or {}).get(side)
+            for q in ([p, p.get("alt")] if p else []):
+                if q:
+                    items.append((q["ent"], m, q))
+        items.sort(key=lambda x: x[0])
+        clusters, cur = [], []
+        for it in items:
+            if cur and it[0] - cur[0][0] > tol:
+                clusters.append(cur)
+                cur = []
+            cur.append(it)
+        if cur:
+            clusters.append(cur)
+        res = []
+        for cl in clusters:
+            ms = {m for _, m, _ in cl}
+            if len(ms) < 2:
+                continue
+            res.append({"ent": _st.median(q["ent"] for _, _, q in cl), "sl": _st.median(q["sl"] for _, _, q in cl),
+                        "tg": [_st.median(q["tg"][0] for _, _, q in cl)], "n": len(ms),
+                        "note": f"{len(ms)}/{len(all_plans)} मिले", "alt": None})
+        res.sort(key=lambda r: (-r["n"], abs(r["ent"] - spot)))
+        if res:
+            out[side] = dict(res[0], alt=(res[1] if len(res) > 1 else None))
+    return out
+
+
 def plan_box_html(plans):
     """PROB view: Chart ke upar BUY aur SELL plan, bold aur halke rang mein (entry = neela, exit = laal, target = hara)."""
     f0 = lambda v: f"{v:,.0f}"
@@ -1123,9 +1206,10 @@ def plan_box_html(plans):
     buy_bg, sell_bg = ("#14532d", "#7f1d1d") if dk else ("#f0fdf4", "#fef2f2")
     def rows(tag, tcol, bg, bd, p):
         alt = p.get("alt") if p else None
-        if not alt:
+        if not alt and not (p and p.get("note")):
             return row(tag, tcol, bg, bd, p)
-        return row(tag, tcol, bg, bd, p, "#1") + row(tag, tcol, bg, bd, alt, "#2")
+        return (row(tag, tcol, bg, bd, p, p.get("note") or "#1")
+                + (row(tag, tcol, bg, bd, alt, alt.get("note") or "#2") if alt else ""))
 
     return (rows("▲ BUY", "#15803d", buy_bg, "#16a34a", plans.get("BUY"))
             + rows("▼ SELL", "#b91c1c", sell_bg, "#dc2626", plans.get("SELL")))
@@ -4160,11 +4244,21 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     # Smooth chart: har refresh par yeh box kuch der khali hota tha aur chart upar-neeche koodta tha.
     # Isliye pichhla box turant dikha dete hain, naya bante hi badal dete hain (jagah kabhi khali nahi hoti).
     _plan_key = (inst_name, str(chart_day))
+    _PM = ["⭐ Confluence", "📈 Price", "Δ GREEK", "🎲 PROB", "🧠 DEEP"]
+    _pm = st.radio("Entry / Exit / Target kis tarike se", _PM, index=3, horizontal=True, key="plan_method")
     _plan_old = st.session_state.get("_plan_cache")
-    _plan_box = st.empty()          # PROB view ka BUY / SELL plan yahin dikhega (trend line hata di gayi)
-    if _plan_old and _plan_old[0] == _plan_key:
-        _plan_box.markdown(_plan_old[1], unsafe_allow_html=True)
+    _plan_box = st.empty()          # BUY / SELL plan yahin dikhega (chuna hua tarika)
+    if _plan_old and _plan_old[0] == _plan_key and _pm in _plan_old[1]:
+        _plan_box.markdown(_plan_old[1][_pm], unsafe_allow_html=True)
     _plan_new = False
+    _all_plans = {}
+    try:                            # 📈 Price: option-chain ke Volume / OI wale supply-demand zone
+        _pz_ = [{"sup": z["side"] == "supply", "full": (float(z["low"]), float(z["high"])), "s": float(z.get("pct", 0))}
+                for z in (ana.get("zones") or [])]
+        if _pz_:
+            _all_plans["Price"] = plans_from_zones(_pz_, spot)
+    except Exception:
+        pass
     components.html(zoom_shell_html("price", "-main"), height=height, scrolling=True)
     # mode sirf tab bhejें jab badle, warna page refresh par chart apne aap price mode mein wapas chala jata
     _prev_mode = st.session_state.get("_cmode")
@@ -4205,25 +4299,54 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             add_touch(_mega, float(spot), _iv, trading_days_to(expiry_date))
             _mg = method_chart_data(_liq, _mega, f"MEGA · sab 9 tarike · {_day:%d %b}", "mg")
             add_touch(_gz, float(spot), _iv, trading_days_to(expiry_date))
+            try:                                          # Δ GREEK ka alag plan
+                _gp = plans_from_zones([{"sup": z["sup"], "full": z["full"], "s": (3 if z["name"].startswith("PAKKI") else 1)}
+                                        for z in _gz], spot)
+                if _gp:
+                    _all_plans["GREEK"] = _gp
+            except Exception:
+                pass
             _gk = method_chart_data(_liq, _gz, f"GREEK range · expiry tak {trading_days_to(expiry_date)} din · {_day:%d %b}", "gk")
             try:                                          # 🧠 DEEP: Greeks + Pin + OI badlav + IV + Liquidity + PCR + वीकली / 1 दिन range
                 _dx, _dinfo = deep_sources(df, float(spot), ana, n_strikes, (float(_q["lo"]), float(_q["hi"])) if _q else None, _dr)
                 _dextra = _extra + _dx
                 _deep = build_combo(df, spot, ana, n_strikes, _c5, extra=_dextra, total=16, min_n=3, word_pre="DEEP ", keep=3)
                 add_touch(_deep, float(spot), _iv, trading_days_to(expiry_date))
+                try:                                      # 🧠 DEEP ka alag plan
+                    _dpl = plans_from_zones([{"sup": z["sup"], "full": z["full"], "s": z["n"]} for z in _deep], spot)
+                    if _dpl:
+                        _all_plans["DEEP"] = _dpl
+                except Exception:
+                    pass
                 _dp = method_chart_data(_liq, _deep, deep_title(_dinfo, 16) + f" · {_day:%d %b}", "dp")
                 _pz, _ptitle, _pplans = prob_view(df, spot, ana, n_strikes, _dextra, _c5, _iv, trading_days_to(expiry_date))
                 if _pplans:
-                    _plan_html = plan_box_html(_pplans)
-                    _plan_box.markdown(_plan_html, unsafe_allow_html=True)
-                    st.session_state["_plan_cache"] = (_plan_key, _plan_html)
-                    _plan_new = True
+                    _all_plans["PROB"] = _pplans
                 if _pz:
                     _pb = method_chart_data(_liq, _pz, _ptitle + f" · {_day:%d %b}", "pb")
             except Exception as _e2:
                 st.caption(f"DEEP / PROB view nahi bana: {_e2}")
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
+    try:                               # chune hue tarike ka plan dikhao (Confluence = sab tarikon ka milan)
+        _htmls = {}
+        for _k, _lbl in (("Price", _PM[1]), ("GREEK", _PM[2]), ("PROB", _PM[3]), ("DEEP", _PM[4])):
+            if _all_plans.get(_k):
+                _htmls[_lbl] = plan_box_html(_all_plans[_k])
+        _conf = confluence_plans(_all_plans, spot) if len(_all_plans) >= 2 else {}
+        _htmls[_PM[0]] = plan_box_html(_conf) if _conf else (
+            "<div style='padding:14px;border-radius:12px;border:2px solid #94a3b8;font-weight:800;font-size:18px'>"
+            f"⭐ अभी कोई Confluence नहीं – {len(_all_plans)} तरीकों की entry अलग-अलग जगह हैं, रुकना बेहतर।</div>")
+        if _pm in _htmls:
+            _plan_box.markdown(_htmls[_pm], unsafe_allow_html=True)
+            _plan_new = True
+        elif _all_plans:
+            _plan_box.markdown(f"<div style='padding:14px;font-weight:800'>{_pm}: अभी इस तरीके से plan नहीं बना।</div>", unsafe_allow_html=True)
+            _plan_new = True
+        if _htmls:
+            st.session_state["_plan_cache"] = (_plan_key, _htmls)
+    except Exception as _e3:
+        st.caption(f"Plan box nahi bana: {_e3}")
     if not _plan_new:                  # is baar plan nahi bana to purana box hata do (pehle jaisa hi)
         _plan_box.empty()
         st.session_state.pop("_plan_cache", None)
