@@ -4245,6 +4245,22 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     # Isliye pichhla box turant dikha dete hain, naya bante hi badal dete hain (jagah kabhi khali nahi hoti).
     _plan_key = (inst_name, str(chart_day))
     _PM = ["⭐ Confluence", "📈 Price", "Δ GREEK", "🎲 PROB", "🧠 DEEP"]
+    st.markdown(
+        "<span id='plan_marker'></span><style>"
+        ".st-key-plan_method label p,"
+        "div[data-testid='stElementContainer']:has(#plan_marker)+div[data-testid='stElementContainer'] label p,"
+        "div.element-container:has(#plan_marker)+div.element-container label p"
+        "{font-size:22px !important;font-weight:800 !important;line-height:1.2 !important;}"
+        ".st-key-plan_method label,"
+        "div[data-testid='stElementContainer']:has(#plan_marker)+div[data-testid='stElementContainer'] label,"
+        "div.element-container:has(#plan_marker)+div.element-container label"
+        "{padding:8px 14px !important;border:2px solid rgba(128,128,128,.45);border-radius:12px;margin:3px 4px 3px 0 !important;}"
+        ".st-key-plan_method label:has(input:checked),"
+        "div[data-testid='stElementContainer']:has(#plan_marker)+div[data-testid='stElementContainer'] label:has(input:checked),"
+        "div.element-container:has(#plan_marker)+div.element-container label:has(input:checked)"
+        "{background:rgba(59,130,246,.22);border-color:#3b82f6;}"
+        ".st-key-plan_method > div > label p{font-size:20px !important;}"
+        "</style>", unsafe_allow_html=True)
     _pm = st.radio("Entry / Exit / Target kis tarike se", _PM, index=3, horizontal=True, key="plan_method")
     _plan_old = st.session_state.get("_plan_cache")
     _plan_box = st.empty()          # BUY / SELL plan yahin dikhega (chuna hua tarika)
