@@ -1038,22 +1038,42 @@ def prob_view(df, spot, ana, n_strikes, extra, c5, iv, td):
     plans = {}
     dem = [z for z in sides[False] if z["full"][1] <= spot + buf]      # spot ke neeche / paas ke support
     sup_ = [z for z in sides[True] if z["full"][0] >= spot - buf]
-    if dem:
-        z = max(dem, key=lambda z: (len(z["fam"]), z["n"], z["full"][1]))   # sabse majboot support
+
+    def _buy_plan(z):
         ent, sl = min(z["full"][1], spot), z["full"][0] - buf
         tg = sorted(x["full"][0] for x in sides[True] if x["full"][0] > ent)
         if not tg and p84:
             tg = [p84]
         if tg and ent > sl:
-            plans["BUY"] = {"ent": ent, "sl": sl, "tg": tg, "rr": (tg[0] - ent) / (ent - sl), "wait": spot - ent}
-    if sup_:
-        z = max(sup_, key=lambda z: (len(z["fam"]), z["n"], -z["full"][0]))
+            return {"ent": ent, "sl": sl, "tg": tg, "rr": (tg[0] - ent) / (ent - sl), "wait": spot - ent}
+        return None
+
+    def _sell_plan(z):
         ent, sl = max(z["full"][0], spot), z["full"][1] + buf
         tg = sorted((x["full"][1] for x in sides[False] if x["full"][1] < ent), reverse=True)
         if not tg and p16:
             tg = [p16]
         if tg and sl > ent:
-            plans["SELL"] = {"ent": ent, "sl": sl, "tg": tg, "rr": (ent - tg[0]) / (sl - ent), "wait": ent - spot}
+            return {"ent": ent, "sl": sl, "tg": tg, "rr": (ent - tg[0]) / (sl - ent), "wait": ent - spot}
+        return None
+
+    def _top2(cands, mk, key):
+        # sabse majboot zone pehle, phir agla alag zone (entry kam se kam buf door) -> 2 entry tak
+        out = []
+        for z in sorted(cands, key=key, reverse=True):
+            pl = mk(z)
+            if pl and all(abs(pl["ent"] - q["ent"]) >= buf for q in out):
+                out.append(pl)
+            if len(out) == 2:
+                break
+        return out
+
+    b2 = _top2(dem, _buy_plan, lambda z: (len(z["fam"]), z["n"], z["full"][1]))
+    if b2:
+        plans["BUY"] = dict(b2[0], alt=(b2[1] if len(b2) > 1 else None))
+    s2 = _top2(sup_, _sell_plan, lambda z: (len(z["fam"]), z["n"], -z["full"][0]))
+    if s2:
+        plans["SELL"] = dict(s2[0], alt=(s2[1] if len(s2) > 1 else None))
     # kis taraf: jahan jokhim:fayda behtar; expiry ki sambhavna (ऊपर/neeche) ka jhukav saath dekhte hain
     best, why = None, "कोई साफ़ तरफ़ नहीं"
     if plans:
@@ -1089,9 +1109,10 @@ def plan_box_html(plans):
                 f"<span style='font-size:16px;font-weight:800;letter-spacing:.3px'>{lbl}</span>"
                 f"<span style='font-size:40px;font-weight:900'>{val}</span></div>")
 
-    def row(tag, tcol, row_bg, row_bd, p):
+    def row(tag, tcol, row_bg, row_bd, p, num=""):
+        sub = f"<div style='font-size:16px;font-weight:800;margin-top:2px'>{num}</div>" if num else ""
         pill = (f"<div style='background:{tcol};color:#fff;font-weight:900;font-size:24px;padding:18px 10px;border-radius:12px;"
-                f"min-width:80px;box-sizing:border-box;text-align:center'>{tag}</div>")
+                f"min-width:80px;box-sizing:border-box;text-align:center'>{tag}{sub}</div>")
         if p:
             chips = one("एंट्री", f0(p["ent"]), "ent") + one("एग्जिट", f0(p["sl"]), "ex") + one("टारगेट", f0(p["tg"][0]), "tg")
         else:
@@ -1100,8 +1121,14 @@ def plan_box_html(plans):
                 f"border-left:8px solid {row_bd};border-radius:12px;padding:6px 8px;margin-top:6px'>{pill}{chips}</div>")
 
     buy_bg, sell_bg = ("#14532d", "#7f1d1d") if dk else ("#f0fdf4", "#fef2f2")
-    return (row("▲ BUY", "#15803d", buy_bg, "#16a34a", plans.get("BUY"))
-            + row("▼ SELL", "#b91c1c", sell_bg, "#dc2626", plans.get("SELL")))
+    def rows(tag, tcol, bg, bd, p):
+        alt = p.get("alt") if p else None
+        if not alt:
+            return row(tag, tcol, bg, bd, p)
+        return row(tag, tcol, bg, bd, p, "#1") + row(tag, tcol, bg, bd, alt, "#2")
+
+    return (rows("▲ BUY", "#15803d", buy_bg, "#16a34a", plans.get("BUY"))
+            + rows("▼ SELL", "#b91c1c", sell_bg, "#dc2626", plans.get("SELL")))
 
 
 def deep_sources(df, spot, ana, n_strikes, wk=None, day=None):
