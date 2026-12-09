@@ -120,8 +120,12 @@ PAGE_LIGHT = """<style>
 [data-testid=stTickBarMin], [data-testid=stTickBarMax], [data-testid=stTickBar] {color:#374151 !important;}
 [data-testid=stRadio] label div p, [data-testid=stCheckbox] label p {color:#111111 !important;}
 </style>"""
-theme_pick = st.sidebar.radio("Theme", ["🌙 Dark", "☀️ Light"], horizontal=True, index=1)
-st.session_state["theme_dark"] = theme_pick.startswith("🌙")
+theme_pick = st.sidebar.radio("Theme", ["🌙 Dark", "🌆 Dim", "🌤️ Soft", "☀️ Light"], horizontal=True, index=0)
+st.session_state["theme_dark"] = theme_pick.startswith(("🌙", "🌆"))
+# Dim = Dark se thoda halka, Soft = Light se kam chamak: poore screen par ek patli rang ki parat (click par asar nahi)
+_tint = {"🌆 Dim": ("#1b2433", "screen"), "🌤️ Soft": ("#ddd5c3", "multiply")}.get(theme_pick)
+THEME_TINT = ("<style>.stApp::after {content:''; position:fixed; inset:0; pointer-events:none; z-index:1000000;"
+              f"background:{_tint[0]}; mix-blend-mode:{_tint[1]};}}</style>") if _tint else ""
 SIDEBAR_FIX = """<style>
 [data-testid="stSidebarCollapseButton"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"],
 [data-testid="stSidebarHeader"] button, [data-testid="stSidebarHeader"] {
@@ -147,7 +151,7 @@ div[data-baseweb="popover"] li, li[role="option"], div[role="option"] {backgroun
 li[role="option"]:hover, li[role="option"][aria-selected="true"] {background:#1e293b !important;}
 </style>"""
 st.markdown((PAGE_DARK if st.session_state["theme_dark"] else PAGE_LIGHT) + SIDEBAR_FIX
-            + (INPUT_CSS_DARK if st.session_state["theme_dark"] else INPUT_CSS_LIGHT), unsafe_allow_html=True)
+            + (INPUT_CSS_DARK if st.session_state["theme_dark"] else INPUT_CSS_LIGHT) + THEME_TINT, unsafe_allow_html=True)
 st.sidebar.header("Instrument")
 kind = st.sidebar.radio("Type", ["Index", "Stock"], horizontal=True)
 if kind == "Index":
