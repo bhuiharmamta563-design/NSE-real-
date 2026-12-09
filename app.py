@@ -255,13 +255,8 @@ auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahe
 refresh_secs = 1
 if auto_refresh:
     refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=1)
-    if refresh_secs < 5:
-        st.sidebar.caption("⚠️ 1-4 sec par Upstox ki limit ya slow net se dikkat ho to 5+ rakhein.")
-break_step = st.sidebar.number_input("🔔 Break ke baad OI/Volume % kitna badhe to bole", 1.0, 50.0, 3.0, 1.0)
+break_step = 3.0                             # break ke baad OI/Volume % itna badhe to bole
 zone_cap = 25                                # match zone ki max range (points)
-_record_slot = st.sidebar.container()        # 📒 Zone result record (niche fragment se bharta hai)
-if st.sidebar.button("🔄 Refresh now"):
-    st.cache_data.clear()
 
 
 # ---------------- Greeks: Black-Scholes (Upstox ke Greeks na aayen to) ----------------
@@ -5670,12 +5665,6 @@ def html_table(df, dark):
 
 
 
-background_recorder()["job"] = background_step      # har run par taaza token / setting ke saath
-with _record_slot:
-    if hasattr(st, "fragment"):
-        st.fragment(run_every=10)(render_zone_record)()
-    else:
-        render_zone_record()
 
 
 # Auto refresh: sirf data wala hissa dobara bante hai (fragment), poora page nahi, isliye screen smooth rehti hai
