@@ -122,8 +122,11 @@ PAGE_LIGHT = """<style>
 </style>"""
 theme_pick = st.sidebar.radio("Theme", ["🌙 Dark", "🌆 Dim", "🌤️ Soft", "☀️ Light"], horizontal=True, index=0)
 st.session_state["theme_dark"] = theme_pick.startswith(("🌙", "🌆"))
+brightness = st.sidebar.slider("🔆 Roshni kam / zyada (%)", 40, 100, 100, 5)
+BRIGHT_CSS = ("<style>.stApp::before {content:''; position:fixed; inset:0; pointer-events:none; z-index:1000001;"
+              f"background:rgba(0,0,0,{(100 - brightness) / 100});}}</style>")
 # Dim = Dark se thoda halka, Soft = Light se kam chamak: poore screen par ek patli rang ki parat (click par asar nahi)
-_tint = {"🌆 Dim": ("#1b2433", "screen"), "🌤️ Soft": ("#ddd5c3", "multiply")}.get(theme_pick)
+_tint = {"🌆 Dim": ("#121927", "screen"), "🌤️ Soft": ("#c6beac", "multiply")}.get(theme_pick)
 THEME_TINT = ("<style>.stApp::after {content:''; position:fixed; inset:0; pointer-events:none; z-index:1000000;"
               f"background:{_tint[0]}; mix-blend-mode:{_tint[1]};}}</style>") if _tint else ""
 SIDEBAR_FIX = """<style>
@@ -151,7 +154,7 @@ div[data-baseweb="popover"] li, li[role="option"], div[role="option"] {backgroun
 li[role="option"]:hover, li[role="option"][aria-selected="true"] {background:#1e293b !important;}
 </style>"""
 st.markdown((PAGE_DARK if st.session_state["theme_dark"] else PAGE_LIGHT) + SIDEBAR_FIX
-            + (INPUT_CSS_DARK if st.session_state["theme_dark"] else INPUT_CSS_LIGHT) + THEME_TINT, unsafe_allow_html=True)
+            + (INPUT_CSS_DARK if st.session_state["theme_dark"] else INPUT_CSS_LIGHT) + THEME_TINT + BRIGHT_CSS, unsafe_allow_html=True)
 st.sidebar.header("Instrument")
 kind = st.sidebar.radio("Type", ["Index", "Stock"], horizontal=True)
 if kind == "Index":
