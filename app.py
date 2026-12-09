@@ -252,9 +252,9 @@ vi_mode = st.sidebar.radio("Level ki doori", ["Fixed (20-40 / 60-80)", "IV ke hi
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
 chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
-refresh_secs = 1
+refresh_secs = 0.8
 if auto_refresh:
-    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=1)
+    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=0)
 break_step = 3.0                             # break ke baad OI/Volume % itna badhe to bole
 zone_cap = 25                                # match zone ki max range (points)
 
