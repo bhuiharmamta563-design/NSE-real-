@@ -3903,12 +3903,32 @@ def zone_marks(ana, df, spot, levels_out=None):
                     opts.append((round(max(pv, po), 6), -abs(k - spot), k))   # tie par market ke sabse paas wala
         if not opts:
             return _rec_lv(side, None)
+        # Tikne wala rule (WTT/WTB): pichla level tab tak wahi rahe, jab tak apni side ke kisi dusre
+        # strike (upar ya neeche) par 75%+ na ho jaye. Tab hi level khiskega. Market level paar kar jaye to naya chuno.
+        _key = f"sticky_{inst_name}_{expiry_date}_{side}"
+        _prev = st.session_state.get(_key)
+        if _prev is not None and ((side == "supply" and _prev >= atm) or (side == "demand" and _prev <= atm)):
+            _pr = d[d["Strike"] == _prev]
+            if not _pr.empty:
+                _ahead = d[(d["Strike"] != _prev) & (d["Strike"] >= atm)] if side == "supply" else d[(d["Strike"] != _prev) & (d["Strike"] <= atm)]
+                _mv = []
+                for _, _r in _ahead.iterrows():
+                    _pv, _po = pcts(_r, cols)
+                    if max(_pv, _po) >= 75:
+                        _mv.append((max(_pv, _po), -abs(float(_r["Strike"]) - float(_prev)), float(_r["Strike"])))
+                _new = max(_mv)[2] if _mv else float(_prev)
+                if _new != float(_prev):
+                    st.session_state[_key + "_old"] = float(_prev)
+                st.session_state[_key] = _new
+                return _rec_lv(side, _new)
         # Pehle market ke bilkul paas (3 strike ke andar) ka dekho: wahan 75%+ ho to wahi lo, door ka OI nahi
         _stp = float(pd.Series(sorted(d["Strike"].astype(float).unique())).diff().dropna().min() or 50.0)
         near_o = [o for o in opts if abs(o[2] - atm) <= 3 * _stp]
-        if near_o and max(o[0] for o in near_o) >= 75:
-            return _rec_lv(side, max(near_o)[2])
-        return _rec_lv(side, max(opts)[2])
+        _pick = max(near_o)[2] if (near_o and max(o[0] for o in near_o) >= 75) else max(opts)[2]
+        if _prev is not None and float(_pick) != float(_prev):
+            st.session_state[_key + "_old"] = float(_prev)
+        st.session_state[_key] = float(_pick)
+        return _rec_lv(side, _pick)
 
     s1 = pick_z1("demand")
     if s1 is not None:
@@ -3953,6 +3973,174 @@ def zone_marks(ana, df, spot, levels_out=None):
             icon = "🟢" if bg == "#15803d" else "🔴"
             m[key] = {"bg": bg, "fg": "#ffffff", "numfg": "#ffffff", "txt": f"{icon} {lab}"}
     return m
+
+
+# ---------------- COA 1.0: 9 scenario + 4 Magical Lines + Golden Rules + Risk (LTP Calculator playbook) ----------------
+COA_TILT = 50      # dusre strike par itna % ho to dabav (WTT/WTB) maano; 75%+ = shift pakka
+COA_NAMES = {1: ("Range-Bound / Sideways", "#475569"), 2: ("Bearish Pressure", "#b45309"), 3: ("Bullish Pressure", "#0369a1"),
+             4: ("Bearish Pressure", "#b45309"), 5: ("Bullish Pressure", "#0369a1"), 6: ("Strong Bullish (Run-Up)", "#15803d"),
+             7: ("Strong Bearish (Bloodbath)", "#b91c1c"), 8: ("High Volatility / Expansion", "#7c3aed"), 9: ("Squeeze / Tight Range", "#475569")}
+COA_PLAN = {1: "Dono taraf safe reversal: Bottom (EOS) se Call (CE), Top (EOR) se Put (PE).",
+            2: "Top se Put (PE) best: EOR par Put. Bottom par Call lena risky.",
+            3: "Bottom se Call (CE) best: EOS par Call. Resistance par Put risky jab tak 75% se kam na ho.",
+            4: "Top se Put (PE) best: EOR par Put. Support ke EOS par Call avoid (khaas kar 75%+ WTB par).",
+            5: "Bottom se Call (CE) best: EOS par Call. Top par Put risky.",
+            6: "Sirf Dips par Call (CE): EOS se. Put (PE) bilkul na lein.",
+            7: "Sirf Rise par Put (PE): EOR se. Call (CE) bilkul na lein.",
+            8: "Extremes ka wait: sirf EOR+1 se Put aur EOS-1 se Call (ya trade avoid).",
+            9: "Chhoti range: sirf EOR se Put aur EOS se Call, ya breakout ka wait."}
+COA_TABLE = {("S", "S"): 1, ("S", "B"): 2, ("S", "T"): 3, ("B", "S"): 4, ("T", "S"): 5, ("T", "T"): 6, ("B", "B"): 7, ("B", "T"): 8, ("T", "B"): 9}
+# (support state, resistance state): S = Strong, T = WTT (upar ki taraf), B = WTB (neeche ki taraf)
+
+
+def coa_panel(df, spot, lv, wkr=None):
+    """Option chain ke abhi ke data se: support/resistance ki state, 9 scenarios mein se kaun sa, 4 magical lines, checklist, risk."""
+    sup, res = lv.get("demand"), lv.get("supply")
+    if df is None or df.empty or sup is None or res is None:
+        return ""
+    d = df.sort_values("Strike").reset_index(drop=True)
+    ks = sorted(d["Strike"].astype(float).unique())
+    step = float(pd.Series(ks).diff().dropna().min() or 50.0)
+    atm = float(d.loc[(d["Strike"] - spot).abs().idxmin(), "Strike"])
+    mx = {c: max(float(d[c].max()), 1.0) for c in ("Call Vol", "Call OI", "Put Vol", "Put OI")}
+
+    def pct(k, side):
+        r = d[d["Strike"] == k]
+        if r.empty:
+            return 0.0, 0.0
+        r = r.iloc[0]
+        return float(r[f"{side} Vol"]) / mx[f"{side} Vol"] * 100, float(r[f"{side} OI"]) / mx[f"{side} OI"] * 100
+
+    def state(level, side):
+        best = None
+        for k in ks:
+            if k == level or (side == "Call" and k < atm) or (side == "Put" and k > atm):
+                continue
+            p = max(pct(k, side))
+            if p >= COA_TILT and (best is None or p > best[0]):
+                best = (p, k)
+        if best is None:
+            return "S", None, 0.0
+        return ("T" if best[1] > level else "B"), best[1], best[0]
+
+    ss, sk, sp = state(sup, "Put")
+    rs, rk, rp = state(res, "Call")
+    n = COA_TABLE[(ss, rs)]
+    nm, ncol = COA_NAMES[n]
+    sn = {"S": "Strong", "T": "WTT ⬆", "B": "WTB ⬇"}
+    # Magical lines: Diversion = Call side: Strike + Call LTP, Put side: Strike - Put LTP (premium breakeven)
+    def ltp(k, col):
+        r = d[d["Strike"] == k]
+        try:
+            return float(r.iloc[0][col]) if not r.empty else 0.0
+        except Exception:
+            return 0.0
+
+    def div_c(k):
+        return float(k) + ltp(k, "Call LTP")
+
+    def div_p(k):
+        return float(k) - ltp(k, "Put LTP")
+
+    EOS, EOR = div_p(sup), div_c(res)
+    EOS1, EOR1 = div_p(sup - step), div_c(res + step)
+    lines = [("EOR+1", EOR1, f"{fs(res + step)} ka diversion. WTT hone par yahin se sharp reversal (Put)"),
+             ("EOR", EOR, f"{fs(res)} ka diversion. Top: Put (PE) buying / Call ka target"),
+             ("EOS", EOS, f"{fs(sup)} ka diversion. Bottom: Call (CE) buying / Put ka target"),
+             ("EOS-1", EOS1, f"{fs(sup - step)} ka diversion. WTB hone par yahin se strong bounce (Call)")]
+    nxt_up = div_p(sup + step) if ltp(sup + step, "Put LTP") > 0 else EOS + step       # Call trade ka pehla target
+    nxt_dn = div_c(res - step) if ltp(res - step, "Call LTP") > 0 else EOR - step      # Put trade ka pehla target
+    ent = {1: ("C", "P"), 2: ("P",), 3: ("C",), 4: ("P",), 5: ("C",), 6: ("C",), 7: ("P",), 8: ("P8", "C8"), 9: ("C", "P")}[n]
+    trades = []
+    for e_ in ent:
+        if e_ == "C":
+            trades.append(("Call (CE) kharidein", EOS, nxt_up, EOR, EOS1, "neeche"))
+        elif e_ == "P":
+            trades.append(("Put (PE) kharidein", EOR, nxt_dn, EOS, EOR1, "upar"))
+        elif e_ == "P8":
+            trades.append(("Put (PE) · EOR+1 se", EOR1, EOR, EOS, EOR1 + step, "upar"))
+        else:
+            trades.append(("Call (CE) · EOS-1 se", EOS1, EOS, EOR, EOS1 - step, "neeche"))
+    avoid = []
+    if rs == "T" and rp >= 75:
+        avoid.append("Resistance WTT 75%+ : EOR par Put avoid karein; dips (EOS) par CE dekhein.")
+    if ss == "B" and sp >= 75:
+        avoid.append("Support WTB 75%+ : EOS par Call avoid karein; top (EOR) par PE dekhein.")
+    # Risk
+    risks = []
+    old = st.session_state.get(f"sticky_old_{inst_name}_{expiry_date}")
+    for side_nm, lvl, sd, oldk in (("Support", sup, "Put", st.session_state.get(f"sticky_{inst_name}_{expiry_date}_demand_old")),
+                                    ("Resistance", res, "Call", st.session_state.get(f"sticky_{inst_name}_{expiry_date}_supply_old"))):
+        if oldk is not None and oldk != lvl and max(pct(oldk, sd)) >= 75:
+            risks.append(f"State of Confusion: {side_nm} {fs(oldk)} se {fs(lvl)} par shift hua, par {fs(oldk)} par phir 75%+ hai (dono taraf khinchav). SL hit hone ke chance zyada.")
+    for side_nm, lvl, sd in (("Support", sup, "Put"), ("Resistance", res, "Call")):
+        pv, po = pct(lvl, sd)
+        if pv >= 75 and po >= 75:
+            risks.append(f"{side_nm} {fs(lvl)} par Volume aur OI dono 75%+ ({pv:.0f}% / {po:.0f}%): is line par ulta (opposite) reversal trade na lein.")
+    try:
+        now_ = pd.Timestamp.now(tz="Asia/Kolkata")
+        if str(expiry_date) == str(now_.date()) and (now_.hour, now_.minute) >= (13, 30):
+            risks.append("Expiry ka aakhri 2 ghanta (1:30 ke baad): Gamma spike aur short covering, data tezi se badalta hai. Naya trade avoid.")
+    except Exception:
+        pass
+    _lo_, _hi_ = (min(EOS, EOR), max(EOS, EOR))
+    if _lo_ + step * 0.3 < spot < _hi_ - step * 0.3 and not any(abs(spot - v_) <= step * 0.3 for _, v_, _ in lines):
+        risks.append("Mid-range entry (sabse badi galti): spot EOS aur EOR ke beech mein hai. Yahan FOMO mein trade na lein, SL chhota aur target door hota hai.")
+    for side_nm, lvl, sd in (("Support", sup, "Put"), ("Resistance", res, "Call")):
+        pv, po = pct(lvl, sd)
+        if pv >= 75 and po < 75:
+            risks.append(f"{side_nm} {fs(lvl)} par sirf Volume 75%+ ({pv:.0f}%), OI {po:.0f}%: OI / price action dekhe bina turant ulti taraf trade na lein.")
+    risks.append("Badi khabar / event (RBI, Budget, global news) ke waqt levels temporary fail ho sakte hain. (Ye app khud nahi pakad sakta.)")
+    # Golden rules
+    tol = step * 0.3
+    touch = [nm_ for nm_, v_, _ in lines if abs(spot - v_) <= tol]
+    prevp = st.session_state.get("coa_prev_pct", {})
+    rows = []
+    rows.append(("1. Line touch", ("✅ Price " + "/".join(touch) + " par hai" if touch else f"⏳ Wait: price EOS {fs(EOS)} / EOR {fs(EOR)} par nahi (spot {spot:,.0f}). Beech mein entry nahi."),))
+    stab = []
+    for nm_, st_, k_, p_ in (("Resistance", rs, rk, rp), ("Support", ss, sk, sp)):
+        if st_ == "S":
+            stab.append(f"{nm_}: Strong")
+            continue
+        old_p = prevp.get(nm_)
+        trend = "" if old_p is None else (" · badh raha hai ⚠" if p_ > old_p + 0.5 else " · ghat raha hai ✅" if p_ < old_p - 0.5 else " · sthir")
+        flag = "75%+ cross ⚠ avoid" if p_ >= 75 else "75% se neeche ✅"
+        stab.append(f"{nm_}: {sn[st_]} {fs(k_)} par {p_:.0f}% ({flag}){trend}")
+        prevp[nm_] = p_
+    st.session_state["coa_prev_pct"] = prevp
+    rows.append(("2. Percentage stability", " | ".join(stab)))
+    rows.append(("3. Candle behavior", "Line par pahunchne ke baad 5m / 15m candle mein rejection wick ya reversal sign dekhein (chart par khud)."))
+    wk = ""
+    if wkr:
+        w_lo, w_hi = wkr
+        wk = (f"Weekly Range {fs(w_lo)} – {fs(w_hi)}. " + ("⚠ Spot range ke BAHAR hai: breakout, bada trending move aa sakta hai." if (spot > w_hi or spot < w_lo)
+              else "Spot range ke andar hai: reversal chalte hain."))
+    rows.append(("4. Weekly Range boundary", wk or "Weekly range abhi nahi mili."))
+    dk = _dark()
+    bg, fg, bd = ("#161b26", "#e5e7eb", "#2a3342") if dk else ("#ffffff", "#111827", "#d1d5db")
+    sub = "#9ca3af" if dk else "#4b5563"
+    h = [f"<div style='font-family:Arial,sans-serif;background:{bg};color:{fg};border:1px solid {bd};border-radius:12px;padding:12px;margin:8px 0'>"]
+    h.append(f"<div style='font-size:12px;color:{sub};font-weight:700'>COA 1.0 · LTP Calculator</div>")
+    h.append(f"<div style='margin:6px 0'><span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:16px'>Scenario {n}: {nm}</span></div>")
+    h.append(f"<div style='font-size:13px;margin-bottom:4px'>Support: <b>{fs(sup)}</b> ({sn[ss]}{'' if sk is None else ' → ' + fs(sk) + f' {sp:.0f}%'}) · Resistance: <b>{fs(res)}</b> ({sn[rs]}{'' if rk is None else ' → ' + fs(rk) + f' {rp:.0f}%'})</div>")
+    h.append(f"<div style='font-size:14px;font-weight:700;margin:6px 0'>🎯 {COA_PLAN[n]}</div>")
+    h.append(f"<table style='width:100%;border-collapse:collapse;font-size:13px;margin:6px 0'><tr style='color:{sub}'><th align=left>Magical Line</th><th align=right>Level</th><th align=right>Spot se</th><th align=left style='padding-left:10px'>Kaam</th></tr>")
+    for nm_, v_, why in lines:
+        h.append(f"<tr style='border-top:1px solid {bd}'><td><b>{nm_}</b></td><td align=right><b>{fs(v_)}</b></td><td align=right>{v_ - spot:+,.0f}</td><td style='padding-left:10px;color:{sub}'>{why}</td></tr>")
+    h.append("</table>")
+    for a_ in avoid:
+        h.append(f"<div style='font-size:13px;font-weight:700;color:#dc2626;margin:3px 0'>⛔ {a_}</div>")
+    h.append(f"<div style='font-weight:800;margin-top:8px'>📌 Trade plan (diversion se)</div>")
+    for nm_, en_, t1_, t2_, sl_, dr_ in trades:
+        h.append(f"<div style='font-size:13px;margin:3px 0'><b>{nm_}</b>: entry <b>{fs(en_)}</b> → pehla target <b>{fs(t1_)}</b> (~{abs(t1_ - en_):.0f} pts) → poora target <b>{fs(t2_)}</b> · SL: <b>{fs(sl_)}</b> se {dr_} candle close</div>")
+    h.append(f"<div style='font-weight:800;margin-top:8px'>✔ Trade se pehle 4 jaanch</div>")
+    for a_, b_ in rows:
+        h.append(f"<div style='font-size:13px;margin:3px 0'><b>{a_}:</b> {b_}</div>")
+    h.append("<div style='font-weight:800;margin-top:8px;color:#dc2626'>⚠ No-trade / risk</div>")
+    for r_ in risks:
+        h.append(f"<div style='font-size:13px;margin:3px 0'>• {r_}</div>")
+    h.append(f"<div style='font-size:12px;color:{sub};margin-top:8px'>Final rule: 9 scenario → 75% shift verify → State of Confusion check → tabhi EOS / EOR par trade.</div></div>")
+    return "".join(h)
 
 
 def _iv_txt(v):
@@ -4190,6 +4378,17 @@ def render_table(df, spot, n, ana, show_summary, label, height):
                                      "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
                                      "res": float(_lv_out["supply"]) if _lv_out.get("supply") is not None else None}
     components.html(push_html("table", {"html": _tbl, "say": st.session_state.get("voice_text", ""), "wall": _wall_bar}), height=0)
+    try:
+        try:
+            _q_ = atm_straddle(df, spot)
+            _wk = (float(_q_["lo"]), float(_q_["hi"])) if _q_ else None
+        except Exception:
+            _wk = None
+        _coa = coa_panel(df, spot, _lv_out, _wk)
+        if _coa:
+            st.markdown(_coa.replace("\n", " "), unsafe_allow_html=True)
+    except Exception as _e:
+        st.caption(f"COA panel nahi bana: {_e}")
     _sh = st.session_state.get("shift")
     if _sh and _sh.get("inst") == inst_name and _sh.get("exp") == expiry_date:
         if _sh.get("error"):
