@@ -2955,8 +2955,10 @@ function drawPrice(){
   var i0 = Math.max(0, Math.floor(a) - 1), i1 = Math.min(n - 1, Math.ceil(b) + 1), cw = Math.min(Math.max(1.2, slot * 0.7), 40);
   for (var i = i0; i <= i1; i++) {
     var c = D.c[i], col = c[3] >= c[0] ? '#16a34a' : '#dc2626', x = X(i), yo = Y(c[0]), yc = Y(c[3]);
-    cl.push('<g><title>' + D.tips[i] + '</title><line x1="' + f1(x) + '" x2="' + f1(x) + '" y1="' + f1(Y(c[1])) + '" y2="' + f1(Y(c[2])) + '" stroke="' + col + '"/>' +
-            '<rect x="' + f1(x - cw / 2) + '" y="' + f1(Math.min(yo, yc)) + '" width="' + f1(cw) + '" height="' + f1(Math.max(Math.abs(yo - yc), 1)) + '" fill="' + col + '"/></g>');
+    var top = Math.min(yo, yc), bh = Math.max(Math.abs(yo - yc), 1), hol = hollowOn && c[3] >= c[0];
+    var wick = function(p, q){ return '<line x1="' + f1(x) + '" x2="' + f1(x) + '" y1="' + f1(p) + '" y2="' + f1(q) + '" stroke="' + col + '"/>'; };
+    cl.push('<g><title>' + D.tips[i] + '</title>' + (hol ? wick(Y(c[1]), top) + wick(top + bh, Y(c[2])) : wick(Y(c[1]), Y(c[2]))) +
+            '<rect x="' + f1(x - cw / 2) + '" y="' + f1(top) + '" width="' + f1(cw) + '" height="' + f1(bh) + '" fill="' + (hol ? 'transparent' : col) + '"' + (hol ? ' stroke="' + col + '" stroke-width="1.2"' : '') + '/></g>');
   }
   var zv = zl.filter(function(q){ return !(q[2] < T || q[1] > T + ph); });
   var zy = zv.map(function(q){ var t = (q[2] - q[1]) >= 20 ? (q[0].side === 'demand' ? q[2] - 6 : q[1] + 13) : q[1] - 4; return Math.min(Math.max(t, T + 12), T + ph - 4); });
@@ -3191,6 +3193,20 @@ if (zrg) zrg.addEventListener('click', function(){
   try { var o = JSON.parse(window.name || '{}') || {}; o.rg = rngOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
 });
 applyRg();
+var hollowOn = false;                                            // Candle / Hollow Candle ka chunav (phone mein yaad rehta hai)
+try { hollowOn = localStorage.getItem('veerHollow') === '1'; } catch(e) {}
+try { var o4 = JSON.parse(window.name || '{}') || {}; if (o4.hc !== undefined) hollowOn = (o4.hc === 1); } catch(e) {}
+function applyCd(){
+  [['cdF', !hollowOn, 'Candle'], ['cdH', hollowOn, 'Hollow Candle']].forEach(function(q){
+    var e = document.getElementById(q[0]); if (e) { e.textContent = q[2] + (q[1] ? ' ✓' : ''); e.style.background = q[1] ? '#0f766e' : '#475569'; }
+  });
+}
+['cdF', 'cdH'].forEach(function(id){ var e = document.getElementById(id); if (e) e.addEventListener('click', function(){
+  hollowOn = (id === 'cdH'); applyCd(); if (D) draw();
+  try { localStorage.setItem('veerHollow', hollowOn ? '1' : '0'); } catch(e) {}
+  try { var o = JSON.parse(window.name || '{}') || {}; o.hc = hollowOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
+}); });
+applyCd(); if (D) draw();
 markTFBtns();
 var zm = document.getElementById('zm'), zp = document.getElementById('zp'), zoomOn = true;
 try { var o1 = JSON.parse(window.name || '{}') || {}; if (o1.zm === 0) zoomOn = false; } catch(e) {}
@@ -3339,7 +3355,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zrg" class="g" title="1 दिन aur वीकली सपोर्ट / रेजिस्टेंस lines dikhao ya chhupao">📐 दिन/वीक S-R</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zdp" class="g" title="Greeks, Pin, OI badlav, IV, Liquidity, PCR, वीकली aur 1 दिन range ka deep milan (16 tarike)">🧠 DEEP</button><button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zrg" class="g" title="1 दिन aur वीकली सपोर्ट / रेजिस्टेंस lines dikhao ya chhupao">📐 दिन/वीक S-R</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zdp" class="g" title="Greeks, Pin, OI badlav, IV, Liquidity, PCR, वीकली aur 1 दिन range ka deep milan (16 tarike)">🧠 DEEP</button><button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
