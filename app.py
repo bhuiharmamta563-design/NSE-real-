@@ -120,13 +120,13 @@ PAGE_LIGHT = """<style>
 [data-testid=stTickBarMin], [data-testid=stTickBarMax], [data-testid=stTickBar] {color:#374151 !important;}
 [data-testid=stRadio] label div p, [data-testid=stCheckbox] label p {color:#111111 !important;}
 </style>"""
-theme_pick = st.sidebar.radio("Theme", ["🌙 Dark", "🌆 Dim", "🌤️ Soft", "☀️ Light"], horizontal=True, index=0)
+theme_pick = st.sidebar.radio("Theme", ["🌙 Dark", "🌆 Dim", "🌤️ Soft", "☀️ Light"], horizontal=True, index=2)
 st.session_state["theme_dark"] = theme_pick.startswith(("🌙", "🌆"))
-brightness = st.sidebar.slider("🔆 Roshni kam / zyada (%)", 40, 100, 100, 5)
+brightness = st.sidebar.slider("🔆 Roshni kam / zyada (%)", 0, 100, 100, 5)
 BRIGHT_CSS = ("<style>.stApp::before {content:''; position:fixed; inset:0; pointer-events:none; z-index:1000001;"
-              f"background:rgba(0,0,0,{(100 - brightness) / 100});}}</style>")
+              f"background:rgba(0,0,0,{(100 - brightness) * 0.009:.3f});}}</style>")
 # Dim = Dark se thoda halka, Soft = Light se kam chamak: poore screen par ek patli rang ki parat (click par asar nahi)
-_tint = {"🌆 Dim": ("#121927", "screen"), "🌤️ Soft": ("#c6beac", "multiply")}.get(theme_pick)
+_tint = {"🌆 Dim": ("#121927", "screen"), "🌤️ Soft": ("#d8c9a3", "multiply")}.get(theme_pick)
 THEME_TINT = ("<style>.stApp::after {content:''; position:fixed; inset:0; pointer-events:none; z-index:1000000;"
               f"background:{_tint[0]}; mix-blend-mode:{_tint[1]};}}</style>") if _tint else ""
 SIDEBAR_FIX = """<style>
