@@ -5236,6 +5236,47 @@ def veer_book(df, spot):
         return {}
 
 
+def gamma_blast(df, spot, expiry_day, hist, now):
+    """Gamma Blast ka MAHAUL: straddle ka phoolna + tez chaal + ATM OI ka bhaagna + expiry. Andaaza hai, pakka signal nahi.
+    hist list yahin badalti hai (aakhri 15 minute)."""
+    d = df.sort_values("Strike")
+    ks = d["Strike"].astype(float).to_numpy()
+    atm = int(np.argmin(np.abs(ks - float(spot))))
+    snap = {float(r["Strike"]): (float(r["Call LTP"]), float(r["Put LTP"]), float(r["Call OI"]), float(r["Put OI"]))
+            for _, r in d.iloc[max(atm - 4, 0):atm + 5].iterrows()}
+    hist[:] = [h for h in hist if now - h[0] <= 900]
+    if not hist or now - hist[-1][0] >= 10:
+        hist.append((now, float(spot), snap))
+    k = float(ks[atm])
+    old = [h for h in hist if 240 <= now - h[0] <= 660 and k in h[2]]     # 4 se 11 minute purani readings
+    if not old:
+        return None
+    five = min(old, key=lambda h: abs(now - h[0] - 300))
+    strad = snap[k][0] + snap[k][1]
+    base = min(h[2][k][0] + h[2][k][1] for h in old)
+    grow = (strad / base - 1) * 100 if base > 0 else 0.0
+    move = float(spot) - five[1]
+    near = [x for x in sorted(snap, key=lambda x: abs(x - k))[:5] if x in five[2]]
+    drop = {}
+    for side, i in (("Call", 2), ("Put", 3)):
+        was = sum(five[2][x][i] for x in near)
+        drop[side] = (1 - sum(snap[x][i] for x in near) / was) * 100 if was > 0 else 0.0
+    side = max(drop, key=drop.get)
+    checks = [(30, grow >= 8, f"Straddle {grow:+.0f}% (≥ +8%)"),
+              (25, strad > 0 and abs(move) >= 0.25 * strad, f"5 min chaal {move:+.0f} pt (≥ {0.25 * strad:.0f})"),
+              (25, drop[side] >= 3, f"ATM {side} OI {-drop[side]:+.1f}% (≤ −3%)"),
+              (20, expiry_day, "Aaj expiry hai")]
+    score = sum(w for w, ok, _ in checks if ok)
+    way = "⬆️ upar" if move > 0 else "⬇️ neeche"
+    if expiry_day and score >= 70:
+        status = f"🔴 Gamma Blast ka mahaul · abhi jhukav {way}"
+    elif score >= 45:
+        status = f"🟡 Nazar rakhein · jhukav {way}"
+    else:
+        status = "🟢 Shant"
+    return {"score": score, "status": status, "checks": [(ok, t) for _, ok, t in checks]}
+
+
 def veer_panel_html(info):
     """VEER: faisla, gate, har tarike ka vote, deewar, kahan buy / sell zyada, range aur option chunav."""
     if not info or not info.get("gates"):
@@ -5651,6 +5692,20 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "gx": _gx, "vr": _vr, "alerts": ana.get("zalerts") or [],
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
+    if not st.session_state.get("_is_past") and not df.empty:                                          # 💥 Gamma Blast detector
+        _gk = f"gblast_{inst_name}_{expiry_date}"
+        try:
+            _gb = gamma_blast(df, spot, str(expiry_date)[:10] == _ist_now().strftime("%Y-%m-%d"),
+                              st.session_state.setdefault(_gk, []), time.time())
+            if _gb is None:
+                st.caption("💥 Gamma Blast: data jama ho raha hai (lagbhag 5 minute)…")
+            else:
+                {"🔴": st.error, "🟡": st.warning, "🟢": st.success}[_gb["status"][0]](
+                    f"💥 Gamma Blast {_gb['score']}/100 · {_gb['status']}  \\n"
+                    + " · ".join(("✔ " if ok else "✘ ") + t for ok, t in _gb["checks"]))
+        except Exception as _e:
+            st.caption(f"Gamma Blast nahi bana: {_e}")
+
     if _veer_info and _veer_info.get("gates"):                       # 🦁 VEER: faisla, Greeks, buy / sell, range
         with st.expander("🦁 VEER · क्यों BUY / SELL / WAIT · कहाँ Buy-Sell ज़्यादा · मार्केट कहाँ तक", expanded=False):
             st.markdown(veer_panel_html(_veer_info), unsafe_allow_html=True)
