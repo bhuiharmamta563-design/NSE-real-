@@ -2121,6 +2121,10 @@ def bs_html(x):
     return f'<div class="bs"><span class="b">B {x[0]:.0f}%</span> <span class="s">S {x[1]:.0f}%</span></div>{x[2]}'
 
 
+TABLE_STRIKES = 10   # option chain table mein spot ke HAR TARAF kitne strike (10 neeche + 10 upar)
+TABLE_H = 1100       # table iframe ki fix uunchai (har refresh par same)
+
+
 def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT", shift=None, marks=None, vm_txt=None, compact=False):
     marks = marks or {}
     if compact:                       # sirf OI / Volume / OI Chg: summary (zone, PCR) bhi band
@@ -2129,9 +2133,12 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
     d = df.sort_values("Strike").reset_index(drop=True)
     atm_idx = int((d["Strike"] - spot).abs().idxmin())
     atm_strike = d.loc[atm_idx, "Strike"]
-    view = d.iloc[max(atm_idx - n, 0): atm_idx + n + 1]
-    _mk_rows = d[d["Strike"].apply(lambda x: fs(x) in marks)]          # support/resistance strike hamesha dikhe
-    view = pd.concat([view, _mk_rows]).drop_duplicates(subset=["Strike"]).sort_values("Strike").reset_index(drop=True)
+    # Spot ke neeche 10 aur upar 10 strike (kul 20). Rows ki ginti fix => table upar-niche nahi hilti
+    _lo, _hi = d[d["Strike"] <= spot], d[d["Strike"] > spot]
+    _tot = 2 * TABLE_STRIKES
+    _nb = min(len(_lo), max(TABLE_STRIKES, _tot - len(_hi)))
+    _na = min(len(_hi), _tot - _nb)
+    view = pd.concat([_lo.tail(_nb), _hi.head(_na)]).sort_values("Strike").reset_index(drop=True)
 
     bsm = {} if compact else buy_sell_map(view)
     extra = strike_extra_tags(view["Strike"], ana)
@@ -2280,7 +2287,8 @@ body:has(.dk){background:#0e1117;}
 
 TABLE_CSS = """
     <meta charset="utf-8"><style>
-      body{margin:0;font-family:Arial,Helvetica,sans-serif;}
+      body{margin:0;font-family:Arial,Helvetica,sans-serif;font-variant-numeric:tabular-nums;overflow-anchor:none;}
+      table{font-variant-numeric:tabular-nums;}
       .wrap{overflow-x:auto;touch-action:pan-x pan-y;}
       .zb{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:7px 11px;font-size:13px;font-weight:700;cursor:pointer;margin-right:6px;}
       .bar{display:flex;flex-wrap:wrap;gap:4px 0;align-items:center;justify-content:flex-end;padding:4px 8px 6px 8px;box-sizing:border-box;width:100%;position:sticky;top:0;z-index:20;background:#fff;}
@@ -2333,8 +2341,27 @@ window.__cid = 'table';
 var lastV = null, wrapEl = document.getElementById('wrap');
 var zs = 1, fitMode = false, pinch = null, pts = {};
 function natW(t){ t.style.zoom = 1; return t.scrollWidth; }
+var colMax = [], rowMax = [], colN = 0, barMax = 0, lockW = 0;
+function lockSize(t){                        // har refresh par column / row ki chaudai-uunchai sirf badhe, ghate nahi => table nahi hilti
+  var w = wrapEl.clientWidth;
+  if (w !== lockW) { lockW = w; colMax = []; rowMax = []; barMax = 0; }
+  var bar = document.querySelector('.bar');
+  if (bar) { bar.style.minHeight = ''; var bh = bar.offsetHeight; if (bh > barMax) barMax = bh; bar.style.minHeight = barMax + 'px'; }
+  var rows = t.rows, best = null, bn = 0, i, j;
+  for (i = 0; i < rows.length; i++) if (rows[i].cells.length > bn) { bn = rows[i].cells.length; best = rows[i]; }
+  if (bn !== colN) { colN = bn; colMax = []; }
+  if (best) for (j = 0; j < best.cells.length; j++) {
+    var c = best.cells[j]; c.style.minWidth = ''; var cw = c.offsetWidth;
+    if (cw > (colMax[j] || 0)) colMax[j] = cw; c.style.minWidth = colMax[j] + 'px';
+  }
+  for (i = 0; i < rows.length; i++) {
+    var r = rows[i]; r.style.height = ''; var rh = r.offsetHeight;
+    if (rh > (rowMax[i] || 0)) rowMax[i] = rh; r.style.height = rowMax[i] + 'px';
+  }
+}
 function applyZoom(){
   var t = wrapEl.querySelector('table'); if (!t) return;
+  t.style.zoom = 1; lockSize(t);
   if (fitMode) { var nw = natW(t), av = wrapEl.clientWidth - 4; zs = nw > av && nw > 0 ? Math.max(0.35, av / nw) : 1; }
   zs = Math.min(3, Math.max(0.35, zs));
   t.style.zoom = zs;
@@ -2407,7 +2434,25 @@ ANTI_SHAKE_JS = r"""
   function attach(){ var e = sc(); if (e && e !== el) { el = e; e.addEventListener('scroll', onScroll, {passive: true}); last = e.scrollTop; } }
   attach(); setInterval(attach, 1500);
   D.addEventListener('scroll', onScroll, {passive: true, capture: true});
-  new P.MutationObserver(function(){ mutAt = Date.now(); }).observe(D.body, {childList: true, subtree: true});
+  /* Refresh par koi box pal bhar ke liye chhota / khali hota hai to neeche ka sab upar-neeche kood jata hai.
+     Isliye har box ki uunchai sirf badhne do, ghatne nahi (screen ki chaudai badle ya click ho to reset). */
+  var lockW = 0, pend = false;
+  function boxes(){ return D.querySelectorAll('[data-testid="stMain"] [data-testid="stElementContainer"]'); }
+  function resetLock(){ boxes().forEach(function(e){ e.style.minHeight = ''; e.__mh = 0; }); }
+  function lockH(){
+    pend = false;
+    var m = sc(), w = m ? m.clientWidth : 0;
+    if (w !== lockW) { lockW = w; resetLock(); }
+    boxes().forEach(function(e){
+      if (e.querySelector('[data-testid="stExpander"],[data-testid="stVerticalBlock"],details')) return;
+      var h = e.offsetHeight;
+      if (h > (e.__mh || 0)) { e.__mh = h; e.style.minHeight = h + 'px'; }
+    });
+  }
+  function soon(){ if (!pend) { pend = true; P.requestAnimationFrame(lockH); } }
+  D.addEventListener('click', function(){ resetLock(); setTimeout(soon, 400); }, {capture: true});
+  new P.MutationObserver(function(){ mutAt = Date.now(); soon(); }).observe(D.body, {childList: true, subtree: true});
+  setInterval(soon, 700);
 })();
 </script>"""
 
@@ -4256,7 +4301,7 @@ def render_past_chain(df, n, day, t_clock):
     st.caption(f"📅 {day:%d-%m-%Y} {t_clock:%H:%M} tak ka option chain (spot {spot_t:,.2f}). "
                "OI aur Volume us samay tak ke hain, OI Chg din ki shuruaat se. IV is view mein nahi hai (—).")
     body = build_table_body(pdf, spot_t, n, EMPTY_ANA, False, inst_name, None, {}, None)
-    components.html(table_shell_html(), height=min(140 + (2 * n + 2) * 50, 1100), scrolling=True)
+    components.html(table_shell_html(), height=TABLE_H, scrolling=True)
     components.html(push_html("table", {"html": body}), height=0)
 
 
@@ -4824,6 +4869,10 @@ def render_live_nifty_banner():
         return
     d = fc.latest().get(FEED_NIFTY_KEY)
     if d:
+        st.session_state["_last_nifty_live"] = d
+    else:
+        d = st.session_state.get("_last_nifty_live")
+    if d:
         pct = change_pct(d["ltp"], d["cp"])
         dk = _dark()
         bg = "#0f172a" if dk else "#ffffff"
@@ -4835,7 +4884,7 @@ def render_live_nifty_banner():
             pc = ("#4ade80" if pct >= 0 else "#f87171") if dk else ("#15803d" if pct >= 0 else "#b91c1c")
             pct_txt = f"{pct:+.2f}%"
         st.markdown(
-            f"<div style='display:inline-block;padding:8px 14px;border-radius:10px;border:1px solid {bd};background:{bg};color:{fg}'>"
+            f"<div style='display:inline-block;min-width:230px;font-variant-numeric:tabular-nums;padding:8px 14px;border-radius:10px;border:1px solid {bd};background:{bg};color:{fg}'>"
             f"<div style='font-size:14px;font-weight:600;opacity:.85'>🔴 Nifty LIVE</div>"
             f"<div style='font-size:44px;font-weight:800;line-height:1.1'>{d['ltp']:,.2f}</div>"
             f"<div style='font-size:18px;font-weight:700;color:{pc}'>{pct_txt}</div></div>",
@@ -5527,7 +5576,7 @@ def render_page():
             pb4.selectbox("Speed (sec/min)", [1, 2, 3, 5], index=2, key="play_secs")
             st.caption(f"📅 {chart_day:%d-%m-%Y} · {cur_past_t():%H:%M} tak (pichhla data)")
         st.session_state["chain_ctx"] = {"df": df, "spot": spot, "n": n_strikes, "inst": inst_name, "exp": expiry_date}
-        render_table(df, spot, n_strikes, ana, show_summary, inst_name, min(140 + (2 * n_strikes + 2) * 50, 1100))
+        render_table(df, spot, n_strikes, ana, show_summary, inst_name, TABLE_H)
 
         # ---- Charts with Supply / Demand zones ----
         st.markdown("---")
@@ -5947,7 +5996,9 @@ st.markdown(
     '<style>div[data-testid="stElementContainer"]:has(input[aria-label="shift_bridge"]),'
     'div[data-testid="stTextInput"]:has(input[aria-label="shift_bridge"])'
     '{position:absolute !important;left:-9999px;width:1px;height:1px;overflow:hidden;opacity:0;}'
-    '[data-stale="true"],.stale-element{opacity:1 !important;transition:none !important;filter:none !important;}</style>',
+    '[data-stale="true"],.stale-element{opacity:1 !important;transition:none !important;filter:none !important;}'
+    '[data-testid="stMain"]{overflow-anchor:auto;font-variant-numeric:tabular-nums;}'
+    'iframe{transition:none !important;}</style>',
     unsafe_allow_html=True)
 st.text_input("shift_bridge", key="shift_bridge", label_visibility="collapsed", on_change=_shift_bridge_cb)
 components.html(ANTI_SHAKE_JS, height=0)
