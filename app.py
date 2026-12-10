@@ -3030,6 +3030,12 @@ function drawPrice(){
   LN.forEach(function(l){
     var y = Y(l.val);
     cl.push('<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + f1(y) + '" y2="' + f1(y) + '" stroke="' + l.color + '" stroke-width="1.4" stroke-dasharray="' + l.dash + '"/>');
+    if (l.ar) {                                         // 🧭 COA: peela teer (▲ WTT / ▼ WTB) line par
+      var ax = L + pw * 0.2, s9 = (l.ar === 'up') ? -1 : 1;
+      cl.push('<path d="M' + f1(ax) + ' ' + f1(y + s9 * 15) + ' L' + f1(ax + 11) + ' ' + f1(y + s9 * 3) + ' L' + f1(ax + 5) + ' ' + f1(y + s9 * 3) +
+              ' L' + f1(ax + 5) + ' ' + f1(y - s9 * 11) + ' L' + f1(ax - 5) + ' ' + f1(y - s9 * 11) + ' L' + f1(ax - 5) + ' ' + f1(y + s9 * 3) +
+              ' L' + f1(ax - 11) + ' ' + f1(y + s9 * 3) + ' Z" fill="#facc15" stroke="#1f2937" stroke-width="1.2" stroke-linejoin="round"/>');
+    }
     if (l.wk) cl.push('<text x="' + (L + pw - 58) + '" y="' + f1(y - 4) + '" font-size="10" font-weight="700" fill="' + l.color + '" text-anchor="end" stroke="' + HALO + '" stroke-width="3" paint-order="stroke">' + l.lab + '</text>');
   });
   if (liqOn) liqLabels(cl, Y);
@@ -4219,8 +4225,15 @@ def coa_panel(df, spot, lv, wkr=None):
     sub = "#9ca3af" if dk else "#4b5563"
     h = [f"<div style='font-family:Arial,sans-serif;background:{bg};color:{fg};border:1px solid {bd};border-radius:12px;padding:12px;margin:8px 0'>"]
     h.append(f"<div style='font-size:12px;color:{sub};font-weight:700'>COA 1.0 · LTP Calculator</div>")
-    st.session_state["coa_badge"] = (f"<span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;"
-                                     f"font-weight:800;font-size:13px;white-space:nowrap;display:inline-block'>Scenario {n}: {nm}</span>")
+    def _mini(stt):                                              # chhota peela teer (image jaisa) ya "Strong"
+        if stt == "S":
+            return "<span style='font-size:10px;font-weight:900'>Strong</span>"
+        return _coa_arrow("up" if stt == "T" else "down", 15)
+    _ar = (f"<span style='background:#fff;color:#111827;border-radius:6px;padding:1px 5px;margin-left:6px;display:inline-flex;"
+           f"align-items:center;gap:2px;vertical-align:middle;font-size:10px;font-weight:900'>S {_mini(ss)}"
+           f"<span style='opacity:.4;margin:0 2px'>|</span>R {_mini(rs)}</span>")
+    st.session_state["coa_badge"] = (f"<span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 8px 4px 10px;"
+                                     f"font-weight:800;font-size:13px;white-space:nowrap;display:inline-flex;align-items:center'>Scenario {n}: {nm}{_ar}</span>")
     h.append(f"<div style='margin:6px 0'><span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:16px'>Scenario {n}: {nm}</span></div>")
     h.append(f"<div style='font-size:13px;margin-bottom:4px'>Support: <b>{fs(sup)}</b> ({sn[ss]}{'' if sk is None else f' → {fs(sk)} {sp:.0f}%'}) · Resistance: <b>{fs(res)}</b> ({sn[rs]}{'' if rk is None else f' → {fs(rk)} {rp:.0f}%'})</div>")
     h.append(f"<div style='font-size:14px;font-weight:700;margin:6px 0'>🎯 {COA_PLAN[n]}</div>")
@@ -5004,6 +5017,30 @@ def veer_engine(df, spot, expiry, dte=1.0, book=None, hist=None):
                                   "p": (sc_(tag(pdo[i], pdp[i])), float(pdo[i]), pbs, float(dpiv[i]) if np.isfinite(dpiv[i]) else None, float(ptv[i])),
                                   "r": float(rs[i]) if above[i] else None, "s": float(ss[i]) if below[i] else None})
 
+    # ---- 13b) 🧭 Chart of Accuracy (75% rule): Support / Resistance Strong, WTT (upar) ya WTB (neeche) ----
+    def coa_state(arr):
+        a_ = np.nan_to_num(np.asarray(arr, dtype=float))
+        if len(a_) < 3 or a_.max() <= 0:
+            return None
+        o_ = np.argsort(a_)[::-1]
+        i1, i2 = int(o_[0]), int(o_[1])
+        pct = float(a_[i2] / a_[i1] * 100)
+        st_ = "Strong" if pct < 75 else ("WTT" if K[i2] > K[i1] else "WTB")
+        return (st_, float(K[i1]), float(K[i2]), pct)
+    coa = {}
+    for nm_, oi_, vl_ in (("S", poi, pvol), ("R", coi, cvol)):
+        so, sv = coa_state(oi_), coa_state(vl_)
+        if so is None and sv is None:
+            continue
+        fin = (so if so and so[0] != "Strong" else sv if sv and sv[0] != "Strong" else (so or sv))
+        coa[nm_] = {"oi": so, "vol": sv, "fin": fin[0], "k": fin[1], "pct": fin[3], "to": fin[2],
+                    "by": "OI" if fin is so else "Volume"}
+    if "S" in coa and "R" in coa:
+        scn_map = {("Strong", "Strong"): 1, ("Strong", "WTB"): 2, ("Strong", "WTT"): 3, ("WTB", "Strong"): 4, ("WTT", "Strong"): 5,
+                   ("WTT", "WTT"): 6, ("WTB", "WTB"): 7, ("WTB", "WTT"): 8, ("WTT", "WTB"): 9}     # app ke COA_TABLE jaisa
+        coa["scn"] = scn_map[(coa["S"]["fin"], coa["R"]["fin"])]
+    info["coa"] = coa
+
     # ---- 14) market kahan tak: IV range + option prices ki sambhavna (risk-neutral density) ----
     sd_day = spot * a_iv / 100 * math.sqrt(1 / 252)
     rng = {"day": (spot - sd_day, spot + sd_day), "straddle": straddle, "pin": pin}
@@ -5245,6 +5282,75 @@ def veer_engine(df, spot, expiry, dte=1.0, book=None, hist=None):
     return zones, title, pl_out, info
 
 
+def _coa_arrow(dirn, size=34):
+    """Peela teer (image jaisa): 'up' = WTT (upar), 'down' = WTB (neeche)."""
+    rot = 0 if dirn == "up" else 180
+    return (f"<svg width='{size}' height='{size}' viewBox='0 0 40 40' style='vertical-align:middle'>"
+            f"<g transform='rotate({rot} 20 20)'><path d='M20 3 L36 20 L27 20 L27 37 L13 37 L13 20 L4 20 Z' "
+            "fill='#facc15' stroke='#1f2937' stroke-width='1.6' stroke-linejoin='round'/></g></svg>")
+
+
+COA_TRADE = {1: ("CE", "PE"), 2: (None, "Buy PE from Every EOR or EOD"), 3: ("Buy CE from Every EOS or EOD", None),
+             4: (None, "Buy PE from Every EOR or EOD"), 5: ("Buy CE from Every EOS or EOD", None),
+             6: ("CE", None), 7: (None, "PE"), 8: (None, None), 9: (None, None)}
+COA_SR = {1: ("Strong", "Strong"), 2: ("Strong", "WTB"), 3: ("Strong", "WTT"), 4: ("WTB", "Strong"), 5: ("WTT", "Strong"),
+          6: ("WTT", "WTT"), 7: ("WTB", "WTB"), 8: ("WTB", "WTT"), 9: ("WTT", "WTB")}
+
+
+def coa_grid_html(coa, fg="#111827"):
+    """Chart of Accuracy ki 9 khaane wali taalika (image jaisi) + abhi wala scenario chamakta hua."""
+    cur = coa.get("scn")
+
+    def sr_cell(stt, small=False):
+        if stt == "Strong":
+            return f"<b style='font-size:{11 if small else 13}px'>Strong</b>"
+        return _coa_arrow("up" if stt == "WTT" else "down", 24 if small else 34)
+
+    def tr_cell(txt):
+        if not txt:
+            return "<td style='background:#ef4444;border:1px solid #1f2937'></td>"
+        fs = 15 if len(txt) <= 2 else 9.5
+        return (f"<td style='background:#16a34a;color:#fff;font-weight:900;font-size:{fs}px;border:1px solid #1f2937;"
+                f"padding:3px;line-height:1.15'>{txt}</td>")
+    hdr = "<th style='border:1px solid #1f2937'></th>" + "".join(
+        f"<th style='border:1px solid #1f2937;font-size:15px;{'background:#2563eb;color:#fff' if n == cur else ''}'>{n}</th>" for n in range(1, 10))
+    rows = [("Trading @ EOS", lambda n: tr_cell(COA_TRADE[n][0])),
+            ("Support", lambda n: f"<td style='border:1px solid #1f2937;background:#fff;color:#111827'>{sr_cell(COA_SR[n][0], True)}</td>"),
+            ("Resistance", lambda n: f"<td style='border:1px solid #1f2937;background:#fff;color:#111827'>{sr_cell(COA_SR[n][1], True)}</td>"),
+            ("Trading @ EOR", lambda n: tr_cell(COA_TRADE[n][1]))]
+    body = ""
+    for lab, fn in rows:
+        tds = ""
+        for n in range(1, 10):
+            c_ = fn(n)
+            if n == cur:                                           # abhi wala scenario: neeli moti kinari
+                c_ = c_.replace("<td style='", "<td style='outline:3px solid #2563eb;outline-offset:-3px;", 1)
+            tds += c_
+        body += (f"<tr><td style='border:1px solid #1f2937;background:#fff;color:#111827;font-weight:900;font-size:12px;"
+                 f"white-space:nowrap;padding:3px 6px'>{lab}</td>{tds}</tr>")
+    tbl = ("<div style='overflow-x:auto'><table style='border-collapse:collapse;text-align:center;width:100%;min-width:620px;table-layout:fixed'>"
+           "<colgroup><col style='width:118px'>" + "<col>" * 9 + "</colgroup>"
+           f"<thead><tr>{hdr}</tr></thead><tbody>{body}</tbody></table></div>")
+
+    def line(nm, key):
+        x = coa.get(key) or {}
+        parts = []
+        for mt, lb in (("oi", "OI"), ("vol", "Volume")):
+            v = x.get(mt)
+            if v:
+                parts.append(f"{lb}: {v[1]:,.0f} " + (f"<b>Strong</b> ({v[3]:.0f}%)" if v[0] == "Strong"
+                             else f"{_coa_arrow('up' if v[0] == 'WTT' else 'down', 18)} <b>{v[0]}</b> → {v[2]:,.0f} ({v[3]:.0f}%)"))
+        big = sr_cell(x.get("fin", "Strong"))
+        return (f"<div style='display:flex;align-items:center;gap:8px;margin:3px 0;font-size:12.5px'>"
+                f"<div style='min-width:86px;font-weight:900'>{nm} {x.get('k', 0):,.0f}</div><div>{big}</div>"
+                f"<div style='opacity:.9'>{' · '.join(parts)}</div></div>")
+    t_ = COA_TRADE.get(cur, (None, None))
+    act = " · ".join(x_ for x_ in (("Support (EOS) से CE" if t_[0] else ""), ("Resistance (EOR) से PE" if t_[1] else "")) if x_) \
+        or "कोई साफ़ trade नहीं (इंतज़ार)"
+    now_ = f"<div style='margin-top:6px;font-size:13px;font-weight:800'>अभी: Scenario {cur} · {act}</div>"
+    return tbl + now_ + line("🟢 Support", "S") + line("🔴 Resistance", "R")
+
+
 def veer_chart_lines(info):
     """VEER ka plan chart ke liye: entry / SL / T1 / T2 ki lines + kone mein faisle ka badge."""
     if not info or not info.get("gates"):
@@ -5267,6 +5373,13 @@ def veer_chart_lines(info):
         p_ = dr["plan"]
         for nm, val in (("एंट्री", p_["ent"]), ("SL", p_["sl"]), ("T1", p_["tg"][0])):
             lines.append({"val": val, "lab": f"⏳ WAIT · {dr['side']} {nm} {f0(val)}", "color": "#94a3b8", "dash": "2 4", "wk": 1})
+    coa = info.get("coa") or {}
+    for key, col, nm in (("S", "#16a34a", "Support"), ("R", "#dc2626", "Resistance")):
+        x = coa.get(key)
+        if x:
+            ar = "up" if x["fin"] == "WTT" else "down" if x["fin"] == "WTB" else ""
+            lab = f"🧭 {nm} {x['k']:,.0f} · " + ("Strong" if not ar else f"{x['fin']} {x['pct']:.0f}% ({x['by']}) → {x['to']:,.0f}")
+            lines.append({"val": x["k"], "lab": lab, "color": col, "dash": "1 3", "wk": 1, "ar": ar})
     ng = sum(1 for g in info["gates"] if g[1])
     ma = info.get("m_ag") or (0, 0)
     if v in ("BUY", "SELL"):
@@ -5276,6 +5389,9 @@ def veer_chart_lines(info):
     else:
         badge = f"🦁 VEER WAIT · bias {info['bias']:+.0f} · शर्तें {ng}/{len(info['gates'])} · models {ma[0]}/{ma[1]}"
         col = "#475569"
+    if coa.get("scn"):
+        sym = lambda st_: "Strong" if st_ == "Strong" else ("▲" if st_ == "WTT" else "▼")
+        badge += f" · COA {coa['scn']}: S {sym(coa['S']['fin'])} R {sym(coa['R']['fin'])}"
     return {"lines": lines, "badge": badge, "col": col}
 
 
@@ -5368,6 +5484,9 @@ def veer_panel_html(info):
             rws += f"<tr><td style='font-weight:800'>{x_:,.0f}</td>{tds}</tr>"
         h += ("<div style='overflow-x:auto'><table style='border-collapse:collapse;font-size:11.5px;text-align:center;width:100%'>"
               f"<thead><tr style='opacity:.75'>{hd}</tr></thead><tbody>{rws}</tbody></table></div>")
+    if (info.get("coa") or {}).get("scn"):
+        h += sec("🧭 Chart of Accuracy (75% rule) · Support / Resistance के तीर")
+        h += coa_grid_html(info["coa"], fg)
     if info.get("models"):
         h += sec(f"🧠 तीन अलग models · {info['m_ag'][0]}/{info['m_ag'][1]} एक दिशा में · मिला-जुला {info.get('combo', 0):+.0f}")
         for nm, x, tx in info["models"]:
