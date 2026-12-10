@@ -675,6 +675,22 @@ def volume_iv_levels(df, spot, use_iv=True):
     return out
 
 
+def sd_levels(df, spot, use_iv=False):
+    """Supply/Demand view: bhaav saare Demand zone ke neeche (ya Supply ke upar) nikal jaye to
+    toota zone chhodkar bhaav ke us taraf wali sabse zyada volume strike lo."""
+    lv = volume_iv_levels(df, spot, use_iv)
+    if not lv:
+        return lv
+    for key, col, broken, ok in (
+            ("demand", "Put Vol", float(spot) < min(z[0] for z in lv["demand"]["zones"]), df["Strike"] <= float(spot)),
+            ("supply", "Call Vol", float(spot) > max(z[1] for z in lv["supply"]["zones"]), df["Strike"] >= float(spot))):
+        if broken:
+            new = volume_iv_levels(df.assign(**{col: df[col].where(ok, 0)}), spot, use_iv)
+            if new:
+                lv = dict(lv, **{key: new[key]})
+    return lv
+
+
 def vi_only(data, lv):
     """📊 Vol button: sirf Volume + IV (VI) zone aur SPOT line, baaki zone / line hata do."""
     zones = vi_chart_zones(lv) if lv else []
@@ -5500,7 +5516,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             st.session_state["breaches"] = br
         price_sets[str(t_)] = price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|p", False, show_vol_zones, show_oi_zones, br, True)
         vol_sets[str(t_)] = vi_only(price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|v", False, True, False, br, False),
-                                    ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV")))
+                                    sd_levels(df, spot, vi_mode.startswith("IV")))
     oi_data = oi_chart_data(df, spot, min(n_strikes, 15), ana, inst_name, show_vol_zones, show_oi_zones)
     months_s, sw_on, bos_on = render_structure_controls()
     sp_, sv_ = structure_chart_sets_cached(inst_key, months_s, sw_on, bos_on)
