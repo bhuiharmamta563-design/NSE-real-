@@ -123,11 +123,11 @@ PAGE_LIGHT = """<style>
 theme_pick = st.sidebar.radio("Theme", ["🌙 Dark", "🌆 Dim", "🌤️ Soft", "☀️ Light"], horizontal=True, index=2)
 st.session_state["theme_dark"] = theme_pick.startswith(("🌙", "🌆"))
 brightness = st.sidebar.slider("🔆 Roshni kam / zyada (%)", 0, 100, 100, 5)
-BRIGHT_CSS = ("<style>.stApp::before {content:''; position:fixed; inset:0; pointer-events:none; z-index:1000001;"
+BRIGHT_CSS = ("<style>.stApp::before {content:''; position:fixed; inset:0; pointer-events:none; z-index:1000001;transform:translateZ(0);will-change:transform;"
               f"background:rgba(0,0,0,{(100 - brightness) * 0.009:.3f});}}</style>")
 # Dim = Dark se thoda halka, Soft = Light se kam chamak: poore screen par ek patli rang ki parat (click par asar nahi)
 _tint = {"🌆 Dim": ("#121927", "screen"), "🌤️ Soft": ("#d8c9a3", "multiply")}.get(theme_pick)
-THEME_TINT = ("<style>.stApp::after {content:''; position:fixed; inset:0; pointer-events:none; z-index:1000000;"
+THEME_TINT = ("<style>.stApp::after {content:''; position:fixed; inset:0; pointer-events:none; z-index:1000000;transform:translateZ(0);will-change:transform;"
               f"background:{_tint[0]}; mix-blend-mode:{_tint[1]};}}</style>") if _tint else ""
 SIDEBAR_FIX = """<style>
 [data-testid="stSidebarCollapseButton"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"],
@@ -4122,7 +4122,7 @@ def coa_panel(df, spot, lv, wkr=None):
     h = [f"<div style='font-family:Arial,sans-serif;background:{bg};color:{fg};border:1px solid {bd};border-radius:12px;padding:12px;margin:8px 0'>"]
     h.append(f"<div style='font-size:12px;color:{sub};font-weight:700'>COA 1.0 · LTP Calculator</div>")
     h.append(f"<div style='margin:6px 0'><span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:16px'>Scenario {n}: {nm}</span></div>")
-    h.append(f"<div style='font-size:13px;margin-bottom:4px'>Support: <b>{fs(sup)}</b> ({sn[ss]}{'' if sk is None else ' → ' + fs(sk) + f' {sp:.0f}%'}) · Resistance: <b>{fs(res)}</b> ({sn[rs]}{'' if rk is None else ' → ' + fs(rk) + f' {rp:.0f}%'})</div>")
+    h.append(f"<div style='font-size:13px;margin-bottom:4px'>Support: <b>{fs(sup)}</b> ({sn[ss]}{'' if sk is None else f' → {fs(sk)} {sp:.0f}%'}) · Resistance: <b>{fs(res)}</b> ({sn[rs]}{'' if rk is None else f' → {fs(rk)} {rp:.0f}%'})</div>")
     h.append(f"<div style='font-size:14px;font-weight:700;margin:6px 0'>🎯 {COA_PLAN[n]}</div>")
     h.append(f"<table style='width:100%;border-collapse:collapse;font-size:13px;margin:6px 0'><tr style='color:{sub}'><th align=left>Magical Line</th><th align=right>Level</th><th align=right>Spot se</th><th align=left style='padding-left:10px'>Kaam</th></tr>")
     for nm_, v_, why in lines:
@@ -4386,7 +4386,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
             _wk = None
         _coa = coa_panel(df, spot, _lv_out, _wk)
         if _coa:
-            st.markdown(_coa.replace("\n", " "), unsafe_allow_html=True)
+            st.markdown("<div style='height:640px;overflow-y:auto;overflow-x:hidden'>" + _coa.replace("\n", " ") + "</div>", unsafe_allow_html=True)
     except Exception as _e:
         st.caption(f"COA panel nahi bana: {_e}")
     _sh = st.session_state.get("shift")
