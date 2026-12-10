@@ -3045,6 +3045,7 @@ function drawPrice(){
     });
     poiD.head.forEach(function(h, k){ txt(L + 6, T + 12 + k * 16, h, k ? '#7c3aed' : '#2563eb', 'start'); });
   }
+  if (rr && !isX(MODE)) rrDraw(cl, Y, X);                // ⚖️ Risk : Reward box
   out.push('<g clip-path="url(#cp)">' + cl.join('') + '</g>');
   var tg = LN.map(function(l){
     var y = Y(l.val), arrow = '';
@@ -3250,6 +3251,74 @@ function applyCd(){
   try { var o = JSON.parse(window.name || '{}') || {}; o.hc = hollowOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
 }); });
 applyCd(); if (D) draw();
+// ---------------- ⚖️ Risk : Reward box (Vajra jaisa) ----------------
+// Dabane ke samay ka price = Entry. BUY: SL = sabse paas wale Demand zone ke neeche, Target = sabse paas wala Supply zone.
+// SELL: SL = sabse paas wale Supply zone ke upar, Target = sabse paas wala Demand zone. Entry/SL/Target tab tak wahi rehte hain.
+var rr = null;
+try { var o5 = JSON.parse(window.name || '{}') || {}; if (o5.rr) rr = o5.rr; } catch(e) {}
+function rrInst(){ return D ? String(D.sig).split('|')[0] : ''; }
+function rrMake(dir){
+  if (!D || !D.n) return null;
+  var e = D.c[D.n - 1][3], buf = Math.max(2, e * 0.0002), s = null, t = null;
+  var zs = (D.zones || []).filter(function(z){ return z.side === 'supply' || z.side === 'demand'; });
+  zs.forEach(function(z){
+    if (dir > 0) {
+      if (z.side === 'demand' && z.lo < e && (s === null || z.lo - buf > s)) s = z.lo - buf;
+      if (z.side === 'supply' && z.lo > e && (t === null || z.lo < t)) t = z.lo;
+    } else {
+      if (z.side === 'supply' && z.hi > e && (s === null || z.hi + buf < s)) s = z.hi + buf;
+      if (z.side === 'demand' && z.hi < e && (t === null || z.hi > t)) t = z.hi;
+    }
+  });
+  var fb = e * 0.002;                                            // zone na mile to: SL 0.2%, Target 0.3%
+  if (s === null) s = e - dir * fb;
+  if (t === null) t = e + dir * fb * 1.5;
+  return {d: dir, e: e, s: s, t: t, k: rrInst()};
+}
+function rrDraw(cl, Y, X){
+  if (!rr || rr.k !== rrInst() || !D.n) return;
+  var d = rr.d, last = D.c[D.n - 1][3], risk = Math.abs(rr.e - rr.s), rew = Math.abs(rr.t - rr.e);
+  var w = Math.max(140, pw * 0.26), x0 = Math.max(L + 2, Math.min(X(D.n - 1), L + pw - 56 - w));
+  var ye = Y(rr.e), ys = Y(rr.s), yt = Y(rr.t);
+  function box(y1, y2, col){
+    cl.push('<rect x="' + f1(x0) + '" y="' + f1(Math.min(y1, y2)) + '" width="' + f1(w) + '" height="' + f1(Math.max(Math.abs(y2 - y1), 2)) +
+            '" fill="' + col + '" fill-opacity="0.20" stroke="' + col + '" stroke-width="1.2"/>');
+  }
+  function chip(y, txt, col){
+    var tw = textW(txt, 10) + 12, xx = Math.max(L + 2, x0 + w / 2 - tw / 2);
+    y = Math.min(Math.max(y, T + 9), T + ph - 9);
+    cl.push('<rect x="' + f1(xx) + '" y="' + f1(y - 8) + '" width="' + f1(tw) + '" height="15" rx="4" fill="' + col + '"/>' +
+            '<text x="' + f1(xx + tw / 2) + '" y="' + f1(y + 3) + '" font-size="10" font-weight="700" fill="#fff" text-anchor="middle">' + txt + '</text>');
+  }
+  box(ye, yt, '#16a34a'); box(ye, ys, '#dc2626');
+  cl.push('<line x1="' + f1(x0) + '" x2="' + f1(x0 + w) + '" y1="' + f1(ye) + '" y2="' + f1(ye) + '" stroke="#64748b" stroke-width="1.8"/>');
+  var pnl = (last - rr.e) * d;
+  var hit = (d * (last - rr.t) >= 0) ? ' · 🎯 Target hit' : (d * (last - rr.s) <= 0) ? ' · ❌ SL hit' : '';
+  var pct = function(v){ return (v / rr.e * 100).toFixed(2) + '%'; };
+  chip(yt + (yt < ye ? -11 : 11), 'Target ' + pfmt(rr.t) + ': ' + rew.toFixed(1) + ' (' + pct(rew) + ')', '#15803d');
+  chip(ys + (ys < ye ? -11 : 11), 'Stop ' + pfmt(rr.s) + ': ' + risk.toFixed(1) + ' (' + pct(risk) + ')', '#b91c1c');
+  chip((ye + yt) / 2, (d > 0 ? 'BUY ' : 'SELL ') + pfmt(rr.e) + ' · R:R ' + (risk > 0 ? (rew / risk).toFixed(2) : '—') +
+       ' · P&L ' + (pnl >= 0 ? '+' : '') + pnl.toFixed(1) + hit, pnl >= 0 ? '#0f766e' : '#9f1239');
+}
+var zrr = document.getElementById('zrr');
+function applyRR(){
+  if (!zrr) return;
+  zrr.textContent = !rr ? '⚖️ R:R' : (rr.d > 0 ? '⚖️ R:R BUY ✓' : '⚖️ R:R SELL ✓');
+  zrr.style.background = !rr ? '#475569' : (rr.d > 0 ? '#15803d' : '#b91c1c');
+}
+if (zrr) zrr.addEventListener('click', function(){
+  if (!D) return;
+  rr = (!rr || rr.k !== rrInst()) ? rrMake(1) : (rr.d > 0 ? rrMake(-1) : null);
+  applyRR();
+  if (rr && !isX(MODE) && MODE !== 'oi') {                       // box screen par poora dikhe
+    var lo_ = Math.min(rr.e, rr.s, rr.t), hi_ = Math.max(rr.e, rr.s, rr.t), pad = (hi_ - lo_) * 0.15 + 2;
+    if (lo_ - pad < view.lo) view.lo = lo_ - pad;
+    if (hi_ + pad > view.hi) view.hi = hi_ + pad;
+  }
+  changed();
+  try { var o = JSON.parse(window.name || '{}') || {}; o.rr = rr; window.name = JSON.stringify(o); } catch(e) {}
+});
+applyRR();
 markTFBtns();
 var zm = document.getElementById('zm'), zp = document.getElementById('zp'), zoomOn = true;
 try { var o1 = JSON.parse(window.name || '{}') || {}; if (o1.zm === 0) zoomOn = false; } catch(e) {}
@@ -3398,7 +3467,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button><button id="zrr" class="g" title="Risk : Reward box. 1 baar dabao = BUY, 2 baar = SELL, 3 baar = band">⚖️ R:R</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
