@@ -255,7 +255,7 @@ zone_pts = {"supply": 0.0, "demand": 0.0}   # zone ki chaudai: auto (spot ka 0.0
 show_vol_zones = st.sidebar.checkbox("📊 Volume zones chart par dikhao", value=True)
 show_oi_zones = st.sidebar.checkbox("📈 OI zones chart par dikhao", value=True)
 show_vi = st.sidebar.checkbox("🎯 Volume + IV Level (chart par)", value=True)
-vi_mode = st.sidebar.radio("Level ki doori", ["Fixed (20-40 / 60-80)", "IV ke hisaab se"], index=1)
+vi_mode = st.sidebar.radio("Level ki doori", ["Fixed (20-40 / 60-80)", "IV ke hisaab se"], index=0)
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
 chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
@@ -690,12 +690,13 @@ def vi_only(data, lv):
 
 
 def vi_chart_zones(lv):
+    """Supply 1/2, Demand 1/2 zone. Strike apne-aap: sabse zyada Call / Put volume wali (volume_iv_levels se)."""
     out = []
-    for key, name, color in (("supply", "VI SUPPLY", "#db2777"), ("demand", "VI DEMAND", "#0d9488")):
+    for key, name, colors in (("supply", "Supply", ("#f59e0b", "#ef4444")), ("demand", "Demand", ("#22c55e", "#15803d"))):
         for i, (lo, hi) in enumerate(lv[key]["zones"], 1):
-            out.append({"label": "", "main": f"{name} {i}", "sec": "", "seccol": "", "secK": None, "secT": "",
-                        "short": f"VI{i}", "side": key, "lo": float(lo), "hi": float(hi), "color": color,
-                        "alpha": 0.22 if i == 1 else 0.13})
+            out.append({"label": "", "main": f"{name} {i} Zone · {lv[key]['strike']:,.0f}", "sec": "", "seccol": "", "secK": None, "secT": "",
+                        "short": f"{name[0]}{i}", "side": key, "lo": float(lo), "hi": float(hi), "color": colors[i - 1],
+                        "alpha": 0.18})
     return out
 
 
@@ -4916,6 +4917,47 @@ def veer_engine(df, spot, expiry, dte=1.0, book=None, hist=None):
                 un.append((float(K[i]), side_, float(rat[i]), float(rat[i] / med), tag(doi_[i], dp_[i])))
     info["unusual"] = sorted(un, key=lambda x: -x[3])[:4]
 
+    # ---- पर्दे के पीछे: शक वाले इशारे (सिर्फ़ चेतावनी, vote नहीं) ----
+    dark = []
+    for sd_, oi_, doi_, dp_, vol_, ltp_, de_, th_, bq_, aq_, m_ in (
+            ("CE", coi, cdo, cdp, cvol, cl, cde, cth, cbq, caq, K > spot),
+            ("PE", poi, pdo, pdp, pvol, pl, pde, pth, pbq, paq, K < spot)):
+        if not m_.any():
+            continue
+        i = int(np.argmax(np.where(m_, oi_, -1)))          # सबसे बड़ी OI दीवार
+        if doi_[i] > 0 and dp_[i] > 0:
+            dark.append(f"🎭 {K[i]:,.0f} {sd_} दीवार पर शक: OI के साथ भाव भी बढ़ा, यानी खरीदार ज़्यादा; इसे पक्की दीवार न मानें")
+        elif doi_[i] < 0 and dp_[i] > 0:
+            dark.append(f"🏃 {K[i]:,.0f} {sd_} दीवार टूट सकती है: writer पोज़िशन काट रहे हैं")
+        pend = (bq_ + aq_) / np.maximum(vol_, 1)
+        med = float(np.median(pend[pend > 0])) if np.any(pend > 0) else 0.0
+        for j in np.where(zn & (pend > 4 * med) & (bq_ + aq_ > 0))[0][:2] if med > 0 else []:
+            dark.append(f"👻 {K[j]:,.0f} {sd_}: order बहुत, सौदे कम (दिखावटी order हो सकते हैं)")
+        ch = vol_ / np.maximum(np.abs(doi_), 1)
+        j = int(np.argmax(np.where(zn, vol_, -1)))          # सबसे ज़्यादा volume वाली strike
+        if vol_[j] > 0 and ch[j] > 20:
+            dark.append(f"🔁 {K[j]:,.0f} {sd_}: volume भारी पर OI लगभग वहीं; ज़्यादातर अंदर-बाहर की trading")
+        far = m_ & (np.abs(K - spot) >= 3 * step) & (ltp_ > 0) & (doi_ > 0)
+        if far.any():
+            j = int(np.argmax(np.where(far, vol_, -1)))
+            dark.append(f"🎰 {K[j]:,.0f} {sd_} lottery जाल: ITM रहने की संभावना लगभग {abs(de_[j]) * 100:.0f}%, "
+                        f"रोज़ का theta ₹{abs(th_[j]):.1f} (भाव ₹{ltp_[j]:.1f})")
+    # सच्चाई जाँच: दिखने वाली 2-2 सबसे बड़ी OI दीवारें असली writer की हैं या नहीं
+    truth = []
+    for sd_, oi_, doi_, dp_, bq_, aq_, div_, m_ in (("CE", coi, cdo, cdp, cbq, caq, dciv, K > spot),
+                                                    ("PE", poi, pdo, pdp, pbq, paq, dpiv, K < spot)):
+        for i in [j for j in np.argsort(oi_)[::-1] if m_[j] and oi_[j] > 0][:2]:
+            tests = [("नई OI जुड़ी", bool(doi_[i] > 0)), ("भाव गिरा (बेचने वाले भारी)", bool(dp_[i] < 0))]
+            if bq_[i] + aq_[i] > 0:
+                tests.append(("order book में sell ज़्यादा", bool(aq_[i] > bq_[i])))
+            if np.isfinite(div_[i]):
+                tests.append(("IV घटी", bool(div_[i] < 0)))
+            ok_ = sum(t[1] for t in tests)
+            res_ = "✅ भरोसे लायक" if ok_ / len(tests) >= 0.75 else "⚠️ अधूरा सबूत" if ok_ / len(tests) >= 0.5 else "❌ भरोसा न करें"
+            truth.append(f"{res_}: <b>{K[i]:,.0f} {sd_}</b> ({ok_}/{len(tests)}) · "
+                         + " · ".join(("✔ " if v else "✘ ") + n for n, v in tests))
+    info["dark"] = truth + dark
+
     # ---- 12f) Synthetic future (put-call parity): basis fair carry se upar / neeche ----
     near_f = [i for i in near if cl[i] > 0 and pl[i] > 0]
     if len(near_f) >= 3:
@@ -5242,6 +5284,9 @@ def veer_panel_html(info):
                 h += row(f"{side} MAX BUY: <b>{x['buy'][0]:,.0f}</b> · {x['buy'][1] / 1e5:.1f}L qty ({x['buy'][2]:.0f}%)")
             if x.get("sell"):
                 h += row(f"{side} MAX SELL: <b>{x['sell'][0]:,.0f}</b> · {x['sell'][1] / 1e5:.1f}L qty ({x['sell'][2]:.0f}%)")
+    if info.get("dark"):
+        h += sec("🕵️ पर्दे के पीछे (अनुमान, पक्का सबूत नहीं)")
+        h += "".join(row(x) for x in info["dark"])
     if info.get("unusual"):
         h += sec("🔥 असामान्य activity (Volume / OI बहुत ज़्यादा)")
         h += "".join(row(f"<b>{k:,.0f} {sd}</b> · Vol/OI {r_:.1f}x (आम से {m_:.1f} गुना) · {t_}") for k, sd, r_, m_, t_ in info["unusual"])
@@ -6122,7 +6167,8 @@ def shift_alerts(df, key, now):
     if not state or state["key"] != key:
         state = ss["shift_watch"] = {"key": key, "log": []}
     out = []
-    for side, col, name in (("res", "Call OI", "रेजिस्टेंस"), ("sup", "Put OI", "सपोर्ट")):
+    for side, col, name in (("res", "Call OI", "रेजिस्टेंस"), ("sup", "Put OI", "सपोर्ट"),
+                            ("vres", "Call Vol", "वॉल्यूम रेजिस्टेंस"), ("vsup", "Put Vol", "वॉल्यूम सपोर्ट")):
         top = df.loc[df[col].astype(float).idxmax()]
         k, v = float(top["Strike"]), float(top[col] or 0)
         w = state.get(side)
@@ -6141,6 +6187,13 @@ def shift_alerts(df, key, now):
         elif now - w["t"] >= 15:
             way = "ऊपर" if k > w["k"] else "नीचे"
             out.append(f"{name} शिफ्ट हुआ, {w['k']:,.0f} से {way} {k:,.0f} पर।")
+            if side[0] == "v":              # volume wali shift ka record alag (screen par dikhta hai)
+                state.setdefault("vlog", []).append(
+                    f"{datetime.utcfromtimestamp(now + 19800):%H:%M} · {'Resistance' if side == 'vres' else 'Support'} "
+                    f"{w['k']:,.0f} → {k:,.0f} {'⬆️' if k > w['k'] else '⬇️'}")
+                del state["vlog"][:-8]
+                w["k"], w["cand"] = k, None
+                continue
             en = "Resistance" if side == "res" else "Support"
             state["log"].append(f"{datetime.utcfromtimestamp(now + 19800):%H:%M} · {en} {w['k']:,.0f} → {k:,.0f} "
                                 f"{'⬆️' if k > w['k'] else '⬇️'}")
@@ -6453,6 +6506,9 @@ def render_page():
             st.caption(f"COMBO zone / alert nahi bana: {_e}")
 
         render_voice_controls(_vtext, _vevents, _alerts)
+        _sw = st.session_state.get("shift_watch") or {}
+        if not is_past and _sw.get("key") == _akey and _sw.get("vlog"):
+            st.info("📊 Volume shift (naya upar): " + "  |  ".join(reversed(_sw["vlog"])))
         try:
             _dem = ana["zone_sets"]["oi"]["demand"]
             _sup = ana["zone_sets"]["oi"]["supply"]
