@@ -3981,20 +3981,30 @@ def zone_marks(ana, df, spot, levels_out=None):
                 if not rows_k.empty:
                     pv, po = pcts(rows_k.iloc[0], cols)
                     opts.append((round(max(pv, po), 6), -abs(k - spot), k))   # tie par market ke sabse paas wala
+        # Sirf option chain mein dikhne wale strike (ATM ke dono taraf TABLE_STRIKES) se hi Support/Resistance
+        _stp = float(pd.Series(sorted(d["Strike"].astype(float).unique())).diff().dropna().min() or 50.0)
+        _win = TABLE_STRIKES * _stp
+        opts = [o for o in opts if abs(o[2] - atm) <= _win]
+        if not opts:                                              # zone chain ke bahar ho to chain ki sabse mazboot strike
+            _sd = d[(d["Strike"] >= atm) & (d["Strike"] <= atm + _win)] if side == "supply" else d[(d["Strike"] <= atm) & (d["Strike"] >= atm - _win)]
+            for _, _r in _sd.iterrows():
+                opts.append((round(max(pcts(_r, cols)), 6), -abs(float(_r["Strike"]) - spot), float(_r["Strike"])))
         if not opts:
             return _rec_lv(side, None)
         # Tikne wala rule (WTT/WTB): pichla level tab tak wahi rahe, jab tak apni side ke kisi dusre
         # strike (upar ya neeche) par 75%+ na ho jaye. Tab hi level khiskega. Market level paar kar jaye to naya chuno.
         _key = f"sticky_{inst_name}_{expiry_date}_{side}"
         _prev = st.session_state.get(_key)
-        if _prev is not None and ((side == "supply" and _prev >= atm) or (side == "demand" and _prev <= atm)):
+        if _prev is not None and abs(float(_prev) - atm) <= _win and ((side == "supply" and _prev >= atm) or (side == "demand" and _prev <= atm)):
             _pr = d[d["Strike"] == _prev]
             if not _pr.empty:
-                _ahead = d[(d["Strike"] != _prev) & (d["Strike"] >= atm)] if side == "supply" else d[(d["Strike"] != _prev) & (d["Strike"] <= atm)]
+                _prev_p = max(pcts(_pr.iloc[0], cols))
+                _ahead = d[(d["Strike"] != _prev) & (d["Strike"] >= atm) & (d["Strike"] <= atm + _win)] if side == "supply" \
+                    else d[(d["Strike"] != _prev) & (d["Strike"] <= atm) & (d["Strike"] >= atm - _win)]
                 _mv = []
                 for _, _r in _ahead.iterrows():
                     _pv, _po = pcts(_r, cols)
-                    if max(_pv, _po) >= 75:
+                    if max(_pv, _po) >= 75 and max(_pv, _po) > _prev_p:     # sirf tab khiske jab naya strike pichhle se zyada mazboot ho (jhoola band)
                         _mv.append((max(_pv, _po), -abs(float(_r["Strike"]) - float(_prev)), float(_r["Strike"])))
                 _new = max(_mv)[2] if _mv else float(_prev)
                 if _new != float(_prev):
@@ -4002,7 +4012,6 @@ def zone_marks(ana, df, spot, levels_out=None):
                 st.session_state[_key] = _new
                 return _rec_lv(side, _new)
         # Pehle market ke bilkul paas (3 strike ke andar) ka dekho: wahan 75%+ ho to wahi lo, door ka OI nahi
-        _stp = float(pd.Series(sorted(d["Strike"].astype(float).unique())).diff().dropna().min() or 50.0)
         near_o = [o for o in opts if abs(o[2] - atm) <= 3 * _stp]
         _pick = max(near_o)[2] if (near_o and max(o[0] for o in near_o) >= 75) else max(opts)[2]
         if _prev is not None and float(_pick) != float(_prev):
@@ -4073,6 +4082,31 @@ COA_TABLE = {("S", "S"): 1, ("S", "B"): 2, ("S", "T"): 3, ("B", "S"): 4, ("T", "
 # (support state, resistance state): S = Strong, T = WTT (upar ki taraf), B = WTB (neeche ki taraf)
 
 
+COA_CONFIRM = 3    # naya Support/Resistance itne refresh lagatar aaye tabhi COA scenario badlega
+
+
+def coa_steady_levels(lv):
+    """Support/Resistance har refresh par do strike ke beech jhool sakta hai (jaise 26000 <-> 27500, dono 100%).
+    Isse COA scenario 7 <-> 8 palatta tha aur poora box hilta tha. Naya level COA_CONFIRM baar lagatar aaye tabhi maano."""
+    key = f"coa_steady_{inst_name}_{expiry_date}"
+    new = (lv.get("demand"), lv.get("supply"))
+    stt = st.session_state.get(key)
+    if not stt or None in stt["cur"]:
+        st.session_state[key] = {"cur": new, "cand": None, "cnt": 0}
+        return dict(lv)
+    if new == stt["cur"]:
+        stt["cand"], stt["cnt"] = None, 0
+    elif new == stt["cand"]:
+        stt["cnt"] += 1
+        if stt["cnt"] >= COA_CONFIRM:
+            stt["cur"], stt["cand"], stt["cnt"] = new, None, 0
+    else:
+        stt["cand"], stt["cnt"] = new, 1
+    out = dict(lv)
+    out["demand"], out["supply"] = stt["cur"]
+    return out
+
+
 def coa_panel(df, spot, lv, wkr=None):
     """Option chain ke abhi ke data se: support/resistance ki state, 9 scenarios mein se kaun sa, 4 magical lines, checklist, risk."""
     sup, res = lv.get("demand"), lv.get("supply")
@@ -4094,6 +4128,8 @@ def coa_panel(df, spot, lv, wkr=None):
     def state(level, side):
         best = None
         for k in ks:
+            if abs(k - atm) > TABLE_STRIKES * step:          # option chain mein dikhne wale strike hi
+                continue
             if k == level or (side == "Call" and k < atm) or (side == "Put" and k > atm):
                 continue
             p = max(pct(k, side))
@@ -4206,7 +4242,8 @@ def coa_panel(df, spot, lv, wkr=None):
     h.append(f"<div style='margin:6px 0'><span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:16px'>Scenario {n}: {nm}</span></div>")
     h.append(f"<div style='font-size:13px;margin-bottom:4px'>Support: <b>{fs(sup)}</b> ({sn[ss]}{'' if sk is None else f' → {fs(sk)} {sp:.0f}%'}) · Resistance: <b>{fs(res)}</b> ({sn[rs]}{'' if rk is None else f' → {fs(rk)} {rp:.0f}%'})</div>")
     h.append(f"<div style='font-size:14px;font-weight:700;margin:6px 0'>🎯 {COA_PLAN[n]}</div>")
-    h.append(f"<table style='width:100%;border-collapse:collapse;font-size:13px;margin:6px 0'><tr style='color:{sub}'><th align=left>Magical Line</th><th align=right>Level</th><th align=right>Spot se</th><th align=left style='padding-left:10px'>Kaam</th></tr>")
+    h.append(f"<table style='width:100%;border-collapse:collapse;font-size:13px;margin:6px 0;table-layout:fixed;font-variant-numeric:tabular-nums'>"
+             f"<colgroup><col style='width:18%'><col style='width:15%'><col style='width:13%'><col style='width:54%'></colgroup><tr style='color:{sub}'><th align=left>Magical Line</th><th align=right>Level</th><th align=right>Spot se</th><th align=left style='padding-left:10px'>Kaam</th></tr>")
     for nm_, v_, why in lines:
         h.append(f"<tr style='border-top:1px solid {bd}'><td><b>{nm_}</b></td><td align=right><b>{fs(v_)}</b></td><td align=right>{v_ - spot:+,.0f}</td><td style='padding-left:10px;color:{sub}'>{why}</td></tr>")
     h.append("</table>")
@@ -4467,7 +4504,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
             _wk = (float(_q_["lo"]), float(_q_["hi"])) if _q_ else None
         except Exception:
             _wk = None
-        _coa = coa_panel(df, spot, _lv_out, _wk)
+        _coa = coa_panel(df, spot, _lv_out, _wk)     # option chain wale hi SUPPORT / RESISTANCE: chain badle to scenario bhi turant badle
     except Exception as _e:
         st.caption(f"COA panel nahi bana: {_e}")
     # Call/put wall ki jagah sirf Scenario wala laal/rangeen box
