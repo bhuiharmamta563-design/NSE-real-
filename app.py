@@ -4916,6 +4916,24 @@ def veer_engine(df, spot, expiry, dte=1.0, book=None, hist=None):
                 un.append((float(K[i]), side_, float(rat[i]), float(rat[i] / med), tag(doi_[i], dp_[i])))
     info["unusual"] = sorted(un, key=lambda x: -x[3])[:4]
 
+    # ---- 12f) Synthetic future (put-call parity): basis fair carry se upar / neeche ----
+    near_f = [i for i in near if cl[i] > 0 and pl[i] > 0]
+    if len(near_f) >= 3:
+        fwd = float(np.median([K[i] + (cl[i] - pl[i]) * math.exp(RISK_FREE * T) for i in near_f]))
+        basis, fair = fwd - spot, spot * (math.exp(RISK_FREE * T) - 1)
+        votes.append(("Synthetic future ka premium / discount", float(np.clip((basis - fair) / (0.0015 * spot), -1, 1)),
+                      1.0, f"basis {basis:+.0f} · fair {fair:+.0f}"))
+
+    # ---- 12g) Phanse hue writer: aaj ki nayi OI ka breakeven toot chuka? (entry = andaaza) ----
+    new_c, new_p = np.clip(cdo, 0, None) * zn, np.clip(pdo, 0, None) * zn
+    be_c = K + np.where(cpc > 0, (cl + cpc) / 2, cl)
+    be_p = K - np.where(ppc > 0, (pl + ppc) / 2, pl)
+    tr_c = float(new_c[(spot > be_c) & (cl > 0)].sum() / new_c.sum()) if new_c.sum() > 0 else 0.0
+    tr_p = float(new_p[(spot < be_p) & (pl > 0)].sum() / new_p.sum()) if new_p.sum() > 0 else 0.0
+    if tr_c > 0 or tr_p > 0:
+        votes.append(("Phanse writer (breakeven toota)", float(np.clip((tr_c - tr_p) * 2, -1, 1)), 1.5,
+                      f"Call {tr_c * 100:.0f}% · Put {tr_p * 100:.0f}%"))
+
     wsum = sum(x[2] for x in votes)
     bias = 100.0 * sum(x[1] * x[2] for x in votes) / wsum if wsum else 0.0
     nz = [(x[1], x[2]) for x in votes if abs(x[1]) >= 0.1]
@@ -4990,6 +5008,10 @@ def veer_engine(df, spot, expiry, dte=1.0, book=None, hist=None):
     side = "BUY" if bias > 0 else "SELL"
     gates = []
     gates.append((f"दिशा का ज़ोर (bias) ≥ {VEER_MIN_BIAS:.0f}", abs(bias) >= VEER_MIN_BIAS, f"{bias:+.0f}"))
+    # chaal pehle hi bahut ho chuki ho to peechha mat karo (aaj ki chaal vs IV ka 1-din expected move)
+    if s0 and sd_day > 0:
+        used = (spot - s0) * dirn / sd_day
+        gates.append(("चाल अभी बाकी है (expected move का < 150%)", bool(used < 1.5), f"{used * 100:.0f}%"))
     mv_ = VEER_MIN_VOTES if book else VEER_MIN_VOTES - 1          # order book na ho (purana din) to ek kam
     gates.append((f"तरीकों में सहमति ≥ {VEER_MIN_AGREE * 100:.0f}% (और ≥ {mv_} तरीके)",
                   agree >= VEER_MIN_AGREE and len(nz) >= mv_, f"{agree * 100:.0f}% · {len(nz)} तरीके"))
