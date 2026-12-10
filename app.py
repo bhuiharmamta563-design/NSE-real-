@@ -2382,6 +2382,35 @@ window.__update = function(p){
 };
 </script>"""
 
+ANTI_SHAKE_JS = r"""
+<script>
+(function(){
+  var P = window.parent; try { if (P.__veerAnti) return; P.__veerAnti = 1; } catch(e) { return; }
+  var D = P.document, el = null, last = 0, touching = false, mutAt = 0, fixing = false;
+  function sc(){ return D.querySelector('[data-testid="stMain"]') || D.querySelector('section.main') || D.scrollingElement || D.documentElement; }
+  function cur(){ var e = sc(); return e ? e.scrollTop : 0; }
+  D.addEventListener('touchstart', function(){ touching = true; }, {passive: true, capture: true});
+  D.addEventListener('touchend', function(){ setTimeout(function(){ touching = false; }, 50); }, {passive: true, capture: true});
+  D.addEventListener('touchcancel', function(){ touching = false; }, {passive: true, capture: true});
+  D.addEventListener('wheel', function(){ mutAt = 0; last = cur(); }, {passive: true, capture: true});
+  function onScroll(){
+    if (fixing) return;
+    var c = cur();
+    /* Bahut bada achanak kood, aur usi pal page ka DOM badla ho, aur ungli na lagi ho => refresh ka jhatka: wapas le jao */
+    if (!touching && Date.now() - mutAt < 250 && Math.abs(c - last) > 120) {
+      fixing = true; var e = sc(); if (e) e.scrollTop = last;
+      setTimeout(function(){ fixing = false; }, 30);
+      return;
+    }
+    last = c;
+  }
+  function attach(){ var e = sc(); if (e && e !== el) { el = e; e.addEventListener('scroll', onScroll, {passive: true}); last = e.scrollTop; } }
+  attach(); setInterval(attach, 1500);
+  D.addEventListener('scroll', onScroll, {passive: true, capture: true});
+  new P.MutationObserver(function(){ mutAt = Date.now(); }).observe(D.body, {childList: true, subtree: true});
+})();
+</script>"""
+
 
 BLEED_JS = r"""
 <script>
@@ -2412,6 +2441,12 @@ BLEED_JS = r"""
     } catch(e) {}
   }
   bleed();
+  try {
+    var f0 = window.frameElement, busy = false;
+    if (f0) new MutationObserver(function(){
+      if (busy) return; busy = true; bleed(); setTimeout(function(){ busy = false; }, 0);
+    }).observe(f0, {attributes: true, attributeFilter: ['style', 'width', 'height']});
+  } catch(e) {}
   window.addEventListener('resize', bleed);
   try { window.parent.addEventListener('resize', bleed); window.parent.addEventListener('orientationchange', bleed); } catch(e) {}
   setInterval(bleed, 1000);
@@ -5915,6 +5950,7 @@ st.markdown(
     '[data-stale="true"],.stale-element{opacity:1 !important;transition:none !important;filter:none !important;}</style>',
     unsafe_allow_html=True)
 st.text_input("shift_bridge", key="shift_bridge", label_visibility="collapsed", on_change=_shift_bridge_cb)
+components.html(ANTI_SHAKE_JS, height=0)
 
 
 
