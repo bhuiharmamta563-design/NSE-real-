@@ -4201,6 +4201,8 @@ def coa_panel(df, spot, lv, wkr=None):
     sub = "#9ca3af" if dk else "#4b5563"
     h = [f"<div style='font-family:Arial,sans-serif;background:{bg};color:{fg};border:1px solid {bd};border-radius:12px;padding:12px;margin:8px 0'>"]
     h.append(f"<div style='font-size:12px;color:{sub};font-weight:700'>COA 1.0 · LTP Calculator</div>")
+    st.session_state["coa_badge"] = (f"<span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;"
+                                     f"font-weight:800;font-size:13px;white-space:nowrap;display:inline-block'>Scenario {n}: {nm}</span>")
     h.append(f"<div style='margin:6px 0'><span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:16px'>Scenario {n}: {nm}</span></div>")
     h.append(f"<div style='font-size:13px;margin-bottom:4px'>Support: <b>{fs(sup)}</b> ({sn[ss]}{'' if sk is None else f' → {fs(sk)} {sp:.0f}%'}) · Resistance: <b>{fs(res)}</b> ({sn[rs]}{'' if rk is None else f' → {fs(rk)} {rp:.0f}%'})</div>")
     h.append(f"<div style='font-size:14px;font-weight:700;margin:6px 0'>🎯 {COA_PLAN[n]}</div>")
@@ -4457,7 +4459,8 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     st.session_state["oc_levels"] = {"inst": inst_name, "exp": expiry_date,
                                      "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
                                      "res": float(_lv_out["supply"]) if _lv_out.get("supply") is not None else None}
-    components.html(push_html("table", {"html": _tbl, "say": st.session_state.get("voice_text", ""), "wall": _wall_bar}), height=0)
+    _coa = None
+    st.session_state["coa_badge"] = ""
     try:
         try:
             _q_ = atm_straddle(df, spot)
@@ -4465,6 +4468,12 @@ def render_table(df, spot, n, ana, show_summary, label, height):
         except Exception:
             _wk = None
         _coa = coa_panel(df, spot, _lv_out, _wk)
+    except Exception as _e:
+        st.caption(f"COA panel nahi bana: {_e}")
+    # Call/put wall ki jagah sirf Scenario wala laal/rangeen box
+    components.html(push_html("table", {"html": _tbl, "say": st.session_state.get("voice_text", ""),
+                                        "wall": st.session_state.get("coa_badge", "")}), height=0)
+    try:
         if _coa:
             st.markdown("<div style='height:640px;overflow-y:auto;overflow-x:hidden'>" + _coa.replace("\n", " ") + "</div>", unsafe_allow_html=True)
     except Exception as _e:
