@@ -4523,6 +4523,192 @@ def render_table(df, spot, n, ana, show_summary, label, height):
             st.caption(f"Shifting {_sh['cut']} se {_sh['asof']} tak. {_sh['n_ok']}/{_sh['n_all']} options ki history mili.")
 
 
+# ---------------- Scoreboard: kaun sa tarika (GREEK / PROB / DEEP / Price / Confluence) sabse sahi ----------------
+PLAN_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plan_log.json")
+_plan_log_lock = threading.Lock()
+
+
+def _load_plan_log():
+    try:
+        with open(PLAN_LOG, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"active": {}, "done": []}
+
+
+def _save_plan_log(log):
+    try:
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(PLAN_LOG), suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(log, f, ensure_ascii=False)
+        os.replace(tmp, PLAN_LOG)
+    except Exception:
+        pass
+
+
+SLIP_PTS = 2.0       # har trade par andaazan kharcha / slippage (points) jo kul hisaab se kata jayega
+MIN_TRADES = 10      # isse kam trade ho to "kam data" – ranking par bharosa kam
+
+
+def _ist_now():
+    return pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
+
+
+def _step_trade(t, hi, lo, at):
+    """Ek candle (ya ek bhav) ke high/low se trade aage badhao.
+    Jis candle mein entry hui usi mein target ko jeet nahi maante (kram pata nahi), par SL ko haar maante hain (savdhani).
+    Ek hi candle mein target aur SL dono chhuye to SL."""
+    buy = t["side"] == "BUY"
+    opened_now = False
+    if t["status"] == "wait":
+        touched = lo <= t["ent"] <= hi or (buy and hi < t["ent"]) or (not buy and lo > t["ent"])   # gap se entry ke paar
+        if not touched:
+            return None
+        t["status"], t["open_at"], opened_now = "open", at, True
+    loss = lo <= t["sl"] if buy else hi >= t["sl"]
+    win = hi >= t["tg"] if buy else lo <= t["tg"]
+    if loss:
+        t["res_at"] = at
+        return "SL"
+    if win and not opened_now:
+        t["res_at"] = at
+        return "TARGET"
+    return None
+
+
+def _close(t, result, px, at):
+    buy = t["side"] == "BUY"
+    pts = (px - t["ent"]) if buy else (t["ent"] - px)
+    risk = max(abs(t["ent"] - t["sl"]), 1e-6)
+    net = pts - SLIP_PTS
+    try:
+        mins = (pd.Timestamp(at) - pd.Timestamp(t["open_at"])).total_seconds() / 60
+    except Exception:
+        mins = None
+    return dict(t, result=result, exit=round(px, 2), pts=round(net, 2), r=round(net / risk, 3), close_at=str(at), mins=mins)
+
+
+def track_plans(all_plans, spot, candles=None, inst=""):
+    """Har tarike ke BUY / SELL plan ka paper-trade.
+    - 1-minute candles ke HIGH / LOW se jaanch: do refresh ke beech bhav entry / SL / target chhoo kar laut aaye to bhi pakda jata hai.
+    - Ek candle mein target aur SL dono = SL (savdhani). Har trade se SLIP_PTS kata.
+    - Din khatam par khula trade aakhri bhav par band (DAY END); bina entry wala plan hata diya."""
+    spot = float(spot)
+    now = _ist_now()
+    today = now.date().isoformat()
+    cdl = None
+    if candles is not None and not candles.empty:
+        cdl = candles[candles["time"].dt.date == now.date()].iloc[:-1]          # aakhri (adhoori) candle chhod kar
+    with _plan_log_lock:
+        log = _load_plan_log()
+        act, done = log.setdefault("active", {}), log.setdefault("done", [])
+        changed = False
+        for key in list(act):
+            t = act[key]
+            if t["day"] != today:
+                if t["status"] == "open":
+                    done.append(_close(t, "DAY END", t["last"], t["day"] + " 15:30"))
+                del act[key]
+                changed = True
+        for key, t in list(act.items()):
+            if t.get("inst", "") != inst:
+                continue
+            res = None
+            if cdl is not None and len(cdl):
+                new_c = cdl[cdl["time"] > pd.Timestamp(t["chk"])]
+                for _, c in new_c.iterrows():
+                    res = _step_trade(t, float(c["high"]), float(c["low"]), str(c["time"]))
+                    t["chk"] = str(c["time"])
+                    if res:
+                        break
+            if not res:
+                res = _step_trade(t, spot, spot, str(now.floor("s")))
+            t["last"] = spot
+            changed = changed or t["status"] == "open" or bool(res)
+            if res:
+                done.append(_close(t, res, t["tg"] if res == "TARGET" else t["sl"], t.get("res_at", str(now.floor("s")))))
+                del act[key]
+        for meth, plans in (all_plans or {}).items():
+            for side in ("BUY", "SELL"):
+                pl = (plans or {}).get(side)
+                if not pl or not pl.get("tg"):
+                    continue
+                key = f"{inst}|{meth}|{side}"
+                cur = act.get(key)
+                if cur and cur["status"] == "open":
+                    continue
+                ent, sl, tg = round(float(pl["ent"]), 2), round(float(pl["sl"]), 2), round(float(pl["tg"][0]), 2)
+                if cur and (cur["ent"], cur["sl"], cur["tg"]) == (ent, sl, tg):
+                    continue
+                act[key] = {"inst": inst, "meth": meth, "side": side, "ent": ent, "sl": sl, "tg": tg, "day": today, "status": "wait",
+                            "made_at": str(now.floor("s")), "chk": str(now.floor("min")), "last": spot}
+                changed = True
+        if len(done) > 3000:
+            log["done"] = done[-3000:]
+        if changed:
+            _save_plan_log(log)
+        return log
+
+
+def _stats(ts):
+    n = len(ts)
+    w = [t for t in ts if t["pts"] > 0]
+    l = [t for t in ts if t["pts"] <= 0]
+    gw, gl = sum(t["pts"] for t in w), -sum(t["pts"] for t in l)
+    eq, peak, dd = 0.0, 0.0, 0.0
+    for t in ts:
+        eq += t["pts"]
+        peak = max(peak, eq)
+        dd = max(dd, peak - eq)
+    sum_r = sum(t.get("r", 0) for t in ts)
+    mins = [t["mins"] for t in ts if t.get("mins") is not None]
+    return {"n": n, "w": len(w), "l": len(l), "wp": len(w) / n * 100 if n else 0, "pts": eq,
+            "avg_r": sum_r / n if n else 0, "score": sum_r / (n + 5),          # kam trade wale ko ooncha rank na mile
+            "pf": (gw / gl) if gl > 0 else (float("inf") if gw > 0 else 0), "dd": dd,
+            "aw": gw / len(w) if w else 0, "al": -gl / len(l) if l else 0, "mins": sum(mins) / len(mins) if mins else None}
+
+
+def scoreboard_html(log, inst=""):
+    done = [t for t in (log or {}).get("done", []) if t.get("inst", "") == inst and "pts" in t]
+    act = [t for t in (log or {}).get("active", {}).values() if t.get("inst", "") == inst]
+    box = "<div style='padding:10px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;font-variant-numeric:tabular-nums'>"
+    n_open = sum(1 for t in act if t["status"] == "open")
+    if not done:
+        return (box + "🏆 <b>Scoreboard</b>: abhi koi trade poora nahi hua "
+                f"(khule: {n_open}, entry ka intezaar: {len(act) - n_open}). Target ya SL lagte hi yahan hisaab aayega.</div>")
+    by = {}
+    for t in done:
+        by.setdefault(t["meth"], []).append(t)
+    today = _ist_now().date().isoformat()
+    rows = {m: _stats(ts) for m, ts in by.items()}
+    tod = {m: _stats([t for t in ts if t["day"] == today]) for m, ts in by.items()}
+    order = sorted(rows.items(), key=lambda kv: kv[1]["score"], reverse=True)
+    bm, bs = order[0]
+    sure = "" if bs["n"] >= MIN_TRADES else f" · ⚠️ sirf {bs['n']} trade, abhi pakka nahi"
+    h = [box, f"<div style='font-weight:800;font-size:15px'>🏆 Sabse best: {bm} · har trade par {bs['avg_r']:+.2f}R · kul {bs['pts']:+.1f} pts{sure}</div>"]
+    _tb = [kv for kv in tod.items() if kv[1]["n"]]
+    if _tb:
+        tm, ts_ = max(_tb, key=lambda kv: kv[1]["pts"])
+        h.append(f"<div style='margin:2px 0 6px;color:#475569'>Aaj ka best: {tm} ({ts_['pts']:+.1f} pts, {ts_['n']} trade)</div>")
+    h.append("<div style='overflow-x:auto'><table style='width:100%;min-width:560px;border-collapse:collapse'><tr style='color:#64748b'>"
+             "<th align=left>Tarika</th><th align=right>Trade</th><th align=right>Jeet %</th><th align=right>Avg R</th>"
+             "<th align=right>PF</th><th align=right>Avg jeet / haar</th><th align=right>Max DD</th><th align=right>Kul pts</th><th align=right>Aaj</th></tr>")
+    for m, r in order:
+        col = "#15803d" if r["pts"] >= 0 else "#b91c1c"
+        pf = "∞" if r["pf"] == float("inf") else f"{r['pf']:.2f}"
+        tag = "" if r["n"] >= MIN_TRADES else " <span style='color:#b45309'>(kam data)</span>"
+        h.append(f"<tr style='border-top:1px solid #e2e8f0'><td>{m}{tag}</td><td align=right>{r['n']}</td><td align=right>{r['wp']:.0f}%</td>"
+                 f"<td align=right style='font-weight:700'>{r['avg_r']:+.2f}</td><td align=right>{pf}</td>"
+                 f"<td align=right>{r['aw']:+.0f} / {r['al']:+.0f}</td><td align=right>{r['dd']:.0f}</td>"
+                 f"<td align=right style='color:{col};font-weight:700'>{r['pts']:+.1f}</td><td align=right>{tod[m]['pts']:+.1f}</td></tr>")
+    h.append("</table></div><div style='color:#64748b;margin-top:6px;line-height:1.4'>"
+             f"Ranking 'Avg R' se (har trade mein risk ke mukable kitna kamaya), kam trade wale ko halka vazan. "
+             f"PF = kul kamai ÷ kul nuksaan (1 se upar = faydemand). Max DD = sabse bada lagatar ghata. "
+             f"Har trade se {SLIP_PTS:g} pts kharcha kata. 1-minute candle ke high/low se jaanch; ek candle mein target aur SL dono = SL. "
+             f"Khule: {n_open}, entry ka intezaar: {len(act) - n_open}. Paper trade hai, trade ki salah nahi.</div></div>")
+    return "".join(h)
+
+
 def render_charts(df, spot, ana, n_strikes, height=1250):
     _q = None
     try:
@@ -4707,6 +4893,18 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             st.session_state["_plan_cache"] = (_plan_key, _htmls)
     except Exception as _e3:
         st.caption(f"Plan box nahi bana: {_e3}")
+    try:                               # 🏆 kaun sa tarika sabse sahi chal raha hai
+        _nm = {"Price": _PM[1], "GREEK": _PM[2], "PROB": _PM[3], "DEEP": _PM[4]}
+        _trk = {_nm.get(k, k): v for k, v in _all_plans.items()}
+        if len(_all_plans) >= 2:
+            _cf = confluence_plans(_all_plans, spot)
+            if _cf:
+                _trk[_PM[0]] = _cf
+        _cd = candles if src == "intraday" else None
+        _log = _load_plan_log() if st.session_state.get("_is_past") else track_plans(_trk, spot, _cd, inst_name)
+        st.markdown(scoreboard_html(_log, inst_name), unsafe_allow_html=True)
+    except Exception as _e4:
+        st.caption(f"Scoreboard nahi bana: {_e4}")
     if not _plan_new:                  # is baar plan nahi bana to purana box hata do (pehle jaisa hi)
         _plan_box.empty()
         st.session_state.pop("_plan_cache", None)
@@ -5520,6 +5718,7 @@ def render_page():
     if not df.empty and chart_day == date.today():
         df, _ov_msg = live_option_overlay(df, spot, n_strikes)   # message ab screen par nahi dikhta
     is_past = chart_day != date.today()
+    st.session_state["_is_past"] = is_past
     if is_past and st.session_state.get("play_on"):
         _advance_play()
     if is_past and not df.empty:
