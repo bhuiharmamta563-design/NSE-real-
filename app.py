@@ -4706,12 +4706,13 @@ def _vr_n(a):
     return a / m if m > 0 else a * 0
 
 
-def veer_engine(df, spot, expiry, dte=1.0, book=None):
+def veer_engine(df, spot, expiry, dte=1.0, book=None, hist=None):
     """🦁 VEER – sirf option chain se faisla. Wapas: (zones, title, plans, info).
     book = {(strike, 'Call'/'Put'): (buy_qty, sell_qty)} (order book), na ho to us hisse ka vote nahi."""
     spot = float(spot)
     info = {"gates": [], "votes": [], "verdict": "WAIT", "bias": 0.0, "agree": 0.0, "grade": "", "why": "",
-            "levels": [], "heavy": {}, "build": [], "rng": {}, "pick": None, "regime": ""}
+            "levels": [], "heavy": {}, "build": [], "rng": {}, "pick": None, "regime": "", "table": [], "unusual": [],
+            "money": None, "exit": [], "hist": []}
     if df is None or df.empty:
         return [], "", {}, info
     d = df.copy()
@@ -4878,6 +4879,43 @@ def veer_engine(df, spot, expiry, dte=1.0, book=None):
         tot = float(np.sum(coi + poi)) or 1.0
         votes.append(("Charm: dealer hedge (samay ke saath)", float(np.tanh(-dD / (0.004 * tot))), 0.8, ""))
 
+    # ---- 12b) Premium flow: paisa (Volume x Premium) kis taraf, bhav ki dishaa ke saath ----
+    mc_ = cvol * cl * zn
+    mp_ = pvol * pl * zn
+    mt = float(mc_.sum() + mp_.sum())
+    if mt > 0:
+        vm = float(np.clip((np.sum(mc_ * np.sign(cdp)) - np.sum(mp_ * np.sign(pdp))) / mt * 1.5, -1, 1))
+        votes.append(("Premium flow (₹ Volume x Premium)", vm, 1.5, f"Call ₹{mc_.sum() / 1e7:,.0f} Cr · Put ₹{mp_.sum() / 1e7:,.0f} Cr"))
+        info["money"] = (float(mc_.sum()), float(mp_.sum()))
+
+    # ---- 12c) Vanna: IV ke rukh se dealer ka hedge (IV girne / badhne par dealer kharidega ya bechega) ----
+    if "div" in info:
+        ivt = (info["div"][0] + info["div"][1]) / 2
+        def vanna(sgp):
+            sg_ = np.maximum(sgp / 100, 1e-4)
+            sq_ = sg_ * math.sqrt(T)
+            d1_ = (np.log(spot / K) + (RISK_FREE + sg_ * sg_ / 2) * T) / sq_
+            return -np.exp(-d1_ * d1_ / 2) / math.sqrt(2 * math.pi) * (d1_ - sq_) / sg_ / 100
+        dDv = float(np.sum(coi * vanna(civ) - poi * vanna(piv)) * ivt)
+        tot_ = float(np.sum(coi + poi)) or 1.0
+        votes.append(("Vanna: IV ke rukh se dealer hedge", float(np.tanh(-dDv / (0.004 * tot_))), 0.8, f"ATM IV rukh {ivt:+.1f}"))
+
+    # ---- 12d) Flow ki raftaar: pichhli readings mein bias badh raha ya ghat raha ----
+    hb = [x[1] for x in (hist or [])]
+    if len(hb) >= 4:
+        votes.append(("Flow ki raftaar (pichhli readings)", float(np.clip((hb[-1] - hb[-4]) / 25, -1, 1)), 1.0,
+                      f"{hb[-4]:+.0f} → {hb[-1]:+.0f}"))
+
+    # ---- 12e) Asaamaanya activity: Volume / OI bahut zyada (aaj ka naya bada khel) ----
+    un = []
+    for side_, vol_, oi_, doi_, dp_ in (("CE", cvol, coi, cdo, cdp), ("PE", pvol, poi, pdo, pdp)):
+        rat = vol_ / np.maximum(oi_, 1)
+        med = float(np.median(rat[rat > 0])) if np.any(rat > 0) else 0
+        for i in np.argsort(rat)[::-1][:3]:
+            if med > 0 and rat[i] >= 2 * med and vol_[i] > 0:
+                un.append((float(K[i]), side_, float(rat[i]), float(rat[i] / med), tag(doi_[i], dp_[i])))
+    info["unusual"] = sorted(un, key=lambda x: -x[3])[:4]
+
     wsum = sum(x[2] for x in votes)
     bias = 100.0 * sum(x[1] * x[2] for x in votes) / wsum if wsum else 0.0
     nz = [(x[1], x[2]) for x in votes if abs(x[1]) >= 0.1]
@@ -4906,6 +4944,15 @@ def veer_engine(df, spot, expiry, dte=1.0, book=None):
     sup = sorted([(float(K[i]), float(ss[i]), bool(sweak[i])) for i in np.argsort(ss)[::-1][:4] if below[i] and ss[i] > 0.15], key=lambda x: -x[0])
     res, sup = res[:3], sup[:3]
     info["levels"] = [("R", *x) for x in res] + [("S", *x) for x in sup]
+    sc_ = lambda t: {"Long Buildup": "LB", "Short Buildup": "SB", "Short Covering": "SC", "Long Unwinding": "LU"}.get(t, "—")
+    for i in range(len(K)):
+        if abs(K[i] - spot) <= 5 * step:
+            cbs = float(cbq[i] / (cbq[i] + caq[i]) * 100) if cbq[i] + caq[i] > 0 else None
+            pbs = float(pbq[i] / (pbq[i] + paq[i]) * 100) if pbq[i] + paq[i] > 0 else None
+            info["table"].append({"k": float(K[i]), "atm": i == ai,
+                                  "c": (sc_(tag(cdo[i], cdp[i])), float(cdo[i]), cbs, float(dciv[i]) if np.isfinite(dciv[i]) else None, float(ctv[i])),
+                                  "p": (sc_(tag(pdo[i], pdp[i])), float(pdo[i]), pbs, float(dpiv[i]) if np.isfinite(dpiv[i]) else None, float(ptv[i])),
+                                  "r": float(rs[i]) if above[i] else None, "s": float(ss[i]) if below[i] else None})
 
     # ---- 14) market kahan tak: IV range + option prices ki sambhavna (risk-neutral density) ----
     sd_day = spot * a_iv / 100 * math.sqrt(1 / 252)
@@ -4946,6 +4993,12 @@ def veer_engine(df, spot, expiry, dte=1.0, book=None):
     mv_ = VEER_MIN_VOTES if book else VEER_MIN_VOTES - 1          # order book na ho (purana din) to ek kam
     gates.append((f"तरीकों में सहमति ≥ {VEER_MIN_AGREE * 100:.0f}% (और ≥ {mv_} तरीके)",
                   agree >= VEER_MIN_AGREE and len(nz) >= mv_, f"{agree * 100:.0f}% · {len(nz)} तरीके"))
+    hb2 = hb[-2:]
+    if len(hb2) == 2:
+        stab = all(np.sign(b_) == dirn and abs(b_) >= 20 for b_ in hb2)
+        gates.append(("स्थिरता: पिछली 2 readings में भी यही दिशा (≥ 20)", bool(stab), " · ".join(f"{b_:+.0f}" for b_ in hb2)))
+    else:
+        gates.append(("स्थिरता: पिछली 2 readings में भी यही दिशा (≥ 20)", True, "पहली readings · जाँच अभी नहीं"))
     mine, opp = (sup, res) if side == "BUY" else (res, sup)
     plan = None
     reach = 0.6 * sd_day
@@ -5014,12 +5067,23 @@ def veer_engine(df, spot, expiry, dte=1.0, book=None):
             sc, i, p_t, p_s, spr, de_, th_, p_e = best
             pick = {"name": f"{K[i]:.0f} {'CE' if call else 'PE'}", "ltp": float(ltp[i]), "ent": p_e, "sl": float(max(p_s, 0.05)),
                     "tg": float(p_t), "delta": de_, "theta": float((cth if call else pth)[i]), "spread": spr * 100,
-                    "iv": float(ivs[i]), "tv": float((ctv if call else ptv)[i])}
+                    "iv": float(ivs[i]), "tv": float((ctv if call else ptv)[i]),
+                    "be": abs(float((cth if call else pth)[i])) / max(de_, 0.05),
+                    "tg2": (float(_vr_bs(plan["tg"][1], [K[i]], T - hold, [ivs[i] / 100], call)[0][0]) if len(plan["tg"]) > 1 else None)}
     info["pick"] = pick
     gates.append(("Option liquid (bid-ask spread ≤ 3%)", bool(pick is not None and pick["spread"] <= 3),
                   f"{pick['name']} · {pick['spread']:.1f}%" if pick else "—"))
     info["gates"] = gates
     ok = all(g[1] for g in gates)
+    info["levels"] = [(sd_, k_, s_, wk_, touch_prob(spot, k_, a_iv, max(dte, 1))) for sd_, k_, s_, wk_ in info["levels"]]
+    if plan:
+        lvl = ent_l[0]
+        info["exit"] = [f"SL: भाव {plan['sl']:,.0f} के पार बंद हो" + (f" (option ~{pick['sl']:.1f})" if pick else ""),
+                        f"T1 {plan['tg'][0]:,.0f} पर आधा मुनाफ़ा बुक करें, बाकी का SL एंट्री पर" + (f" (option ~{pick['tg']:.1f})" if pick else ""),
+                        f"Bias {'0 से नीचे' if side == 'BUY' else '0 से ऊपर'} चला जाए तो तुरंत निकलें",
+                        f"{lvl:,.0f} की दीवार पर ⚠ 'कमज़ोर' दिखे (writers भागें) तो निकलें",
+                        (f"Theta: option हर दिन ~{abs(pick['theta']):.1f} घटेगा, यानी रोज़ कम से कम {pick['be']:.0f} pt चाल चाहिए" if pick else "")]
+        info["exit"] = [x for x in info["exit"] if x]
 
     # ---- 17) chart ke zone ----
     zones = []
@@ -5030,7 +5094,8 @@ def veer_engine(df, spot, expiry, dte=1.0, book=None):
             zones.append({"name": f"VEER {sd_}{i}", "sup": sd_ == "R", "full": (k_ - pad, k_ + pad), "s": int(round(s_ * 5)),
                           "color": col, "alpha": 0.08 + 0.25 * s_,
                           "lab": f"🦁 {'रेज़िस्टेंस' if sd_ == 'R' else 'सपोर्ट'} {i} · {k_:.0f} · ताक़त {s_ * 100:.0f}%"
-                                 + (" · ⚠ कमज़ोर हो रही" if wk_ else "") + (f" · expiry {pe:.0f}%" if pe is not None else "")})
+                                 + (" · ⚠ कमज़ोर हो रही" if wk_ else "") + (f" · expiry {pe:.0f}%" if pe is not None else "")
+                                 + (f" · छूना {touch_prob(spot, k_, a_iv, max(dte, 1)):.0f}%" if touch_prob(spot, k_, a_iv, max(dte, 1)) is not None else "")})
     lo_d, hi_d = rng["day"]
     zones.append({"name": "VEER दिन range", "sup": False, "full": (lo_d - pad * 0.3, lo_d + pad * 0.3), "s": 0, "color": "#64748b",
                   "alpha": 0.10, "lab": f"🦁 आज की IV range नीचे {lo_d:.0f}"})
@@ -5108,11 +5173,24 @@ def veer_panel_html(info):
     if info.get("why"):
         h += f"<div style='font-size:13px;margin:2px 0 4px;opacity:.85'>{info['why']}</div>"
     h += row(f"Bias <b>{info['bias']:+.0f}</b> · सहमति <b>{info['agree'] * 100:.0f}%</b> · {info.get('regime', '')}")
+    b_ = max(-100.0, min(100.0, info["bias"]))                    # bias ka meter: -100 (mandi) ... +100 (tezi)
+    h += ("<div style='position:relative;height:12px;margin:6px 0 2px;border-radius:6px;"
+          "background:linear-gradient(90deg,#dc2626,#f59e0b 40%,#94a3b8 50%,#84cc16 60%,#16a34a)'>"
+          f"<div style='position:absolute;left:calc({(b_ + 100) / 2:.1f}% - 3px);top:-3px;width:6px;height:18px;background:{fg};border-radius:3px'></div></div>"
+          "<div style='display:flex;justify-content:space-between;font-size:10px;opacity:.7'><span>▼ मंदी -100</span><span>0</span><span>तेज़ी +100 ▲</span></div>")
+    hs_ = info.get("hist") or []
+    if len(hs_) >= 2:
+        h += row("Bias का सफ़र (पिछली readings): " + " → ".join(f"{x:+.0f}" for x in hs_[-8:]))
     pk = info.get("pick")
     if pk:
         h += sec("🎯 कौन सा option")
         h += row(f"<b>{pk['name']}</b> · अभी {pk['ltp']:.1f} · एंट्री ~{pk['ent']:.1f} → SL {pk['sl']:.1f} · टारगेट {pk['tg']:.1f} · Δ {pk['delta']:.2f} · "
                  f"θ {pk['theta']:.1f}/दिन · IV {pk['iv']:.1f}% · Time value {pk['tv']:.1f} · spread {pk['spread']:.1f}%")
+        if pk.get("tg2"):
+            h += row(f"T2 पर option ~{pk['tg2']:.1f} · theta निकालने के लिए रोज़ ~{pk['be']:.0f} pt चाल चाहिए")
+    if info.get("exit"):
+        h += sec("🚪 कब निकलें")
+        h += "".join(row("• " + x) for x in info["exit"])
     h += sec("✅ जाँच-सूची")
     h += "".join(row(f"{'✅' if ok else '❌'} {nm} <span style='opacity:.7'>· {tx}</span>") for nm, ok, tx in info["gates"])
     h += sec("🧮 हर तरीके का वोट")
@@ -5130,8 +5208,9 @@ def veer_panel_html(info):
     h += row(f"Max Pain {r.get('pin', 0):,.0f}")
     if info.get("levels"):
         h += sec("🧱 दीवारें (OI + नई OI + Gamma + Sell qty + buildup)")
-        h += "".join(row(f"{'🔴 R' if s_ == 'R' else '🟢 S'} {k:,.0f} · ताक़त {st_ * 100:.0f}%" + (" · ⚠ writers भाग रहे (कमज़ोर)" if wk else ""))
-                     for s_, k, st_, wk in info["levels"])
+        h += "".join(row(f"{'🔴 R' if s_ == 'R' else '🟢 S'} {k:,.0f} · ताक़त {st_ * 100:.0f}%"
+                         + (f" · छूने की संभावना {tp_:.0f}%" if tp_ is not None else "") + (" · ⚠ writers भाग रहे (कमज़ोर)" if wk else ""))
+                     for s_, k, st_, wk, tp_ in info["levels"])
     hv = info.get("heavy") or {}
     if hv:
         h += sec("📊 कहाँ Buy / Sell ज़्यादा (order book)")
@@ -5141,9 +5220,41 @@ def veer_panel_html(info):
                 h += row(f"{side} MAX BUY: <b>{x['buy'][0]:,.0f}</b> · {x['buy'][1] / 1e5:.1f}L qty ({x['buy'][2]:.0f}%)")
             if x.get("sell"):
                 h += row(f"{side} MAX SELL: <b>{x['sell'][0]:,.0f}</b> · {x['sell'][1] / 1e5:.1f}L qty ({x['sell'][2]:.0f}%)")
-    if info.get("build"):
-        h += sec("🏗 ATM के पास buildup")
-        h += "".join(row(f"{k:,.0f} · CE: {ct} ({cd / 1e5:+.1f}L) · PE: {pt} ({pd_ / 1e5:+.1f}L)") for k, ct, cd, pt, pd_ in info["build"])
+    if info.get("unusual"):
+        h += sec("🔥 असामान्य activity (Volume / OI बहुत ज़्यादा)")
+        h += "".join(row(f"<b>{k:,.0f} {sd}</b> · Vol/OI {r_:.1f}x (आम से {m_:.1f} गुना) · {t_}") for k, sd, r_, m_, t_ in info["unusual"])
+    if info.get("table"):
+        h += sec("🗺 Strike heatmap (CE बाएँ · PE दाएँ)")
+        def cell(v, good):
+            if v is None:
+                return "<td>—</td>"
+            a = min(abs(v), 1.0)
+            c_ = f"rgba(22,163,74,{0.12 + 0.5 * a:.2f})" if good else f"rgba(220,38,38,{0.12 + 0.5 * a:.2f})"
+            return f"<td style='background:{c_}'>"
+        bull = {"CE": {"LB": 1, "SC": 1, "SB": -1, "LU": -1}, "PE": {"LB": -1, "SC": -1, "SB": 1, "LU": 1}}   # buildup ka bazaar par asar
+        bcol = lambda sd, t: "#16a34a" if bull[sd].get(t, 0) > 0 else "#dc2626" if bull[sd].get(t, 0) < 0 else fg
+        th_ = "".join(f"<th>{x}</th>" for x in ("Buildup", "OI Chg", "Buy%", "ΔIV", "TV", "Strike", "TV", "ΔIV", "Buy%", "OI Chg", "Buildup", "दीवार"))
+        trs = ""
+        mx = max([abs(r_["c"][1]) for r_ in info["table"]] + [abs(r_["p"][1]) for r_ in info["table"]] + [1])
+        for r_ in info["table"]:
+            c, p_ = r_["c"], r_["p"]
+            def bsc(x, put=False):                               # Put mein zyada kharid = mandi, isliye ulta rang
+                return "<td>—</td>" if x is None else cell((x - 50) / 50, (x < 50) if put else (x >= 50)) + f"{x:.0f}%</td>"
+            def ivc(x):
+                return "<td>—</td>" if x is None else f"<td>{x:+.1f}</td>"
+            wl = (f"<td style='color:#dc2626;font-weight:700'>R {r_['r'] * 100:.0f}%</td>" if r_["r"] is not None and r_["r"] > 0.15
+                  else f"<td style='color:#16a34a;font-weight:700'>S {r_['s'] * 100:.0f}%</td>" if r_["s"] is not None and r_["s"] > 0.15 else "<td></td>")
+            atm_s = " style='outline:2px solid #f59e0b'" if r_["atm"] else ""
+            trs += (f"<tr{atm_s}>"
+                    f"<td style='color:{bcol('CE', c[0])};font-weight:700'>{c[0]}</td>"
+                    + cell(c[1] / mx, bull["CE"].get(c[0], 0) > 0) + f"{c[1] / 1e5:+.1f}L</td>" + bsc(c[2]) + ivc(c[3]) + f"<td>{c[4]:.0f}</td>"
+                    f"<td style='font-weight:900'>{r_['k']:,.0f}</td>"
+                    f"<td>{p_[4]:.0f}</td>" + ivc(p_[3]) + bsc(p_[2], True) + cell(p_[1] / mx, bull["PE"].get(p_[0], 0) > 0) + f"{p_[1] / 1e5:+.1f}L</td>"
+                    f"<td style='color:{bcol('PE', p_[0])};font-weight:700'>{p_[0]}</td>" + wl + "</tr>")
+        h += ("<div style='overflow-x:auto'><table style='border-collapse:collapse;font-size:11.5px;text-align:center;width:100%'>"
+              f"<thead><tr style='opacity:.75'>{th_}</tr></thead><tbody>{trs}</tbody></table></div>"
+              "<div style='font-size:10.5px;opacity:.7'>LB = Long Buildup · SB = Short Buildup · SC = Short Covering · LU = Long Unwinding · "
+              "हरा = बाज़ार के लिए तेज़ी (CE: LB/SC · PE: SB/LU), लाल = मंदी · Buy% = order book में खरीद का हिस्सा · TV = time value</div>")
     return f"<div style='color:{fg};padding:8px 10px;border:1px solid #94a3b8;border-radius:10px'>{h}</div>"
 
 
@@ -5404,8 +5515,16 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             except Exception as _e5:
                 st.caption(f"GEX view nahi bana: {_e5}")
             try:                                          # 🦁 VEER: sirf option chain ka gehra hisaab
+                _hk = f"_veer_hist_{inst_name}_{expiry_date}"         # bias ka itihaas (flow ki raftaar / sthirta ke liye)
+                _vh = [] if st.session_state.get("_is_past") else list(st.session_state.get(_hk, []))
                 _vrz, _vrt, _vrp, _vri = veer_engine(df, float(spot), expiry_date, trading_days_to(expiry_date),
-                                                     book=None if st.session_state.get("_is_past") else veer_book(df, float(spot)))
+                                                     book=None if st.session_state.get("_is_past") else veer_book(df, float(spot)), hist=_vh)
+                if not st.session_state.get("_is_past"):
+                    _now_t = _ist_now()
+                    if not _vh or (_now_t - _vh[-1][0]).total_seconds() >= 20:     # har ~20 second par ek reading
+                        _vh.append((_now_t, float(_vri.get("bias", 0.0)), float(spot)))
+                        st.session_state[_hk] = _vh[-60:]
+                _vri["hist"] = [x[1] for x in _vh]
                 _veer_info = _vri
                 if _vrz:
                     _vr = method_chart_data(_liq, _vrz, _vrt + f" · {_day:%d %b}", "vr")
