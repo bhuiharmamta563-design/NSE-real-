@@ -2869,7 +2869,7 @@ function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
 var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null, gk: null, mg: null};
-var XB = {liq: 'zliq', cz: 'zcz', gk: 'zgk', mg: 'zmg', dp: 'zdp', pb: 'zpb'};                 // alag view wale button
+var XB = {liq: 'zliq', cz: 'zcz', gk: 'zgk', mg: 'zmg', dp: 'zdp', pb: 'zpb', gx: 'zgx'};                 // alag view wale button
 function isX(m){ return XB.hasOwnProperty(m); }
 var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv) && ['liq', 'm1', 'm2', 'cz', 'mg'].indexOf(o3.xv) < 0) wantX = o3.xv; } catch(e) {}
@@ -3435,7 +3435,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zdp" class="g" title="Greeks, Pin, OI badlav, IV, Liquidity, PCR, वीकली aur 1 दिन range ka deep milan (16 tarike)">🧠 DEEP</button><button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zdp" class="g" title="Greeks, Pin, OI badlav, IV, Liquidity, PCR, वीकली aur 1 दिन range ka deep milan (16 tarike)">🧠 DEEP</button><button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -4589,6 +4589,103 @@ def _close(t, result, px, at):
     return dict(t, result=result, exit=round(px, 2), pts=round(net, 2), r=round(net / risk, 3), close_at=str(at), mins=mins)
 
 
+# ---------------- ⚡ GEX: Dealer Gamma Map (option chain se, baaki sab tarikon se alag) ----------------
+def gex_map(df, spot, expiry):
+    """Dealer Gamma Exposure (GEX) – option bechne wale (dealer / writer) ko hedge karne ke liye kahan khareedna-bechna padega.
+    Har strike ke Call / Put OI aur us strike ki IV se Black-Scholes Gamma khud nikalte hain, phir 'agar spot X hota' to
+    kul Net GEX kitna hota – ye poori rekha (profile) banti hai:
+      • Gamma Flip  : jahan Net GEX 0 ko kaatta hai. Upar = +ve Gamma (dealer ulta trade karte hain → range, palatna);
+                      neeche = -ve Gamma (dealer saath mein trade karte hain → tez trend, gap).
+      • Call GEX Wall: spot ke upar sabse bhari Call Gamma – yahan bikwali (resistance).
+      • Put GEX Wall : spot ke neeche sabse bhari Put Gamma – yahan kharidari (support).
+      • Fresh Wall  : sirf aaj nayi bani OI (OI Chg > 0) se – aaj ke writer kahan khade hain.
+      • Acceleration: Call wall ke upar / Put wall ke neeche – deewar tooti to hedging se tez bhaag.
+    Wapas: (zones, title, info) – zones method_chart_data / plans_from_zones ke format mein."""
+    if df is None or df.empty:
+        return [], "", {}
+    spot = float(spot)
+    d = df.copy()
+    for c in ("Strike", "Call OI", "Put OI", "Call OI Chg", "Put OI Chg"):
+        d[c] = pd.to_numeric(d.get(c, 0), errors="coerce").fillna(0.0)
+    d = d.sort_values("Strike").reset_index(drop=True)
+    ks = d["Strike"].astype(float).values
+    if len(ks) < 6:
+        return [], "", {}
+    step = float(np.min(np.diff(np.unique(ks)))) or 50.0
+    a_iv = atm_iv(d, spot) or 12.0
+    civ = np.array([iv_pct(v) or a_iv for v in d.get("Call IV", pd.Series([0] * len(d)))], dtype=float)
+    piv = np.array([iv_pct(v) or a_iv for v in d.get("Put IV", pd.Series([0] * len(d)))], dtype=float)
+    coi, poi = d["Call OI"].values.astype(float), d["Put OI"].values.astype(float)
+    cfr, pfr = np.clip(d["Call OI Chg"].values, 0, None), np.clip(d["Put OI Chg"].values, 0, None)
+    T = years_to_expiry(expiry)
+
+    def gam(S, iv):                                               # vectorised Black-Scholes Gamma (sab strikes ek saath)
+        sg = np.maximum(iv, 0.5) / 100
+        sq = sg * math.sqrt(T)
+        d1 = (np.log(S / ks) + (RISK_FREE + sg * sg / 2) * T) / sq
+        return np.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi) / (S * sq)
+
+    def net(S, w_c=coi, w_p=poi):
+        return float(np.sum((w_c * gam(S, civ) - w_p * gam(S, piv)) * S * S * 0.01))
+
+    # 1) profile: spot ke aas-paas har aadhe strike par Net GEX
+    lo_s, hi_s = max(ks.min(), spot - 12 * step), min(ks.max(), spot + 12 * step)
+    grid = np.arange(lo_s, hi_s + step / 4, step / 4)
+    prof = np.array([net(S) for S in grid])
+    flips = [grid[i] - prof[i] * (grid[i + 1] - grid[i]) / (prof[i + 1] - prof[i])
+             for i in range(len(grid) - 1) if prof[i] == 0 or prof[i] * prof[i + 1] < 0]
+    flip = min(flips, key=lambda x: abs(x - spot)) if flips else None
+    g_now = net(spot)
+    scale = max(np.max(np.abs(prof)), 1e-9)
+
+    # 2) strike-wise GEX aaj ke spot par
+    cg, pg = coi * gam(spot, civ) * spot * spot * 0.01, poi * gam(spot, piv) * spot * spot * 0.01
+    cgf, pgf = cfr * gam(spot, civ) * spot * spot * 0.01, pfr * gam(spot, piv) * spot * spot * 0.01
+    above, below = ks > spot, ks < spot
+
+    def top(arr, mask):
+        if not mask.any() or arr[mask].max() <= 0:
+            return None
+        i = np.where(mask)[0][int(np.argmax(arr[mask]))]
+        return float(ks[i]), float(arr[i] / max(arr.max(), 1e-9) * 100)
+
+    cw, pw = top(cg, above), top(pg, below)
+    cwf, pwf = top(cgf, above), top(pgf, below)
+    pad = step * 0.15
+    zs = []
+    if cw:
+        zs.append({"name": "⚡ Call GEX Wall", "sup": True, "full": (cw[0] - pad, cw[0] + pad), "s": 3, "color": "#dc2626",
+                   "lab": f"⚡ Call GEX Wall {cw[0]:.0f} · resistance ({cw[1]:.0f}%)"})
+        zs.append({"name": "⚡ Upar tez bhaag", "sup": True, "full": (cw[0] + step * 0.5, cw[0] + step * 1.5), "s": 1, "color": "#f97316",
+                   "alpha": 0.10, "lab": f"⚡ Acceleration ▲ {cw[0] + step * 0.5:.0f}-{cw[0] + step * 1.5:.0f} (wall toota to tezi)"})
+    if pw:
+        zs.append({"name": "⚡ Put GEX Wall", "sup": False, "full": (pw[0] - pad, pw[0] + pad), "s": 3, "color": "#16a34a",
+                   "lab": f"⚡ Put GEX Wall {pw[0]:.0f} · support ({pw[1]:.0f}%)"})
+        zs.append({"name": "⚡ Neeche tez girawat", "sup": False, "full": (pw[0] - step * 1.5, pw[0] - step * 0.5), "s": 1, "color": "#f97316",
+                   "alpha": 0.10, "lab": f"⚡ Acceleration ▼ {pw[0] - step * 1.5:.0f}-{pw[0] - step * 0.5:.0f} (wall toota to tez girawat)"})
+    if cwf and (not cw or cwf[0] != cw[0]):
+        zs.append({"name": "⚡ Fresh Call Wall", "sup": True, "full": (cwf[0] - pad, cwf[0] + pad), "s": 2, "color": "#fb7185",
+                   "lab": f"⚡ Aaj ki Call deewar {cwf[0]:.0f}"})
+    if pwf and (not pw or pwf[0] != pw[0]):
+        zs.append({"name": "⚡ Fresh Put Wall", "sup": False, "full": (pwf[0] - pad, pwf[0] + pad), "s": 2, "color": "#4ade80",
+                   "lab": f"⚡ Aaj ki Put deewar {pwf[0]:.0f}"})
+    if flip is not None:
+        zs.append({"name": "⚡ Gamma Flip", "sup": flip > spot, "full": (flip - pad, flip + pad), "s": 2, "color": "#7c3aed",
+                   "lab": f"⚡ Gamma Flip {flip:.0f} · {'upar range / neeche trend'}"})
+    pos = g_now > 0
+    reg = "+ve Gamma: range, levels se palatna (wall par ulta trade)" if pos else "-ve Gamma: tez trend / gap, wall toote to saath chalo"
+    # Gamma regime ke hisaab se aaj ki andaazan chaal (IV wali chaal x regime)
+    mv = spot * a_iv / 100 * math.sqrt(1 / 252) * (0.8 if pos else 1.3)
+    zs.append({"name": "⚡ Regime range", "sup": False, "full": (spot - mv, spot - mv + pad), "s": 0, "color": "#64748b", "alpha": 0.06,
+               "lab": f"⚡ Regime range neeche {spot - mv:.0f}"})
+    zs.append({"name": "⚡ Regime range", "sup": True, "full": (spot + mv - pad, spot + mv), "s": 0, "color": "#64748b", "alpha": 0.06,
+               "lab": f"⚡ Regime range upar {spot + mv:.0f}"})
+    title = (f"⚡ GEX · {'🟢' if pos else '🔴'} {reg} · Net GEX {g_now / scale * 100:+.0f}%"
+             + (f" · Flip {flip:,.0f} ({'spot upar' if spot > flip else 'spot neeche'})" if flip is not None else " · Flip nahi mila"))
+    info = {"flip": flip, "pos": pos, "net": g_now / scale * 100, "cw": cw, "pw": pw, "mv": mv}
+    return zs, title, info
+
+
 def track_plans(all_plans, spot, candles=None, inst=""):
     """Har tarike ke BUY / SELL plan ka paper-trade.
     - 1-minute candles ke HIGH / LOW se jaanch: do refresh ke beech bhav entry / SL / target chhoo kar laut aaye to bhi pakda jata hai.
@@ -4775,7 +4872,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     # Smooth chart: har refresh par yeh box kuch der khali hota tha aur chart upar-neeche koodta tha.
     # Isliye pichhla box turant dikha dete hain, naya bante hi badal dete hain (jagah kabhi khali nahi hoti).
     _plan_key = (inst_name, str(chart_day))
-    _PM = ["⭐ Confluence", "📈 Price", "Δ GREEK", "🎲 PROB", "🧠 DEEP"]
+    _PM = ["⭐ Confluence", "📈 Price", "Δ GREEK", "🎲 PROB", "🧠 DEEP", "⚡ GEX"]
     st.markdown(
         "<span id='plan_marker'></span><style>"
         ".st-key-plan_method label p,"
@@ -4822,7 +4919,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     except Exception as _e:
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
-    _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = None
+    _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = _gx = None
     try:
         if _liq:
             # M1 Premium view hata diya (COMBO / MEGA ke hisaab mein M1 ab bhi shamil hai)
@@ -4872,11 +4969,20 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                     _pb = method_chart_data(_liq, _pz, _ptitle + f" · {_day:%d %b}", "pb")
             except Exception as _e2:
                 st.caption(f"DEEP / PROB view nahi bana: {_e2}")
+            try:                                          # ⚡ GEX: dealer gamma map
+                _gxz, _gxt, _gxi = gex_map(df, float(spot), expiry_date)
+                if _gxz:
+                    _gx = method_chart_data(_liq, _gxz, _gxt + f" · {_day:%d %b}", "gx")
+                    _gxp = plans_from_zones([z for z in _gxz if z.get("s", 0) > 0], spot)
+                    if _gxp:
+                        _all_plans["GEX"] = _gxp
+            except Exception as _e5:
+                st.caption(f"GEX view nahi bana: {_e5}")
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
     try:                               # chune hue tarike ka plan dikhao (Confluence = sab tarikon ka milan)
         _htmls = {}
-        for _k, _lbl in (("Price", _PM[1]), ("GREEK", _PM[2]), ("PROB", _PM[3]), ("DEEP", _PM[4])):
+        for _k, _lbl in (("Price", _PM[1]), ("GREEK", _PM[2]), ("PROB", _PM[3]), ("DEEP", _PM[4]), ("GEX", _PM[5])):
             if _all_plans.get(_k):
                 _htmls[_lbl] = plan_box_html(_all_plans[_k])
         _conf = confluence_plans(_all_plans, spot) if len(_all_plans) >= 2 else {}
@@ -4894,7 +5000,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     except Exception as _e3:
         st.caption(f"Plan box nahi bana: {_e3}")
     try:                               # 🏆 kaun sa tarika sabse sahi chal raha hai
-        _nm = {"Price": _PM[1], "GREEK": _PM[2], "PROB": _PM[3], "DEEP": _PM[4]}
+        _nm = {"Price": _PM[1], "GREEK": _PM[2], "PROB": _PM[3], "DEEP": _PM[4], "GEX": _PM[5]}
         _trk = {_nm.get(k, k): v for k, v in _all_plans.items()}
         if len(_all_plans) >= 2:
             _cf = confluence_plans(_all_plans, spot)
@@ -4908,7 +5014,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     if not _plan_new:                  # is baar plan nahi bana to purana box hata do (pehle jaisa hi)
         _plan_box.empty()
         st.session_state.pop("_plan_cache", None)
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "dp": _dp, "pb": _pb, "alerts": ana.get("zalerts") or [],
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": _poi, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "gk": _gk, "mg": _mg, "dp": _dp, "pb": _pb, "gx": _gx, "alerts": ana.get("zalerts") or [],
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
 
