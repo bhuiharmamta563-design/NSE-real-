@@ -4649,18 +4649,23 @@ def gex_map(df, spot, expiry):
 
 
 # ---------------- 🎯 APEX: option chain + chart ka sakht filter (sirf tab signal jab saare gate pass hon) ----------------
-APEX_FAM_W = {"OI": 2.0, "GEX": 2.0, "FRESH": 1.5, "PIN": 1.0, "IVR": 1.0, "VP": 1.5, "VWAP": 1.0, "SWING": 1.5}
-APEX_CHAIN = {"OI", "GEX", "FRESH", "PIN", "IVR"}          # option chain se bane level
-APEX_CHART = {"VP", "VWAP", "SWING"}                       # chart (candle) se bane level
+APEX_FAM_W = {"OI": 2.0, "GEX": 2.0, "FRESH": 1.5, "PIN": 1.0, "IVR": 1.0, "VP": 1.5, "VWAP": 1.0, "SWING": 1.5,
+              "ZONE": 1.2, "PCRL": 1.0, "IVX": 0.8, "RNG": 1.2, "GRK": 1.2, "VI": 1.2, "LIQ": 1.3, "MIX": 1.5}
+APEX_CHAIN = {"OI", "GEX", "FRESH", "PIN", "IVR", "ZONE", "PCRL", "IVX", "RNG", "GRK", "VI"}          # option chain se bane level
+APEX_CHART = {"VP", "VWAP", "SWING", "LIQ"}                # chart (candle) se bane level
 # alag 'parivaar': ek hi cheez se bane level ko 2 baar nahi ginte (OI / GEX / Max Pain sab OI se hi bante hain)
-APEX_GROUP = {"OI": "POS", "FRESH": "POS", "GEX": "POS", "PIN": "POS", "IVR": "VOL", "SWING": "PX", "VP": "VAL", "VWAP": "VAL"}
-APEX_MIN_FAMS = 4          # entry zone par kam se kam itne tarike
+APEX_GROUP = {"OI": "POS", "FRESH": "POS", "GEX": "POS", "PIN": "POS", "ZONE": "POS", "PCRL": "POS",
+              "IVR": "VOL", "IVX": "VOL", "RNG": "VOL", "GRK": "VOL",
+              "SWING": "PX", "LIQ": "PX", "VP": "VAL", "VWAP": "VAL", "VI": "VAL"}      # MIX (PROB / MEGA ke milaan zone) kisi parivaar mein nahi: sirf score badhata hai
+APEX_MIN_FAMS = 5          # entry zone par kam se kam itne tarike
 APEX_MIN_GROUPS = 3        # aur kam se kam itne alag parivaar (POS / VOL / PX / VAL)
 APEX_MIN_BIAS = 40.0       # dishaa ka zor (0-100)
 APEX_MIN_AGREE = 0.75      # indicators ki sahmati
 APEX_MIN_VOTES = 5         # kam se kam itne indicator mein saaf dishaa ho
 APEX_FAM_HI = {"OI": "OI वॉल", "GEX": "GEX वॉल", "FRESH": "आज की नई OI", "PIN": "Max Pain", "IVR": "IV range",
-               "VP": "Volume POC/VA", "VWAP": "VWAP", "SWING": "Swing high/low"}
+               "VP": "Volume POC/VA", "VWAP": "VWAP", "SWING": "Swing high/low", "ZONE": "OI/Vol zone", "PCRL": "PCR strike",
+               "IVX": "IV max strike", "RNG": "वीकली/दिन range", "GRK": "Greek range", "VI": "Volume/IV zone", "LIQ": "Liquidity",
+               "MIX": "PROB/MEGA मेल"}
 
 
 def _apex_pivots(c5, n=2):
@@ -4718,7 +4723,7 @@ def _apex_flow(d, spot, step):
     return float(np.clip(v, -1, 1)), txt
 
 
-def apex_engine(df, spot, expiry, c5, dte=1.0):
+def apex_engine(df, spot, expiry, c5, dte=1.0, ext=None):
     """🎯 APEX – option chain + chart ke 8 alag tarikon (chain: OI wall, GEX wall, nayi OI, Max Pain, IV range;
     chart: Volume profile, VWAP, Swing) ko milakar, 'sab gate pass' hone par hi BUY / SELL deta hai, warna WAIT.
     Isse signal kam aate hain par jo aate hain unme milan zyada hota hai.
@@ -4775,6 +4780,9 @@ def apex_engine(df, spot, expiry, c5, dte=1.0):
             info["gex_pos"] = bool(gi.get("pos"))
     except Exception:
         pass
+    # -- baaki sab tarikon ke level (Price zone, PROB, GREEK, DEEP, VI, LIQ, range ...): app ke baaki hisson se --
+    for fam_, p_, w_, sd_ in (ext or []):
+        add(p_, fam_, w_, sd_)
     # -- chain: Max Pain --
     pin = None
     try:
@@ -4857,13 +4865,14 @@ def apex_engine(df, spot, expiry, c5, dte=1.0):
         for p, f, w, sd in g:
             fams[f] = max(fams.get(f, 0.0), w)
         score = sum(APEX_FAM_W[f] * w for f, w in fams.items())
+        fams_n = {f: w for f, w in fams.items() if f != "MIX"}          # MIX sirf score badhata hai, tarike mein nahi ginta
         prices = [p for p, *_ in g]
         wts = [APEX_FAM_W[f] * w for _, f, w, _ in g]
         mid = float(np.average(prices, weights=wts))
         lo, hi = min(prices) - tol * 0.25, max(prices) + tol * 0.25
-        clusters.append({"mid": mid, "lo": lo, "hi": hi, "fams": sorted(fams), "n": len(fams), "score": score,
-                         "groups": len({APEX_GROUP[f] for f in fams}),
-                         "chain": len(set(fams) & APEX_CHAIN), "chart": len(set(fams) & APEX_CHART)})
+        clusters.append({"mid": mid, "lo": lo, "hi": hi, "fams": sorted(fams), "n": len(fams_n), "score": score,
+                         "groups": len({APEX_GROUP[f] for f in fams_n}),
+                         "chain": len(set(fams_n) & APEX_CHAIN), "chart": len(set(fams_n) & APEX_CHART)})
     # spot ke ooper / neeche
     res = sorted((c for c in clusters if c["mid"] > spot + tol * 0.2 and c["n"] >= 2), key=lambda c: c["mid"])
     sup = sorted((c for c in clusters if c["mid"] < spot - tol * 0.2 and c["n"] >= 2), key=lambda c: -c["mid"])
@@ -4890,6 +4899,18 @@ def apex_engine(df, spot, expiry, c5, dte=1.0):
             votes.append(("Structure HH-HL / LH-LL", float(sv), 1.5, "HH/HL" if sv > 0 else "LH/LL" if sv < 0 else "mila-jula"))
         mom = (cl[-1] - cl[-7]) / (3 * a14) if len(cl) >= 8 else 0.0
         votes.append(("Pichhle 6 candle ki chaal", float(np.clip(mom, -1, 1)), 1.0, f"{cl[-1] - cl[-7]:+.0f} pt" if len(cl) >= 8 else ""))
+    htf = None                                                   # 15 minute ka bada trend
+    if have_c:
+        try:
+            c15 = c5.set_index("time").resample("15min").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+            if len(c15) >= 6:
+                k15 = c15["close"].astype(float)
+                f9, f21 = k15.ewm(span=9, adjust=False).mean().values, k15.ewm(span=21, adjust=False).mean().values
+                a15 = max(float((c15["high"] - c15["low"]).tail(14).mean()), 1e-9)
+                htf = float(np.clip(np.sign(f9[-1] - f21[-1]) * 0.6 + np.clip((f9[-1] - f9[-3]) / (2 * a15), -1, 1) * 0.4, -1, 1))
+                votes.append(("15 मिनट का बड़ा trend", htf, 1.5, "15m EMA " + ("upar" if f9[-1] > f21[-1] else "neeche")))
+        except Exception:
+            htf = None
     wsum = sum(w for _, v, w, _ in votes)
     bias = 100.0 * sum(v * w for _, v, w, _ in votes) / wsum if wsum else 0.0
     nz = [(v, w) for _, v, w, _ in votes if abs(v) >= 0.1]
@@ -4933,6 +4954,20 @@ def apex_engine(df, spot, expiry, c5, dte=1.0):
         else:
             broke = bool(len(last2) == 2 and (last2 > ent_c["hi"] + tol * 0.3).all())
     gates.append(("ज़ोन टूटा नहीं (लगातार 2 candle बंद नहीं)", ent_c is not None and not broke, "ज़ोन बरक़रार" if not broke else "ज़ोन टूट चुका"))
+    bn = bk = 0                                                   # is zone ka aaj ka record: kitni baar tika, kitni baar toota
+    if ent_c is not None and have_c:
+        for i in range(len(c5) - 1):
+            if lo_[i] <= ent_c["hi"] and hi_[i] >= ent_c["lo"]:
+                nxt = cl[i + 1:i + 4]
+                if side == "BUY":
+                    bk += int((nxt < ent_c["lo"] - tol * 0.3).any())
+                    bn += int(bool((nxt > ent_c["hi"] + tol * 0.3).any()) and not (nxt < ent_c["lo"] - tol * 0.3).any())
+                else:
+                    bk += int((nxt > ent_c["hi"] + tol * 0.3).any())
+                    bn += int(bool((nxt < ent_c["lo"] - tol * 0.3).any()) and not (nxt > ent_c["hi"] + tol * 0.3).any())
+    gates.append(("ज़ोन का आज का रिकॉर्ड ठीक (टूटा नहीं, या टिकना > टूटना)", ent_c is not None and (bk == 0 or bn > bk), f"{bn} बार टिका · {bk} बार टूटा"))
+    ok15 = htf is None or not (np.sign(htf) == -dirn and abs(htf) >= 0.5)
+    gates.append(("15 मिनट का बड़ा trend विरोध में नहीं", ok15, "डेटा कम" if htf is None else f"{htf:+.1f}"))
     if ent_c is not None and not broke:
         buf = max(0.5 * atr, step * 0.2, spot * 0.0004)
         if side == "BUY":
@@ -4971,12 +5006,12 @@ def apex_engine(df, spot, expiry, c5, dte=1.0):
             star = "★" * min(c["n"], 6)
             zones.append({"name": f"APEX {sd_}{i}", "sup": sd_ == "R", "full": (c["lo"], c["hi"]), "s": c["n"], "color": col,
                           "alpha": 0.08 + 0.03 * min(c["n"], 6),
-                          "lab": f"{nm} {i} · {c['mid']:.0f} · {c['n']}/8 {star}"})
+                          "lab": f"{nm} {i} · {c['mid']:.0f} · {c['n']} तरीके {star}"})
     pl_out = {}
     if ok and plan:
         score = abs(bias)
-        grade = "A+" if (ent_c["n"] >= 5 and score >= 55 and agree >= 0.85) else "A"
-        plan["note"] = f"APEX {grade} · {ent_c['n']}/8"
+        grade = "A+" if (ent_c["n"] >= 7 and score >= 55 and agree >= 0.85) else "A"
+        plan["note"] = f"APEX {grade} · {ent_c['n']} तरीके"
         pl_out[side] = plan
         info["grade"], info["verdict"] = grade, side
         up = side == "BUY"
@@ -4994,6 +5029,71 @@ def apex_engine(df, spot, expiry, c5, dte=1.0):
         info["why"] = "; ".join(fail[:2])
         title = f"🎯 APEX · WAIT (रुकें) · bias {bias:+.0f} · मेल {agree * 100:.0f}% · {sum(1 for g in gates if g[1])}/{len(gates)} गेट ✓"
     return zones, title, pl_out, info
+
+
+def apex_ext_levels(spot, ana, pz=None, gz=None, dx=None, mega=None, liq=None, vi=None):
+    """Baaki sab tarikon (Price zone, PROB, GREEK, DEEP, MEGA, VI, LIQ) ke level APEX ke liye ek hi soochi mein.
+    Wapas: [(parivaar, bhav, vazan, None)]. Zone ho to spot ke sabse paas wala kinara liya jata hai."""
+    spot = float(spot)
+    out = []
+
+    def edge(lo, hi):
+        lo, hi = float(lo), float(hi)
+        if lo > spot:
+            return lo
+        if hi < spot:
+            return hi
+        return None                                              # zone spot ko kaat raha hai: level nahi
+
+    def put(fam, lo, hi, w=1.0):
+        try:
+            p = edge(lo, hi)
+            if p is not None:
+                out.append((fam, p, w, None))
+        except Exception:
+            pass
+
+    for z in ((ana or {}).get("zones") or []):                  # Price: option chain ke Volume / OI zone
+        try:
+            put("ZONE", z["low"], z["high"], min(1.0, 0.5 + float(z.get("pct", 0) or 0) / 200))
+        except Exception:
+            pass
+    for z in (pz or []):                                         # PROB: kam se kam 2 parivaar mile hue zone
+        try:
+            if len(z.get("fam") or []) >= 2:
+                put("MIX", z["full"][0], z["full"][1], 1.0)
+        except Exception:
+            pass
+    for z in (mega or []):                                       # MEGA: 5+ tarike mile
+        try:
+            if z.get("n", 0) >= 5:
+                put("MIX", z["full"][0], z["full"][1], 0.8)
+        except Exception:
+            pass
+    for z in (gz or []):                                         # GREEK range
+        try:
+            put("GRK", z["full"][0], z["full"][1], 1.0 if str(z.get("name", "")).startswith("PAKKI") else 0.8)
+        except Exception:
+            pass
+    for nm, lo, hi in (dx or []):                                # DEEP ke naye tarike: PCR strike, IV max, वीकली / 1 दिन range
+        try:
+            fam = {"PCR": "PCRL", "IVx": "IVX", "WK": "RNG", "DAY": "RNG"}.get(nm)
+            if fam:
+                out.append((fam, (float(lo) + float(hi)) / 2, 1.0 if nm != "DAY" else 0.8, None))
+        except Exception:
+            pass
+    try:                                                         # Volume / IV zone
+        for key in ("supply", "demand"):
+            for a_, b_ in (vi or {}).get(key, {}).get("zones", []):
+                put("VI", a_, b_, 1.0)
+    except Exception:
+        pass
+    try:                                                         # Liquidity (barabar high / low)
+        for b_ in ((liq or {}).get("lq", {}).get("bands") or []):
+            out.append(("LIQ", (float(b_["lo"]) + float(b_["hi"])) / 2, 1.0, None))
+    except Exception:
+        pass
+    return out
 
 
 def apex_panel_html(info):
@@ -5230,6 +5330,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
     _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = _gx = _ax = None
+    _pz = _gz = _dx = _mega = None
     _apex_info, _apex_plans = None, {}
     try:
         if _liq:
@@ -5272,7 +5373,8 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             except Exception as _e5:
                 st.caption(f"GEX view nahi bana: {_e5}")
             try:                                          # 🎯 APEX: chain + chart ka sakht filter
-                _axz, _axt, _axp, _axi = apex_engine(df, float(spot), expiry_date, _c5, trading_days_to(expiry_date))
+                _ext = apex_ext_levels(spot, ana, _pz, _gz, _dx, _mega, _liq, ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV")))
+                _axz, _axt, _axp, _axi = apex_engine(df, float(spot), expiry_date, _c5, trading_days_to(expiry_date), ext=_ext)
                 _apex_info = _axi
                 if _axz:
                     _ax = method_chart_data(_liq, _axz, _axt + f" · {_day:%d %b}", "ax")
