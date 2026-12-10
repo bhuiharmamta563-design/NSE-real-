@@ -256,12 +256,13 @@ show_vol_zones = st.sidebar.checkbox("📊 Volume zones chart par dikhao", value
 show_oi_zones = st.sidebar.checkbox("📈 OI zones chart par dikhao", value=True)
 show_vi = st.sidebar.checkbox("🎯 Volume + IV Level (chart par)", value=True)
 vi_mode = st.sidebar.radio("Level ki doori", ["Fixed (20-40 / 60-80)", "IV ke hisaab se"], index=0)
+fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minute)", value=False)
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
 chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
 refresh_secs = 0.8
 if auto_refresh:
-    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=0)
+    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=3)
 break_step = 3.0                             # break ke baad OI/Volume % itna badhe to bole
 zone_cap = 25                                # match zone ki max range (points)
 
@@ -368,7 +369,7 @@ def fetch_option_chain(inst_key, expiry):
         f"?instrument_key={enc(inst_key)}&expiry_date={expiry}"
     )
     try:
-        data = requests.get(url, headers=HEADERS).json()
+        data = requests.get(url, headers=HEADERS, timeout=10).json()
         if data.get("status") != "success":
             st.error(f"API Error: {data}")
             return pd.DataFrame(), 0
@@ -673,6 +674,25 @@ def volume_iv_levels(df, spot, use_iv=True):
                     "be": k + sign * ltp, "ltp": ltp, "vol": float(row[f"{side} Vol"]),
                     "chg": float(row.get(f"{side} OI Chg", 0) or 0)}
     return out
+
+
+def fresh_vol_df(df, hist, now):
+    """Din ke jode hue volume ki jagah pichhle ~20 minute ka volume. Lautata hai (df, minute); 0 = abhi din wala hi."""
+    cols = ["Call Vol", "Put Vol"]
+    cur = df.set_index("Strike")[cols].astype(float)
+    hist[:] = [h for h in hist if now - h[0] <= 1200]
+    if not hist or now - hist[-1][0] >= 30:
+        hist.append((now, cur.copy()))
+    t0, old = hist[0]
+    if now - t0 < 300:
+        return df, 0
+    diff = (cur - old.reindex(cur.index)).fillna(0).clip(lower=0)
+    if diff["Call Vol"].max() <= 0 or diff["Put Vol"].max() <= 0:      # market band: naya volume nahi
+        return df, 0
+    out = df.copy()
+    for c in cols:
+        out[c] = out["Strike"].map(diff[c]).fillna(0)
+    return out, int((now - t0) // 60)
 
 
 def sd_levels(df, spot, use_iv=False):
@@ -4533,7 +4553,7 @@ def _ist_now():
     return pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
 
 
-def _step_trade(t, hi, lo, at):
+def _step_trade(t, hi, lo, at, op=None):
     """Ek candle (ya ek bhav) ke high/low se trade aage badhao.
     Jis candle mein entry hui usi mein target ko jeet nahi maante (kram pata nahi), par SL ko haar maante hain (savdhani).
     Ek hi candle mein target aur SL dono chhuye to SL."""
@@ -4548,6 +4568,9 @@ def _step_trade(t, hi, lo, at):
     win = hi >= t["tg"] if buy else lo <= t["tg"]
     if loss:
         t["res_at"] = at
+        # pehle se khule trade mein bhav gap se SL ke paar khule to nuksan usi kharab bhav par gino
+        px = op if op is not None else (hi if buy else lo)
+        t["sl_fill"] = t["sl"] if opened_now else (min(t["sl"], px) if buy else max(t["sl"], px))
         return "SL"
     if win and not opened_now:
         t["res_at"] = at
@@ -5410,7 +5433,7 @@ def track_plans(all_plans, spot, candles=None, inst=""):
             if cdl is not None and len(cdl):
                 new_c = cdl[cdl["time"] > pd.Timestamp(t["chk"])]
                 for _, c in new_c.iterrows():
-                    res = _step_trade(t, float(c["high"]), float(c["low"]), str(c["time"]))
+                    res = _step_trade(t, float(c["high"]), float(c["low"]), str(c["time"]), float(c["open"]))
                     t["chk"] = str(c["time"])
                     if res:
                         break
@@ -5419,7 +5442,7 @@ def track_plans(all_plans, spot, candles=None, inst=""):
             t["last"] = spot
             changed = changed or t["status"] == "open" or bool(res)
             if res:
-                done.append(_close(t, res, t["tg"] if res == "TARGET" else t["sl"], t.get("res_at", str(now.floor("s")))))
+                done.append(_close(t, res, t["tg"] if res == "TARGET" else t.get("sl_fill", t["sl"]), t.get("res_at", str(now.floor("s")))))
                 del act[key]
         for meth, plans in (all_plans or {}).items():
             for side in ("BUY", "SELL"):
@@ -5536,6 +5559,14 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             "Candle data nahi mila, isliye sirf zones aur levels dikha raha hoon. "
             f"Upstox ka jawab: {err or 'khali'}"
         )
+    _sd_df = df
+    if fresh_vol_on and not st.session_state.get("_is_past"):
+        try:
+            _sd_df, _mins = fresh_vol_df(df, st.session_state.setdefault(f"fvol_{inst_name}_{expiry_date}", []), time.time())
+            st.caption(f"🔱 Supply/Demand strike: pichhle {_mins} minute ke volume se" if _mins
+                       else "🔱 Supply/Demand strike: abhi poore din ke volume se (taaza data 5 minute mein, market band ho to nahi)")
+        except Exception as _e:
+            st.caption(f"Taaza volume nahi bana: {_e}")
     price_sets, vol_sets = {}, {}
     for t_ in (1, 5, 15):
         if candles.empty:
@@ -5556,7 +5587,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             st.session_state["breaches"] = br
         price_sets[str(t_)] = price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|p", False, show_vol_zones, show_oi_zones, br, True)
         vol_sets[str(t_)] = vi_only(price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|v", False, True, False, br, False),
-                                    sd_levels(df, spot, vi_mode.startswith("IV")))
+                                    sd_levels(_sd_df, spot, vi_mode.startswith("IV")))
     oi_data = oi_chart_data(df, spot, min(n_strikes, 15), ana, inst_name, show_vol_zones, show_oi_zones)
     months_s, sw_on, bos_on = render_structure_controls()
     sp_, sv_ = structure_chart_sets_cached(inst_key, months_s, sw_on, bos_on)
