@@ -1474,7 +1474,6 @@ def run_zone_alerts(ana, spot, c5):
     else:
         now = pd.Timestamp(datetime.combine(chart_day, cur_past_t()))
     zones = [("COMBO", z["name"], float(z["full"][0]), float(z["full"][1])) for z in ana.get("combo") or []]
-    zones += [("M2", z["name"], float(z["full"][0]), float(z["full"][1])) for z in ana.get("m2") or []]
     state = st.session_state.setdefault("zalert_state", {}).setdefault(f"{inst_name}|{chart_day}", {})
     ana["zalerts"], speak = zone_alerts(zones, float(spot), c5, now, state)
     return speak
@@ -2870,14 +2869,15 @@ function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
 var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null, gk: null, mg: null};
-var XB = {liq: 'zliq', m1: 'zm1', m2: 'zm2', cz: 'zcz', gk: 'zgk', mg: 'zmg', dp: 'zdp', pb: 'zpb'};                 // alag view wale button
+var XB = {liq: 'zliq', cz: 'zcz', gk: 'zgk', mg: 'zmg', dp: 'zdp', pb: 'zpb'};                 // alag view wale button
 function isX(m){ return XB.hasOwnProperty(m); }
 var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv) && ['liq', 'm1', 'm2', 'cz', 'mg'].indexOf(o3.xv) < 0) wantX = o3.xv; } catch(e) {}
 var smcOn = false;
 var labOn = false;
 var poiOn = false, poiD = null, zonesOff = false, rngD = null, rngOn = true;
-function rangeLines(){                                    // वीकली और 1 दिन का रेजिस्टेंस / सपोर्ट: हर बटन / मोड में दिखता है
+function rangeLines(){                                    // वीकली / 1 दिन lines chart par nahi dikhti (DEEP ke hisaab mein shamil)
+  return [];
   if (!rngD || !rngOn) return [];
   var f = function(v){ return Math.round(v).toLocaleString('en-IN'); }, r = Math.round;
   var out = [{val: rngD.hi, lab: 'Weekly Resistance ' + f(rngD.hi), tag: 'वीक R ' + r(rngD.hi), color: '#c026d3', dash: '6 4', wk: 1},
@@ -3435,7 +3435,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zrg" class="g" title="1 दिन aur वीकली सपोर्ट / रेजिस्टेंस lines dikhao ya chhupao">📐 दिन/वीक S-R</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zdp" class="g" title="Greeks, Pin, OI badlav, IV, Liquidity, PCR, वीकली aur 1 दिन range ka deep milan (16 tarike)">🧠 DEEP</button><button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpoi" class="g" title="POI, Range, S/R chart ke andar dikhao ya chhupao">🎯 POI</button><button id="zgk" class="g" title="Delta, Gamma, IV, Straddle ki range">Δ GREEK</button><button id="zdp" class="g" title="Greeks, Pin, OI badlav, IV, Liquidity, PCR, वीकली aur 1 दिन range ka deep milan (16 tarike)">🧠 DEEP</button><button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -4082,6 +4082,7 @@ COA_TABLE = {("S", "S"): 1, ("S", "B"): 2, ("S", "T"): 3, ("B", "S"): 4, ("T", "
 # (support state, resistance state): S = Strong, T = WTT (upar ki taraf), B = WTB (neeche ki taraf)
 
 
+SHOW_COA_BOX = False   # True karo to COA 1.0 ka poora box (Magical Lines, Trade plan, rules) phir dikhega
 COA_CONFIRM = 3    # naya Support/Resistance itne refresh lagatar aaye tabhi COA scenario badlega
 
 
@@ -4511,7 +4512,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     components.html(push_html("table", {"html": _tbl, "say": st.session_state.get("voice_text", ""),
                                         "wall": st.session_state.get("coa_badge", "")}), height=0)
     try:
-        if _coa:
+        if _coa and SHOW_COA_BOX:      # COA box chhupa hai; scenario ka hisaab / rules aur upar ka badge chalte rahenge
             st.markdown("<div style='height:640px;overflow-y:auto;overflow-x:hidden'>" + _coa.replace("\n", " ") + "</div>", unsafe_allow_html=True)
     except Exception as _e:
         st.caption(f"COA panel nahi bana: {_e}")
@@ -4824,13 +4825,12 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = None
     try:
         if _liq:
-            _m1 = method_chart_data(_liq, method1_zones(df, float(spot)), f"M1 Premium · {_liq['lq']['title']}", "m1")
+            # M1 Premium view hata diya (COMBO / MEGA ke hisaab mein M1 ab bhi shamil hai)
             _c5 = day_5m_candles(candles, src)
             _day = _c5["time"].iloc[-1].date()
             _p0 = prev_close_for(_day) if _day == date.today() else float(spot)   # market band: agle din ke level
             _iv = atm_iv(df, float(spot))
-            if _p0:
-                _m2 = method_chart_data(_liq, add_touch(method2_zones(_p0, float(spot), _iv), float(spot), _iv, trading_days_to(expiry_date)), f"M2 IV {_iv:.1f}% · P0 {_p0:.0f} · {_day:%d %b}", "m2")
+            # M2 IV view hata diya (COMBO / MEGA ke hisaab mein M2 ab bhi shamil hai)
             _combo = ana.get("combo")
             if _combo is None:
                 _combo = build_combo(df, spot, ana, n_strikes, _c5)
