@@ -2019,19 +2019,13 @@ def plain_cell(text, bg, bold=False):
 
 
 def ltp_cell(ltp, bg, is_call, strike, spot, delta=0.0, gamma=0.0):
-    """LTP ke neeche do label: 1) INT = Intrinsic, 2) TV = Time value (LTP - INT).
-    Call: INT = max(Spot - Strike, 0); Put: INT = max(Strike - Spot, 0). TV negative ho to '—'."""
-    intrinsic = max(float(spot) - float(strike), 0.0) if is_call else max(float(strike) - float(spot), 0.0)
-    tv = float(ltp) - intrinsic
-    tv_txt = f"TV {tv:.1f}" if tv >= 0 else "TV —"
+    """LTP aur uske neeche 50 point chaal par andaazan naya LTP."""
     # bhav apni disha mein 50 point chale (Call: upar, Put: neeche) to andaazan naya LTP: Delta + aadha Gamma
     d_, g_ = abs(float(delta or 0)), abs(float(gamma or 0))
     gain = min(d_ * 50 + 0.5 * g_ * 50 * 50, 50.0)
     mv_txt = (f'<div style="font-size:9px;font-weight:700;color:{"#15803d" if is_call else "#b91c1c"}">'
               f'{"▲" if is_call else "▼"}50: {float(ltp) + gain:.1f} (+{gain:.1f})</div>') if d_ > 0 and float(ltp) > 0 else ""
-    return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}' + mv_txt +
-            f'<div style="font-size:9px;font-weight:600;color:#64748b">INT {intrinsic:.1f}</div>'
-            f'<div style="font-size:9px;font-weight:600;color:#64748b">{tv_txt}</div></td>')
+    return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}' + mv_txt + '</td>')
 
 
 
