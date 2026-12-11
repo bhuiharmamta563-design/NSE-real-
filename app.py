@@ -257,6 +257,7 @@ show_oi_zones = st.sidebar.checkbox("📈 OI zones chart par dikhao", value=True
 show_vi = st.sidebar.checkbox("🎯 Volume + IV Level (chart par)", value=True)
 vi_mode = st.sidebar.radio("Level ki doori", ["Fixed (20-40 / 60-80)", "IV ke hisaab se"], index=0)
 fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minute)", value=False)
+pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
 chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
@@ -3954,12 +3955,13 @@ def zone_marks(ana, df, spot, levels_out=None):
         return (max(pv, po) >= 75) if inner else (pv >= 75 and po >= 75)
 
     sup_map, res_map = {}, {}                                    # strike -> (label, bg)
+    sr_tag = {}
 
     def numbered(entries, letter, word, bg, extra_zone1, target):
         z1 = [e for e in entries if e[3]]
         others = sorted([e for e in entries if not e[3]], key=lambda e: e[0])
         for _, k, tag, _ in z1:
-            target[fs(k)] = (word + extra_zone1, bg)                 # zone 1: SUPPORT / RESISTANCE
+            target[fs(k)] = (word + sr_tag.get(word, "") + extra_zone1, bg)                 # zone 1: SUPPORT / RESISTANCE
         # 75% wale extra strikes option chain mein nahi dikhte: sirf zone 1 (SUPPORT / RESISTANCE)
 
     def _rec_lv(side, val):
@@ -3970,6 +3972,21 @@ def zone_marks(ana, df, spot, levels_out=None):
     def pick_z1(side):
         """Zone 1 = Volume wala ya OI wala zone, jo bhi samne (strike par) zyada % ka ho."""
         cols = "Put" if side == "demand" else "Call"
+        if pdf_sr_on:      # LTP Calculator guide: spot se apni side ki sabse badi Volume / OI wali strike (barabar ho to spot ke paas wali)
+            _stp = float(pd.Series(sorted(d["Strike"].astype(float).unique())).diff().dropna().min() or 50.0)
+            _win = TABLE_STRIKES * _stp
+            _sd = (d[(d["Strike"] >= atm) & (d["Strike"] <= atm + _win)] if side == "supply"
+                   else d[(d["Strike"] <= atm) & (d["Strike"] >= atm - _win)])
+            c_ = [(round(max(pcts(_r, cols)), 6), -abs(float(_r["Strike"]) - spot), float(_r["Strike"])) for _, _r in _sd.iterrows()]
+            if not c_:
+                return _rec_lv(side, None)
+            top = max(c_)
+            second = max([x for x in c_ if x[2] != top[2]], default=None)
+            word = "SUPPORT" if side == "demand" else "RESISTANCE"
+            sr_tag[word] = " · Strong"
+            if second and top[0] > 0 and second[0] >= 0.75 * top[0]:       # dusri strike 75%+ : WTT / WTB
+                sr_tag[word] = " ⬆ WTT" if second[2] > top[2] else " ⬇ WTB"
+            return _rec_lv(side, top[2])
         opts = []
         for basis in ("vol", "oi"):
             zl = (ana or {}).get("zone_sets", {}).get(basis, {}).get(side) or []
