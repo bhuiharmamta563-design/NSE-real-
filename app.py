@@ -3931,6 +3931,28 @@ def current_shift():
     return None
 
 
+def day_open():
+    """Us din ka pehla (9:15 wala) bhav. Weekend / market se pehle: pichhle trading din ka. Na mile to None."""
+    key = f"day_open_{inst_name}_{chart_day}"
+    if st.session_state.get(key):
+        return st.session_state[key]
+    try:
+        if chart_day == date.today():
+            c_, src_, _ = fetch_candles(inst_key)
+            c = day_5m_candles(c_, src_)
+            keep = src_ == "intraday"
+        else:
+            c, keep = fetch_candles_for_day(inst_key, chart_day)[0], True
+        if c is None or c.empty:
+            return None
+        o = float(c.iloc[0]["open"])
+        if keep:                       # aaj ka asli open mil gaya, din bhar wahi rahe
+            st.session_state[key] = o
+        return o
+    except Exception:
+        return None
+
+
 def zone_marks(ana, df, spot, levels_out=None):
     """Option chain ke labels (dono side ek hi strike par ho to cell mein 3 hisse):
     - Zone 1: SUPPORT - WTT (support) / RESISTANCE - WTB (resistance).
@@ -3956,6 +3978,10 @@ def zone_marks(ana, df, spot, levels_out=None):
 
     sup_map, res_map = {}, {}                                    # strike -> (label, bg)
     sr_tag = {}
+    d_open = day_open() if pdf_sr_on else None
+    if pdf_sr_on:
+        st.caption(f"📘 Support / Resistance: din ke open {d_open:,.2f} ke hisaab se" if d_open
+                   else "📘 Support / Resistance: open bhav nahi mila, abhi ke bhav ke hisaab se")
 
     def numbered(entries, letter, word, bg, extra_zone1, target):
         z1 = [e for e in entries if e[3]]
@@ -3975,9 +4001,15 @@ def zone_marks(ana, df, spot, levels_out=None):
         if pdf_sr_on:      # LTP Calculator guide: spot se apni side ki sabse badi Volume / OI wali strike (barabar ho to spot ke paas wali)
             _stp = float(pd.Series(sorted(d["Strike"].astype(float).unique())).diff().dropna().min() or 50.0)
             _win = TABLE_STRIKES * _stp
-            _sd = (d[(d["Strike"] >= atm) & (d["Strike"] <= atm + _win)] if side == "supply"
-                   else d[(d["Strike"] <= atm) & (d["Strike"] >= atm - _win)])
-            c_ = [(round(max(pcts(_r, cols)), 6), -abs(float(_r["Strike"]) - spot), float(_r["Strike"])) for _, _r in _sd.iterrows()]
+            ks_ = d["Strike"].astype(float)
+            ref = d_open if d_open else float(spot)
+            above, below = ks_[ks_ > ref], ks_[ks_ < ref]
+            # Resistance: open se ek strike NEECHE se upar ki taraf. Support: ek strike UPAR se neeche ki taraf.
+            lo_k = float(below.max()) if len(below) else float(ks_.min())
+            hi_k = float(above.min()) if len(above) else float(ks_.max())
+            _sd = (d[(ks_ >= lo_k) & (ks_ <= max(atm, lo_k) + _win)] if side == "supply"
+                   else d[(ks_ <= hi_k) & (ks_ >= min(atm, hi_k) - _win)])
+            c_ = [(round(max(pcts(_r, cols)), 6), -abs(float(_r["Strike"]) - ref), float(_r["Strike"])) for _, _r in _sd.iterrows()]
             if not c_:
                 return _rec_lv(side, None)
             top = max(c_)
