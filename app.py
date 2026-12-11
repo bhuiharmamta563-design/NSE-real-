@@ -677,6 +677,17 @@ def volume_iv_levels(df, spot, use_iv=True):
     return out
 
 
+def footprint_ladder(df, spot, n=12):
+    """Footprint button: ATM ke aas-paas n strike, har ek ka [strike, Call Vol, Put Vol] (option chain se)."""
+    try:
+        d = df.sort_values("Strike").reset_index(drop=True)
+        ai = int((d["Strike"].astype(float) - float(spot)).abs().idxmin())
+        v = d.iloc[max(ai - n, 0): ai + n + 1]
+        return [[float(r["Strike"]), float(np.nan_to_num(r["Call Vol"])), float(np.nan_to_num(r["Put Vol"]))] for _, r in v.iterrows()]
+    except Exception:
+        return []
+
+
 def fresh_vol_df(df, hist, now):
     """Din ke jode hue volume ki jagah pichhle ~20 minute ka volume. Lautata hai (df, minute); 0 = abhi din wala hi."""
     cols = ["Call Vol", "Put Vol"]
@@ -3087,6 +3098,7 @@ function drawPrice(){
     });
     poiD.head.forEach(function(h, k){ txt(L + 6, T + 12 + k * 16, h, k ? '#7c3aed' : '#2563eb', 'start'); });
   }
+  if (fpOn && !isX(MODE)) fpDraw(cl, Y);                  // 👣 Footprint (option volume)
   out.push('<g clip-path="url(#cp)">' + cl.join('') + '</g>');
   var tg = LN.map(function(l){
     var y = Y(l.val), arrow = '';
@@ -3292,6 +3304,58 @@ function applyCd(){
   try { var o = JSON.parse(window.name || '{}') || {}; o.hc = hollowOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
 }); });
 applyCd(); if (D) draw();
+// ---------------- 👣 Footprint (option chain ke strike-wise Call / Put volume) ----------------
+// Asli footprint (kisne buy / sell kiya) nahi hai. Yahan har strike par Call Volume (laal) aur Put Volume (hara) dikhta hai.
+var fpOn = false;
+try { var o6 = JSON.parse(window.name || '{}') || {}; fpOn = !!o6.fp; } catch(e) {}
+function fpFmt(v){ return v >= 1e7 ? (v / 1e7).toFixed(1) + 'Cr' : v >= 1e5 ? (v / 1e5).toFixed(1) + 'L' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'K' : String(Math.round(v)); }
+function fpCol(rgb, t){                                         // halka -> gehra rang
+  t = Math.pow(Math.max(0, Math.min(1, t)), 0.7);
+  return 'rgb(' + [0, 1, 2].map(function(k){ return Math.round(255 + (rgb[k] - 255) * (0.12 + 0.88 * t)); }).join(',') + ')';
+}
+function fpDraw(cl, Y){
+  var R = D.fp || [];
+  var cw = 62, sw = 46, w = cw * 2 + sw, x0 = L + pw - w - 6;
+  function chip(y, txt, col){
+    var tw = textW(txt, 10) + 12, xx = x0 + w - tw;
+    cl.push('<rect x="' + f1(xx) + '" y="' + f1(y) + '" width="' + f1(tw) + '" height="15" rx="4" fill="' + col + '"/>' +
+            '<text x="' + f1(xx + tw / 2) + '" y="' + f1(y + 11) + '" font-size="10" font-weight="700" fill="#fff" text-anchor="middle">' + txt + '</text>');
+  }
+  if (!R.length) { chip(T + 4, 'Option volume nahi aaya', '#64748b'); return; }
+  var mxC = 0, mxP = 0, totC = 0, totP = 0, last = D.c[D.n - 1][3], atm = R[0][0];
+  R.forEach(function(r){
+    mxC = Math.max(mxC, r[1]); mxP = Math.max(mxP, r[2]); totC += r[1]; totP += r[2];
+    if (Math.abs(r[0] - last) < Math.abs(atm - last)) atm = r[0];
+  });
+  var stp = R.length > 1 ? Math.abs(R[1][0] - R[0][0]) : 50;
+  function cell(x, y, wd, h, fill, txt, bold, hi){
+    var s = '<rect x="' + f1(x) + '" y="' + f1(y) + '" width="' + f1(wd) + '" height="' + f1(h) + '" fill="' + fill + '"' +
+            (hi ? ' stroke="#f59e0b" stroke-width="2"' : ' stroke="#ffffff" stroke-width="0.6"') + '/>';
+    if (h >= 9) s += '<text x="' + f1(x + wd / 2) + '" y="' + f1(y + h / 2 + 3.5) + '" font-size="' + Math.max(7, Math.min(10, h - 2)) +
+                     '" font-weight="' + (bold ? 800 : 600) + '" fill="#0f172a" text-anchor="middle">' + txt + '</text>';
+    cl.push(s);
+  }
+  R.forEach(function(r){
+    var y1 = Y(r[0] + stp / 2), y2 = Y(r[0] - stp / 2), h = Math.max(y2 - y1 - 1, 1);
+    if (y2 < T || y1 > T + ph) return;
+    cell(x0, y1, cw, h, fpCol([220, 38, 38], mxC ? r[1] / mxC : 0), fpFmt(r[1]), r[1] === mxC, r[1] === mxC && mxC > 0);
+    cell(x0 + cw, y1, sw, h, r[0] === atm ? '#fde68a' : '#e2e8f0', String(Math.round(r[0])), r[0] === atm, false);
+    cell(x0 + cw + sw, y1, cw, h, fpCol([22, 163, 74], mxP ? r[2] / mxP : 0), fpFmt(r[2]), r[2] === mxP, r[2] === mxP && mxP > 0);
+  });
+  chip(T + 4, 'Option Vol · Call ' + fpFmt(totC) + ' | Put ' + fpFmt(totP), '#334155');
+  chip(T + 21, totP >= totC ? 'Put zyada (support)' : 'Call zyada (resistance)', totP >= totC ? '#15803d' : '#b91c1c');
+}
+var zfp = document.getElementById('zfp');
+function applyFP(){
+  if (!zfp) return;
+  zfp.textContent = fpOn ? '👣 Footprint ✓' : '👣 Footprint';
+  zfp.style.background = fpOn ? '#7c3aed' : '#475569';
+}
+if (zfp) zfp.addEventListener('click', function(){
+  fpOn = !fpOn; applyFP(); changed();
+  try { var o = JSON.parse(window.name || '{}') || {}; o.fp = fpOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
+});
+applyFP();
 markTFBtns();
 var zm = document.getElementById('zm'), zp = document.getElementById('zp'), zoomOn = true;
 try { var o1 = JSON.parse(window.name || '{}') || {}; if (o1.zm === 0) zoomOn = false; } catch(e) {}
@@ -3440,7 +3504,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Supply / Demand zone (strike apne-aap, volume se)">🔱 Supply/Demand</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button><button id="zfp" class="g" title="Har strike par Call Volume (laal) aur Put Volume (hara). Option chain se, asli buy/sell nahi">👣 Footprint</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Supply / Demand zone (strike apne-aap, volume se)">🔱 Supply/Demand</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -5647,6 +5711,9 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
         price_sets[str(t_)] = price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|p", False, show_vol_zones, show_oi_zones, br, True)
         vol_sets[str(t_)] = vi_only(price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|v", False, True, False, br, False),
                                     sd_levels(_sd_df, spot, vi_mode.startswith("IV")))
+    _fp = footprint_ladder(df, spot)
+    for _d in list(price_sets.values()) + list(vol_sets.values()):
+        _d["fp"] = _fp
     oi_data = oi_chart_data(df, spot, min(n_strikes, 15), ana, inst_name, show_vol_zones, show_oi_zones)
     months_s, sw_on, bos_on = render_structure_controls()
     sp_, sv_ = structure_chart_sets_cached(inst_key, months_s, sw_on, bos_on)
