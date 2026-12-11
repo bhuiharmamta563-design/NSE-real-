@@ -5724,7 +5724,38 @@ def _stats(ts):
             "aw": gw / len(w) if w else 0, "al": -gl / len(l) if l else 0, "mins": sum(mins) / len(mins) if mins else None}
 
 
-def scoreboard_html(log, inst=""):
+def strike_ladder_html(df, spot, n=12):
+    """Footprint jaisa strike ladder: bada strike UPAR, chota strike NEECHE.
+    Call Volume + tag (laal) | Strike | Put Volume + tag (hara). ATM peela, sabse bhari volume wali strike par mota kinara."""
+    rows = footprint_ladder(df, spot, n)
+    if not rows:
+        return ""
+    rows = sorted(rows, key=lambda r: r[0], reverse=True)               # bada upar, chota neeche
+    atm = min(rows, key=lambda r: abs(r[0] - float(spot)))[0]
+    mc, mp = max([r[1] for r in rows] + [1]), max([r[2] for r in rows] + [1])
+    tagc = {"LB": "#15803d", "SC": "#15803d", "SB": "#b91c1c", "LU": "#b91c1c"}      # Call: LB/SC = tezi, SB/LU = mandi
+    tagp = {"LB": "#b91c1c", "SC": "#b91c1c", "SB": "#15803d", "LU": "#15803d"}      # Put ulta
+    out = ["<div style='margin-top:8px;padding:8px;border:1px solid #cbd5e1;border-radius:10px;font-variant-numeric:tabular-nums'>",
+           "<div style='font-weight:800;font-size:14px;margin-bottom:4px'>🪜 Strike ladder <span style='font-weight:400;color:#64748b;font-size:11.5px'>"
+           "▲ bada strike upar · ▼ chota neeche · Call Vol | Strike | Put Vol</span></div>",
+           "<table style='width:100%;border-collapse:separate;border-spacing:0 2px;text-align:center;font-size:13px'>"]
+    for k, cv, pv, ct, pt in rows:
+        a_c, a_p = 0.15 + 0.55 * cv / mc, 0.15 + 0.55 * pv / mp
+        is_atm = k == atm
+        mid = ("background:#fde68a;font-weight:900" if is_atm else "background:#f1f5f9;font-weight:700")
+        out.append(
+            "<tr>"
+            f"<td style='background:rgba(220,38,38,{a_c:.2f});padding:4px 6px;border-radius:6px 0 0 6px'><b>{fmt_vol(cv)}</b> "
+            f"<span style='color:{tagc.get(ct, '#64748b')};font-weight:800'>{ct}</span></td>"
+            f"<td style='{mid};padding:4px 6px'>{k:.0f}</td>"
+            f"<td style='background:rgba(22,163,74,{a_p:.2f});padding:4px 6px;border-radius:0 6px 6px 0'><b>{fmt_vol(pv)}</b> "
+            f"<span style='color:{tagp.get(pt, '#64748b')};font-weight:800'>{pt}</span></td></tr>")
+    out.append("</table><div style='color:#64748b;font-size:11px;margin-top:4px'>LB Long Buildup · SB Short Buildup · SC Short Covering · "
+               "LU Long Unwinding · peela = ATM · Volume option chain se (poora din)</div></div>")
+    return "".join(out)
+
+
+def scoreboard_html(log, inst="", methods=None):
     done = [t for t in (log or {}).get("done", []) if t.get("inst", "") == inst and "pts" in t]
     act = [t for t in (log or {}).get("active", {}).values() if t.get("inst", "") == inst]
     box = "<div style='padding:10px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;font-variant-numeric:tabular-nums'>"
@@ -5735,11 +5766,14 @@ def scoreboard_html(log, inst=""):
     by = {}
     for t in done:
         by.setdefault(t["meth"], []).append(t)
+    for m_ in (methods or []):                    # jis tarike (jaise GEX) ka abhi koi trade poora nahi hua, usse bhi table mein dikhao
+        by.setdefault(m_, [])
     today = _ist_now().date().isoformat()
     rows = {m: _stats(ts) for m, ts in by.items()}
     tod = {m: _stats([t for t in ts if t["day"] == today]) for m, ts in by.items()}
-    order = sorted(rows.items(), key=lambda kv: kv[1]["score"], reverse=True)
-    bm, bs = order[0]
+    _mo = {m_: i_ for i_, m_ in enumerate(methods or [])}
+    order = sorted(rows.items(), key=lambda kv: (kv[1]["n"] == 0, -kv[1]["score"], _mo.get(kv[0], 99)))
+    bm, bs = next(((m_, r_) for m_, r_ in order if r_["n"]), order[0])
     sure = "" if bs["n"] >= MIN_TRADES else f" · ⚠️ sirf {bs['n']} trade, abhi pakka nahi"
     h = [box, f"<div style='font-weight:800;font-size:15px'>🏆 Sabse best: {bm} · har trade par {bs['avg_r']:+.2f}R · kul {bs['pts']:+.1f} pts{sure}</div>"]
     _tb = [kv for kv in tod.items() if kv[1]["n"]]
@@ -5750,6 +5784,14 @@ def scoreboard_html(log, inst=""):
              "<th align=left>Tarika</th><th align=right>Trade</th><th align=right>Jeet %</th><th align=right>Avg R</th>"
              "<th align=right>PF</th><th align=right>Avg jeet / haar</th><th align=right>Max DD</th><th align=right>Kul pts</th><th align=right>Aaj</th></tr>")
     for m, r in order:
+        if not r["n"]:                            # abhi koi trade poora nahi hua: khule / intezaar wale plan dikhao
+            _o = sum(1 for t in act if t["meth"] == m and t["status"] == "open")
+            _w = sum(1 for t in act if t["meth"] == m and t["status"] != "open")
+            h.append(f"<tr style='border-top:1px solid #e2e8f0'><td>{m} <span style='color:#b45309'>(kam data)</span></td><td align=right>0</td>"
+                     f"<td align=right>—</td><td align=right>—</td><td align=right>—</td><td align=right>—</td><td align=right>—</td>"
+                     f"<td align=right>+0.0</td><td align=right>+0.0</td></tr>"
+                     f"<tr><td colspan=9 style='color:#64748b;font-size:11.5px;padding:0 0 4px'>↳ {m}: khule {_o}, entry ka intezaar {_w}</td></tr>")
+            continue
         col = "#15803d" if r["pts"] >= 0 else "#b91c1c"
         pf = "∞" if r["pf"] == float("inf") else f"{r['pf']:.2f}"
         tag = "" if r["n"] >= MIN_TRADES else " <span style='color:#b45309'>(kam data)</span>"
@@ -5958,7 +6000,12 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             _trk["🦁 VEER"] = _veer_plans
         _cd = candles if src == "intraday" else None
         _log = _load_plan_log() if st.session_state.get("_is_past") else track_plans(_trk, spot, _cd, inst_name)
-        st.markdown(scoreboard_html(_log, inst_name), unsafe_allow_html=True)
+        _meths = [_PM[1], _PM[3], "🦁 VEER", _PM[5]]          # Price, PROB, VEER, GEX – sab hamesha scoreboard mein
+        st.markdown(scoreboard_html(_log, inst_name, _meths), unsafe_allow_html=True)
+        try:                                                  # VEER / GEX ke niche: strike ladder (bada upar, chota neeche)
+            st.markdown(strike_ladder_html(df, spot), unsafe_allow_html=True)
+        except Exception as _el:
+            st.caption(f"Strike ladder nahi bana: {_el}")
     except Exception as _e4:
         st.caption(f"Scoreboard nahi bana: {_e4}")
     if not _plan_new:                  # is baar plan nahi bana to purana box hata do (pehle jaisa hi)
