@@ -3987,7 +3987,13 @@ def zone_marks(ana, df, spot, levels_out=None):
         z1 = [e for e in entries if e[3]]
         others = sorted([e for e in entries if not e[3]], key=lambda e: e[0])
         for _, k, tag, _ in z1:
-            target[fs(k)] = (word + sr_tag.get(word, "") + extra_zone1, bg)                 # zone 1: SUPPORT / RESISTANCE
+            rv_txt = ""      # Reversal: Support = strike - Put LTP (EOS) · Resistance = strike + Call LTP (EOR)
+            row_ = d[d["Strike"] == float(k)]
+            col_ = "Put LTP" if word == "SUPPORT" else "Call LTP"
+            if not row_.empty and col_ in row_ and float(row_.iloc[0][col_]) > 0:
+                px_ = float(row_.iloc[0][col_])
+                rv_txt = (f"<br>EOS {float(k) - px_:,.0f}" if word == "SUPPORT" else f"<br>EOR {float(k) + px_:,.0f}")
+            target[fs(k)] = (word + sr_tag.get(word, "") + extra_zone1 + rv_txt, bg)                 # zone 1: SUPPORT / RESISTANCE
         # 75% wale extra strikes option chain mein nahi dikhte: sirf zone 1 (SUPPORT / RESISTANCE)
 
     def _rec_lv(side, val):
