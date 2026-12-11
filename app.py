@@ -6573,6 +6573,26 @@ def render_page():
     else:
         zp_state = st.session_state.get("zone_prev") or {}
         prev_z = zp_state.get("z") if (zp_state.get("inst") == inst_name and zp_state.get("exp") == expiry_date) else None
+        if not is_past:                       # data sach mein badal raha hai ya nahi, saaf dikhao
+            now_ = ist_now()
+            sig_d = (float(spot), round(float(df[["Call LTP", "Put LTP", "Call Vol", "Put Vol"]].sum().sum()), 2))
+            fr = st.session_state.get("fresh_sig")
+            if not fr or fr[0] != (inst_name, expiry_date):
+                fr = st.session_state["fresh_sig"] = ((inst_name, expiry_date), sig_d, now_, False)
+            elif fr[1] != sig_d:
+                fr = st.session_state["fresh_sig"] = (fr[0], sig_d, now_, True)
+            age = int((now_ - fr[2]).total_seconds())
+            seen = f"data aakhri baar {fr[2]:%H:%M:%S} par badla" if fr[3] else "abhi tak data mein badlav nahi dikha"
+            open_ = now_.weekday() < 5 and (9, 15) <= (now_.hour, now_.minute) < (15, 30)
+            msg = f"Screen refresh {now_:%H:%M:%S} · {seen}"
+            if not open_:
+                st.info(f"⚪ Market band hai · {msg}")
+            elif age >= 30:
+                st.error(f"🔴 DATA RUKA HUA HAI ({age} second se) · {msg}")
+            elif fr[3]:
+                st.success(f"🟢 LIVE · {msg}")
+            else:
+                st.warning(f"🟡 Jaanch ho rahi hai · {msg}")
         ana = analyze(df, spot, zone_pts, prev_z)
         ana["vi"] = volume_iv_levels(df, spot, vi_mode.startswith("IV")) if show_vi else None
         _vitems = zone_items(ana, breached=st.session_state.get("breaches"))
