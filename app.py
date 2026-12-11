@@ -5861,6 +5861,103 @@ def poc_engine(df, spot, hist=None, n=12):
     return info, plans
 
 
+def poc_pro_apply(info, df, spot, ana=None, gxi=None, vri=None, n=12):
+    """🎯 POC ko option chain ke baaki advance tarikon se milao: OI deewar, naya OI, GEX, Max Pain, ATM straddle range,
+    buildup, OI PCR aur VEER bias. Har plan par confluence (kitne tarike usi level par sahmat) ke hisaab se grade A+ / A / B / C lagta hai;
+    sirf A+ / A / B plan scoreboard mein track hote hain, C (kamzor) sirf panel mein dikhta hai."""
+    if not info:
+        return info, {}
+    spot = float(spot)
+    d = df.sort_values("Strike").reset_index(drop=True)
+    ai = int((d["Strike"].astype(float) - spot).abs().idxmin())
+    v = d.iloc[max(ai - n, 0): ai + n + 1]
+    ks = v["Strike"].astype(float).values
+    num = lambda c: pd.to_numeric(v.get(c, 0), errors="coerce").fillna(0.0).values.astype(float)
+    coi, poi, cch, pch = num("Call OI"), num("Put OI"), num("Call OI Chg"), num("Put OI Chg")
+    up_, dn_ = ks > spot, ks < spot
+    pick = lambda arr, m: (float(ks[np.where(m)[0][int(np.argmax(arr[m]))]]) if m.any() and arr[m].max() > 0 else None)
+    cwall, pwall = pick(coi, up_), pick(poi, dn_)                       # OI ki deewar
+    cfresh, pfresh = pick(cch, up_), pick(pch, dn_)                     # aaj ka naya OI
+    mp = None
+    try:
+        mp = float(str((ana or {}).get("max_pain")).replace(",", ""))
+    except Exception:
+        pass
+    pcr_oi = float(poi.sum() / coi.sum()) if coi.sum() > 0 else 0.0
+    tc, tp = float(np.clip(cch, 0, None).sum()), float(np.clip(pch, 0, None).sum())
+    net_chg = float((pch.sum() - cch.sum()) / (abs(pch.sum()) + abs(cch.sum()))) if (abs(pch.sum()) + abs(cch.sum())) > 0 else 0.0
+    gx = gxi or {}
+    g_cw = (gx.get("cw") or (None,))[0]
+    g_pw = (gx.get("pw") or (None,))[0]
+    g_flip, g_pos = gx.get("flip"), gx.get("pos")
+    stg = None
+    try:
+        stg = atm_straddle(d, spot)
+    except Exception:
+        pass
+    bull = {"CE": {"LB": 1, "SC": 1, "SB": -1, "LU": -1}, "PE": {"LB": -1, "SC": -1, "SB": 1, "LU": 1}}
+    rows = footprint_ladder(df, spot, n)
+    bt = [bull["CE"].get(r[3], 0) + bull["PE"].get(r[4], 0) for r in rows]
+    bu = (sum(bt) / (2 * len(bt))) if bt else 0.0                      # -1..+1
+    vb = float((vri or {}).get("bias", 0.0)) / 100.0
+    comp = [("Spot VA mein kahan", {"above": 1, "below": -1, "inside": 0}[info["pos"]], 20),
+            ("POC ka khisakna", {"up": 1, "down": -1, "flat": 0}[info["mdir"]], 20),
+            ("OI PCR (Put OI ÷ Call OI)", max(-1, min(1, (pcr_oi - 1) / 0.5)), 15),
+            ("Naya OI (Put - Call)", max(-1, min(1, net_chg)), 15),
+            ("Buildup (LB/SB/SC/LU)", max(-1, min(1, bu * 2)), 10),
+            ("VEER bias", max(-1, min(1, vb)), 20 if vri else 0)]
+    wsum = sum(w for _, _, w in comp) or 1
+    bias = sum(x * w for _, x, w in comp) / wsum * 100
+    step = float(info["step"])
+    tol = step * 1.5
+    near = lambda a, b: a is not None and b is not None and abs(a - b) <= tol
+
+    def conf(level, side):                                             # side: "SELL" (call taraf) / "BUY" (put taraf)
+        src = []
+        if side == "SELL":
+            for nm, lv in (("Call OI deewar", cwall), ("Naya Call OI", cfresh), ("GEX Call wall", g_cw), ("Call POC", info["cpoc"]),
+                           ("Straddle upar", stg["hi"] if stg else None)):
+                if near(level, lv):
+                    src.append(nm)
+        else:
+            for nm, lv in (("Put OI deewar", pwall), ("Naya Put OI", pfresh), ("GEX Put wall", g_pw), ("Put POC", info["ppoc"]),
+                           ("Straddle neeche", stg["lo"] if stg else None)):
+                if near(level, lv):
+                    src.append(nm)
+        return src
+
+    out = {}
+    notes = {}
+    for sd, pl in info["plans"].items():
+        # jis level par plan khada hai, usi par sahmati: entry (VAH / VAL / spot) ke paas
+        lv = pl["ent"]
+        src = conf(lv, sd)
+        sc = len(src)
+        aligned = (bias >= 20) if sd == "BUY" else (bias <= -20)
+        against = (bias <= -35) if sd == "BUY" else (bias >= 35)
+        fade = info["pos"] == "inside" or (info["pos"] == "above" and sd == "SELL") or (info["pos"] == "below" and sd == "BUY")
+        if aligned:
+            sc += 1
+        if g_pos is False and fade:                                    # -ve gamma: palatna (fade) kamzor
+            sc -= 1
+        grade = "A+" if sc >= 3 else "A" if sc == 2 else "B" if sc == 1 else "C"
+        notes[sd] = {"grade": grade, "src": src, "aligned": aligned, "against": against, "fade": fade}
+        if grade != "C" and not against:
+            pl2 = dict(pl)
+            pl2["note"] = f"POC {grade}"
+            out[sd] = pl2
+    info.update({"cwall": cwall, "pwall": pwall, "cfresh": cfresh, "pfresh": pfresh, "max_pain": mp, "pcr_oi": pcr_oi, "bias": bias,
+                 "comp": comp, "g_flip": g_flip, "g_pos": g_pos, "g_cw": g_cw, "g_pw": g_pw, "stg": stg, "pnotes": notes})
+    info["plans_all"] = info["plans"]
+    info["plans"] = out                                                # ab sirf grade wale plan (tracker bhi inhi ko lega)
+    return info, out
+
+
+def poc_full(df, spot, hist, ana=None, gxi=None, vri=None):
+    info, _ = poc_engine(df, float(spot), hist)
+    return poc_pro_apply(info, df, spot, ana, gxi, vri)
+
+
 def poc_chart_zones(info, spot):
     """🎯 POC chart view ke level: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer."""
     if not info:
@@ -5878,13 +5975,39 @@ def poc_chart_zones(info, spot):
     if info["ppoc"] != info["poc"]:
         zs.append({"name": "Put POC", "sup": False, "full": (info["ppoc"] - pad, info["ppoc"] + pad), "s": 3, "color": "#16a34a", "alpha": 0.25,
                    "lab": f"🎯 Put POC {info['ppoc']:,.0f} · support"})
+    for nm_, lv_, col_, lab_ in (("OI Call wall", info.get("cwall"), "#b91c1c", "OI Call deewar"), ("OI Put wall", info.get("pwall"), "#15803d", "OI Put deewar"),
+                                 ("Max Pain", info.get("max_pain"), "#0ea5e9", "Max Pain"), ("GEX Flip", info.get("g_flip"), "#7c3aed", "Gamma Flip")):
+        if lv_ is not None and abs(lv_ - info["poc"]) > pad:
+            zs.append({"name": nm_, "sup": lv_ > float(spot), "full": (lv_ - pad, lv_ + pad), "s": 2, "color": col_, "alpha": 0.18,
+                       "lab": f"🎯 {lab_} {lv_:,.0f}"})
     for i_, (sd, pl) in enumerate(sorted(info["plans"].items())):
         up = sd == "BUY"
         zs.append({"name": f"POC {sd}", "sup": not up, "full": (pl["ent"] - pad, pl["ent"] + pad), "s": 9, "color": "#15803d" if up else "#b91c1c",
                    "alpha": 0.30, "arrow": "up" if up else "down", "to": pl["tg"][0], "sl": pl["sl"], "slot": i_,
-                   "lab": f"🎯 POC {sd} · एंट्री {pl['ent']:.0f} · SL {pl['sl']:.0f} · T {pl['tg'][0]:.0f} · 1:{pl['rr']:.1f}"})
+                   "lab": f"🎯 POC {sd} {pl.get('note', '')[4:]} · एंट्री {pl['ent']:.0f} · SL {pl['sl']:.0f} · T {pl['tg'][0]:.0f} · 1:{pl['rr']:.1f}"})
     pn = {"above": "VA ke upar", "below": "VA ke neeche", "inside": "VA ke andar"}[info["pos"]]
     return zs, f"🎯 POC {info['poc']:,.0f} · VA {info['val']:,.0f}-{info['vah']:,.0f} · {pn}"
+
+
+def _poc_pro_html(info):
+    if "bias" not in info:
+        return ""
+    f0 = lambda x: "—" if x is None else f"{x:,.0f}"
+    b = info["bias"]
+    bc = "#15803d" if b >= 15 else "#b91c1c" if b <= -15 else "#b45309"
+    bl = "tezi" if b >= 15 else "mandi" if b <= -15 else "sideways"
+    h = (f"<div>OI deewar: Call <b>{f0(info['cwall'])}</b> · Put <b>{f0(info['pwall'])}</b> · Naya OI: Call <b>{f0(info['cfresh'])}</b> · Put <b>{f0(info['pfresh'])}</b></div>"
+         f"<div>Max Pain <b>{f0(info['max_pain'])}</b> · OI PCR <b>{info['pcr_oi']:.2f}</b> · GEX Flip <b>{f0(info['g_flip'])}</b> "
+         f"({'+ve gamma: range' if info['g_pos'] else '-ve gamma: tez trend' if info['g_pos'] is not None else 'nahi mila'})"
+         + (f" · Straddle {info['stg']['lo']:,.0f}–{info['stg']['hi']:,.0f}" if info.get("stg") else "") + "</div>"
+         f"<div style='margin-top:3px'>Sab tarikon ka bias: <b style='color:{bc}'>{b:+.0f} ({bl})</b> "
+         + " · ".join(f"{nm} {x:+.1f}" for nm, x, w in info["comp"] if w) + "</div>")
+    for sd, nt in info.get("pnotes", {}).items():
+        why = ", ".join(nt["src"]) or "koi OI / GEX level nahi mila"
+        tag = "⛔ bias ulta" if nt["against"] else ("track nahi (C)" if nt["grade"] == "C" else "tracked")
+        h += (f"<div style='font-size:12px;color:#475569'>{'🟢 BUY' if sd == 'BUY' else '🔴 SELL'} grade <b>{nt['grade']}</b> · sahmati: {why}"
+              f"{' · bias saath' if nt['aligned'] else ''} · {tag}</div>")
+    return h
 
 
 def poc_panel_html(info, spot):
@@ -5913,6 +6036,7 @@ def poc_panel_html(info, spot):
             f"<div>Spot POC se <b>{info['dist']:+.0f}</b> pts door · POC {ar}"
             + (f" <span style='color:#64748b'>({path})</span>" if path else "") + "</div>"
             f"<div>Call POC (resistance) <b>{info['cpoc']:,.0f}</b> · Put POC (support) <b>{info['ppoc']:,.0f}</b> · Put÷Call volume <b>{info['pcr']:.2f}</b></div>"
+            + _poc_pro_html(info) +
             f"<div style='margin:4px 0;font-weight:700'>{info['verdict']}</div>{plan_txt}"
             "<div style='color:#64748b;font-size:11px;margin-top:4px'>Volume option chain se (poora din). Paper trade hai, salah nahi. "
             "Naya tarika '🎯 POC' scoreboard mein bhi gina jata hai.</div></div>")
@@ -6075,6 +6199,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
     _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = _gx = _vr = _pc = None
+    _gx_info = None
     _pz = _gz = _dx = _mega = None
     _veer_info, _veer_plans = None, {}
     try:
@@ -6110,6 +6235,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 st.caption(f"PROB view nahi bana: {_e2}")
             try:                                          # ⚡ GEX: dealer gamma map
                 _gxz, _gxt, _gxi = gex_map(df, float(spot), expiry_date)
+                _gx_info = _gxi
                 if _gxz:
                     _gx = method_chart_data(_liq, _gxz, _gxt + f" · {_day:%d %b}", "gx")
                     _gxp = plans_from_zones([z for z in _gxz if z.get("s", 0) > 0], spot)
@@ -6117,13 +6243,6 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                         _all_plans["GEX"] = _gxp
             except Exception as _e5:
                 st.caption(f"GEX view nahi bana: {_e5}")
-            try:                                          # 🎯 POC Magnet chart view
-                _pi_, _pp_ = poc_engine(df, float(spot), list(st.session_state.get(f"_poc_hist_{inst_name}_{expiry_date}", [])))
-                _pcz, _pct = poc_chart_zones(_pi_, float(spot))
-                if _pcz:
-                    _pc = method_chart_data(_liq, _pcz, _pct + f" · {_day:%d %b}", "pc")
-            except Exception as _e8:
-                st.caption(f"POC chart view nahi bana: {_e8}")
             try:                                          # 🦁 VEER: sirf option chain ka gehra hisaab
                 _hk = f"_veer_hist_{inst_name}_{expiry_date}"         # bias ka itihaas (flow ki raftaar / sthirta ke liye)
                 _vh = [] if st.session_state.get("_is_past") else list(st.session_state.get(_hk, []))
@@ -6148,7 +6267,11 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     try:                               # 🎯 POC Magnet
         _hk2 = f"_poc_hist_{inst_name}_{expiry_date}"
         _ph = [] if st.session_state.get("_is_past") else list(st.session_state.get(_hk2, []))
-        _poc_info, _poc_plans = poc_engine(df, float(spot), _ph)
+        _poc_info, _poc_plans = poc_full(df, float(spot), _ph, ana, _gx_info, _veer_info)
+        if _poc_info and _liq:                                         # chart ke liye bhi yahin se (🎯 POC button)
+            _pcz, _pct = poc_chart_zones(_poc_info, float(spot))
+            if _pcz:
+                _pc = method_chart_data(_liq, _pcz, _pct + f" · {_ist_now():%d %b}", "pc")
         if _poc_info and not st.session_state.get("_is_past"):
             _nt = _ist_now()
             if not _ph or (_nt - _ph[-1][0]).total_seconds() >= 30:           # har ~30 second par ek reading
