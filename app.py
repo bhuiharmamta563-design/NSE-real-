@@ -2953,7 +2953,7 @@ function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
 var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null, gk: null, mg: null};
-var XB = {liq: 'zliq', cz: 'zcz', mg: 'zmg', pb: 'zpb', gx: 'zgx', vr: 'zvr'};                 // alag view wale button
+var XB = {liq: 'zliq', cz: 'zcz', mg: 'zmg', pb: 'zpb', gx: 'zgx', vr: 'zvr', pc: 'zpc'};                 // alag view wale button
 function isX(m){ return XB.hasOwnProperty(m); }
 var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv) && ['liq', 'm1', 'm2', 'cz', 'mg'].indexOf(o3.xv) < 0) wantX = o3.xv; } catch(e) {}
@@ -3621,7 +3621,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button><button id="zfp" class="g" title="Har strike par Call Volume (laal) aur Put Volume (hara). POC + 70% Value Area (baingni), 3x Imbalance (gehra kinara), Buildup tag LB / SB / SC / LU (kal ke close se). Option chain se, asli buy/sell nahi">👣 Footprint</button><button id="zfm" class="g" style="display:none" title="Footprint ka volume: poora din / pichhle 5 minute / pichhle 15 minute (taaza volume, abhi paisa kahan lag raha hai)">⏱ Din</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Supply / Demand zone (strike apne-aap, volume se)">🔱 Supply/Demand</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button><button id="zfp" class="g" title="Har strike par Call Volume (laal) aur Put Volume (hara). POC + 70% Value Area (baingni), 3x Imbalance (gehra kinara), Buildup tag LB / SB / SC / LU (kal ke close se). Option chain se, asli buy/sell nahi">👣 Footprint</button><button id="zfm" class="g" style="display:none" title="Footprint ka volume: poora din / pichhle 5 minute / pichhle 15 minute (taaza volume, abhi paisa kahan lag raha hai)">⏱ Din</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zpc" class="g" title="POC Magnet: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer">🎯 POC</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Supply / Demand zone (strike apne-aap, volume se)">🔱 Supply/Demand</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -5724,35 +5724,198 @@ def _stats(ts):
             "aw": gw / len(w) if w else 0, "al": -gl / len(l) if l else 0, "mins": sum(mins) / len(mins) if mins else None}
 
 
+def _pct_txt(p):
+    """100 -> 100%, baaki ek dashmlav ke saath (67.4%)."""
+    return "100%" if p >= 99.95 else f"{p:.1f}%"
+
+
 def strike_ladder_html(df, spot, n=12):
-    """Footprint jaisa strike ladder: bada strike UPAR, chota strike NEECHE.
-    Call Volume + tag (laal) | Strike | Put Volume + tag (hara). ATM peela, sabse bhari volume wali strike par mota kinara."""
+    """Chart ke Footprint jaisa strike ladder: bada strike UPAR, chota NEECHE.
+    Call Vol + % + tag (laal) | Strike | Put Vol + % + tag (hara).
+    % : Call side mein sabse bhari strike = 100%, Put side mein alag sabse bhari strike = 100% (dono side ka alag-alag).
+    Peela = spot (ATM), baingni kinara = POC (Call+Put milakar sabse zyada volume), narangi kinara = apni side ka 100% wala."""
     rows = footprint_ladder(df, spot, n)
     if not rows:
         return ""
     rows = sorted(rows, key=lambda r: r[0], reverse=True)               # bada upar, chota neeche
     atm = min(rows, key=lambda r: abs(r[0] - float(spot)))[0]
+    poc = max(rows, key=lambda r: r[1] + r[2])[0]
     mc, mp = max([r[1] for r in rows] + [1]), max([r[2] for r in rows] + [1])
     tagc = {"LB": "#15803d", "SC": "#15803d", "SB": "#b91c1c", "LU": "#b91c1c"}      # Call: LB/SC = tezi, SB/LU = mandi
     tagp = {"LB": "#b91c1c", "SC": "#b91c1c", "SB": "#15803d", "LU": "#15803d"}      # Put ulta
     out = ["<div style='margin-top:8px;padding:8px;border:1px solid #cbd5e1;border-radius:10px;font-variant-numeric:tabular-nums'>",
            "<div style='font-weight:800;font-size:14px;margin-bottom:4px'>🪜 Strike ladder <span style='font-weight:400;color:#64748b;font-size:11.5px'>"
            "▲ bada strike upar · ▼ chota neeche · Call Vol | Strike | Put Vol</span></div>",
-           "<table style='width:100%;border-collapse:separate;border-spacing:0 2px;text-align:center;font-size:13px'>"]
+           "<table style='width:100%;border-collapse:separate;border-spacing:0 2px;text-align:center;font-size:12.5px'>"]
     for k, cv, pv, ct, pt in rows:
-        a_c, a_p = 0.15 + 0.55 * cv / mc, 0.15 + 0.55 * pv / mp
-        is_atm = k == atm
-        mid = ("background:#fde68a;font-weight:900" if is_atm else "background:#f1f5f9;font-weight:700")
+        pc_, pp_ = cv / mc * 100, pv / mp * 100
+        a_c, a_p = 0.12 + 0.6 * pc_ / 100, 0.12 + 0.6 * pp_ / 100
+        bc = "border:2px solid #f59e0b;" if cv == mc else ""
+        bp = "border:2px solid #f59e0b;" if pv == mp else ""
+        if k == poc:
+            mid = "background:#ede9fe;border:2px solid #7c3aed;font-weight:900"
+        elif k == atm:
+            mid = "background:#fde68a;font-weight:900"
+        else:
+            mid = "background:#f1f5f9;font-weight:700"
         out.append(
             "<tr>"
-            f"<td style='background:rgba(220,38,38,{a_c:.2f});padding:4px 6px;border-radius:6px 0 0 6px'><b>{fmt_vol(cv)}</b> "
-            f"<span style='color:{tagc.get(ct, '#64748b')};font-weight:800'>{ct}</span></td>"
-            f"<td style='{mid};padding:4px 6px'>{k:.0f}</td>"
-            f"<td style='background:rgba(22,163,74,{a_p:.2f});padding:4px 6px;border-radius:0 6px 6px 0'><b>{fmt_vol(pv)}</b> "
-            f"<span style='color:{tagp.get(pt, '#64748b')};font-weight:800'>{pt}</span></td></tr>")
-    out.append("</table><div style='color:#64748b;font-size:11px;margin-top:4px'>LB Long Buildup · SB Short Buildup · SC Short Covering · "
-               "LU Long Unwinding · peela = ATM · Volume option chain se (poora din)</div></div>")
+            f"<td style='background:rgba(220,38,38,{a_c:.2f});{bc}padding:4px 5px;border-radius:6px 0 0 6px'><b>{fmt_vol(cv)}</b> "
+            f"<span style='font-size:11px'>{_pct_txt(pc_)}</span> <span style='color:{tagc.get(ct, '#64748b')};font-weight:800'>{ct}</span></td>"
+            f"<td style='{mid};padding:4px 5px'>{k:.0f}</td>"
+            f"<td style='background:rgba(22,163,74,{a_p:.2f});{bp}padding:4px 5px;border-radius:0 6px 6px 0'><b>{fmt_vol(pv)}</b> "
+            f"<span style='font-size:11px'>{_pct_txt(pp_)}</span> <span style='color:{tagp.get(pt, '#64748b')};font-weight:800'>{pt}</span></td></tr>")
+    out.append("</table><div style='color:#64748b;font-size:11px;margin-top:4px'>% = apni side ki sabse bhari strike ke mukable (Call aur Put ka alag-alag, sabse bhari = 100%) · "
+               "narangi kinara = 100% wali · baingni = POC · peela = spot (ATM) · LB Long Buildup · SB Short Buildup · SC Short Covering · "
+               "LU Long Unwinding · Volume option chain se (poora din)</div></div>")
     return "".join(out)
+
+
+def poc_engine(df, spot, hist=None, n=12):
+    """🎯 POC Magnet: footprint ke volume se POC + 70% Value Area, spot ki sthiti, POC ka khisakna (migration) aur uska paper-trade plan.
+    Wapas: (info, plans). plans = {"BUY"/"SELL": {ent, sl, tg:[..], rr}} (plans_from_zones jaisa, scoreboard mein track hota hai)."""
+    rows = footprint_ladder(df, spot, n)                              # ascending strike: [strike, call vol, put vol, tag, tag]
+    if len(rows) < 5:
+        return None, {}
+    spot = float(spot)
+    ks = [r[0] for r in rows]
+    tot = [r[1] + r[2] for r in rows]
+    allt = float(sum(tot))
+    if allt <= 0:
+        return None, {}
+    step = min([b - a for a, b in zip(ks, ks[1:]) if b > a] or [50.0])
+    pi = max(range(len(tot)), key=lambda i: tot[i])
+    lo = hi = pi
+    acc = tot[pi]
+    while acc < 0.7 * allt and (lo > 0 or hi < len(ks) - 1):          # chart wale JS jaisa hi Value Area
+        u = tot[hi + 1] if hi < len(ks) - 1 else -1
+        d = tot[lo - 1] if lo > 0 else -1
+        if u >= d:
+            hi += 1
+            acc += tot[hi]
+        else:
+            lo -= 1
+            acc += tot[lo]
+    poc, val, vah = ks[pi], ks[lo], ks[hi]
+    cpoc = max(rows, key=lambda r: r[1])[0]                           # Call ki sabse bhari strike (resistance)
+    ppoc = max(rows, key=lambda r: r[2])[0]                           # Put ki sabse bhari strike (support)
+    tc, tp = sum(r[1] for r in rows), sum(r[2] for r in rows)
+    pcr = tp / tc if tc > 0 else 0.0
+    # POC kitna khisak chuka (history se)
+    mig = 0.0
+    hp = [h for h in (hist or [])]
+    if hp:
+        mig = poc - hp[0][1]
+    mdir = "up" if mig >= step else "down" if mig <= -step else "flat"
+    w = max(vah - val, step)
+    if spot > vah + step * 0.25:
+        pos = "above"
+    elif spot < val - step * 0.25:
+        pos = "below"
+    else:
+        pos = "inside"
+    if pos == "inside":
+        verdict = (f"Value Area ke andar: range ka din. POC {poc:,.0f} magnet jaisa kaam karega. "
+                   f"VAH {vah:,.0f} ke paas bechna, VAL {val:,.0f} ke paas kharidna theek rehta hai (target POC).")
+    elif pos == "above":
+        verdict = (f"Spot VA ke upar, POC bhi upar khisak raha ({mig:+.0f}): tezi ko sweekriti mili, VAH {vah:,.0f} tak pullback par kharidari." if mdir == "up"
+                   else f"Spot VA ke upar par POC saath nahi aaya: wapas POC {poc:,.0f} tak laut-ne ka chance (fade).")
+    else:
+        verdict = (f"Spot VA ke neeche, POC bhi neeche khisak raha ({mig:+.0f}): mandi ko sweekriti mili, VAL {val:,.0f} tak uchhaal par bikwali." if mdir == "down"
+                   else f"Spot VA ke neeche par POC saath nahi aaya: wapas POC {poc:,.0f} tak uchhalne ka chance (fade).")
+    # ---- paper-trade plan ----
+    buf = max(spot * 0.0005, 8.0)
+    plans = {}
+
+    def mk(side, ent, sl, tg):
+        risk = abs(ent - sl)
+        if risk <= 0 or (side == "BUY" and not (tg > ent > sl)) or (side == "SELL" and not (tg < ent < sl)):
+            return None
+        rr = abs(tg - ent) / risk
+        return {"ent": round(ent, 2), "sl": round(sl, 2), "tg": [round(tg, 2)], "rr": rr} if rr >= 1.0 else None
+
+    risk_pts = max(buf * 2, 0.25 * w)
+    if pos == "inside":                                               # range: VAH par SELL, VAL par BUY, dono ka target POC (intezaar wale plan)
+        pl = mk("SELL", max(vah, spot), max(vah, spot) + risk_pts, poc)
+        if pl:
+            plans["SELL"] = pl
+        pl = mk("BUY", min(val, spot), min(val, spot) - risk_pts, poc)
+        if pl:
+            plans["BUY"] = pl
+    elif pos == "above":
+        if mdir == "up":
+            pl = mk("BUY", min(vah, spot), min(vah, spot) - risk_pts, spot + 0.5 * w + risk_pts)
+        else:
+            pl = mk("SELL", max(spot, vah), max(spot, vah) + risk_pts, poc)
+        if pl:
+            plans["BUY" if mdir == "up" else "SELL"] = pl
+    else:
+        if mdir == "down":
+            pl = mk("SELL", max(val, spot), max(val, spot) + risk_pts, spot - 0.5 * w - risk_pts)
+        else:
+            pl = mk("BUY", min(spot, val), min(spot, val) - risk_pts, poc)
+        if pl:
+            plans["SELL" if mdir == "down" else "BUY"] = pl
+    info = {"poc": poc, "val": val, "vah": vah, "cpoc": cpoc, "ppoc": ppoc, "pcr": pcr, "mig": mig, "mdir": mdir, "pos": pos,
+            "verdict": verdict, "dist": spot - poc, "path": [h[1] for h in (hist or [])][-8:], "plans": plans, "step": step}
+    return info, plans
+
+
+def poc_chart_zones(info, spot):
+    """🎯 POC chart view ke level: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer."""
+    if not info:
+        return [], ""
+    st_ = float(info["step"])
+    pad = st_ * 0.08
+    zs = []
+    zs.append({"name": "POC VA", "sup": False, "full": (info["val"], info["vah"]), "s": 0, "color": "#7c3aed", "alpha": 0.07,
+               "lab": f"🎯 Value Area {info['val']:,.0f} – {info['vah']:,.0f} (70% volume)"})
+    zs.append({"name": "POC", "sup": info["poc"] > float(spot), "full": (info["poc"] - pad, info["poc"] + pad), "s": 5, "color": "#6d28d9", "alpha": 0.35,
+               "lab": f"🎯 POC {info['poc']:,.0f} · spot se {info['dist']:+.0f} pt · POC {({'up': '▲ upar', 'down': '▼ neeche', 'flat': 'sthir'})[info['mdir']]}"})
+    if info["cpoc"] != info["poc"]:
+        zs.append({"name": "Call POC", "sup": True, "full": (info["cpoc"] - pad, info["cpoc"] + pad), "s": 3, "color": "#dc2626", "alpha": 0.25,
+                   "lab": f"🎯 Call POC {info['cpoc']:,.0f} · resistance"})
+    if info["ppoc"] != info["poc"]:
+        zs.append({"name": "Put POC", "sup": False, "full": (info["ppoc"] - pad, info["ppoc"] + pad), "s": 3, "color": "#16a34a", "alpha": 0.25,
+                   "lab": f"🎯 Put POC {info['ppoc']:,.0f} · support"})
+    for i_, (sd, pl) in enumerate(sorted(info["plans"].items())):
+        up = sd == "BUY"
+        zs.append({"name": f"POC {sd}", "sup": not up, "full": (pl["ent"] - pad, pl["ent"] + pad), "s": 9, "color": "#15803d" if up else "#b91c1c",
+                   "alpha": 0.30, "arrow": "up" if up else "down", "to": pl["tg"][0], "sl": pl["sl"], "slot": i_,
+                   "lab": f"🎯 POC {sd} · एंट्री {pl['ent']:.0f} · SL {pl['sl']:.0f} · T {pl['tg'][0]:.0f} · 1:{pl['rr']:.1f}"})
+    pn = {"above": "VA ke upar", "below": "VA ke neeche", "inside": "VA ke andar"}[info["pos"]]
+    return zs, f"🎯 POC {info['poc']:,.0f} · VA {info['val']:,.0f}-{info['vah']:,.0f} · {pn}"
+
+
+def poc_panel_html(info, spot):
+    if not info:
+        return ""
+    sp = float(spot)
+    pc = {"above": "#15803d", "below": "#b91c1c", "inside": "#b45309"}[info["pos"]]
+    pn = {"above": "VA ke UPAR", "below": "VA ke NEECHE", "inside": "VA ke ANDAR"}[info["pos"]]
+    ar = {"up": "▲ upar khisak raha", "down": "▼ neeche khisak raha", "flat": "▬ sthir"}[info["mdir"]]
+    path = " → ".join(f"{x:,.0f}" for x in info["path"][-6:]) if len(info["path"]) >= 2 else ""
+    w = max(info["vah"] - info["val"], 1.0)
+    pos_pct = min(max((sp - info["val"]) / w * 100, -15), 115)                      # VA patti par spot ki jagah
+    poc_pct = (info["poc"] - info["val"]) / w * 100
+    bar = ("<div style='position:relative;height:14px;margin:8px 6px 14px;border-radius:7px;background:#ede9fe'>"
+           f"<div style='position:absolute;left:{poc_pct:.0f}%;top:-3px;width:3px;height:20px;background:#7c3aed'></div>"
+           f"<div style='position:absolute;left:calc({pos_pct:.0f}% - 6px);top:0;width:12px;height:14px;border-radius:50%;background:#f59e0b;border:2px solid #fff'></div>"
+           f"<div style='position:absolute;left:0;top:16px;font-size:10px;color:#64748b'>VAL {info['val']:,.0f}</div>"
+           f"<div style='position:absolute;right:0;top:16px;font-size:10px;color:#64748b'>VAH {info['vah']:,.0f}</div></div>")
+    pl = info["plans"]
+    plan_txt = "".join(
+        f"<div>{'🟢 BUY' if sd == 'BUY' else '🔴 SELL'} · एंट्री {p['ent']:,.0f} · SL {p['sl']:,.0f} · टारगेट {p['tg'][0]:,.0f} · RR {p['rr']:.1f}</div>"
+        for sd, p in pl.items()) or "<div style='color:#64748b'>Abhi plan nahi (RR 1 se kam ya jagah saaf nahi).</div>"
+    return ("<div style='margin-top:8px;padding:8px;border:1px solid #c4b5fd;border-radius:10px;font-size:13px;line-height:1.5'>"
+            f"<div style='font-weight:800;font-size:14px'>🎯 POC Magnet <span style='color:#6d28d9'>POC {info['poc']:,.0f}</span> · "
+            f"<span style='color:{pc}'>{pn}</span></div>{bar}"
+            f"<div>Spot POC se <b>{info['dist']:+.0f}</b> pts door · POC {ar}"
+            + (f" <span style='color:#64748b'>({path})</span>" if path else "") + "</div>"
+            f"<div>Call POC (resistance) <b>{info['cpoc']:,.0f}</b> · Put POC (support) <b>{info['ppoc']:,.0f}</b> · Put÷Call volume <b>{info['pcr']:.2f}</b></div>"
+            f"<div style='margin:4px 0;font-weight:700'>{info['verdict']}</div>{plan_txt}"
+            "<div style='color:#64748b;font-size:11px;margin-top:4px'>Volume option chain se (poora din). Paper trade hai, salah nahi. "
+            "Naya tarika '🎯 POC' scoreboard mein bhi gina jata hai.</div></div>")
 
 
 def scoreboard_html(log, inst="", methods=None):
@@ -5911,7 +6074,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     except Exception as _e:
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
-    _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = _gx = _vr = None
+    _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = _gx = _vr = _pc = None
     _pz = _gz = _dx = _mega = None
     _veer_info, _veer_plans = None, {}
     try:
@@ -5954,6 +6117,13 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                         _all_plans["GEX"] = _gxp
             except Exception as _e5:
                 st.caption(f"GEX view nahi bana: {_e5}")
+            try:                                          # 🎯 POC Magnet chart view
+                _pi_, _pp_ = poc_engine(df, float(spot), list(st.session_state.get(f"_poc_hist_{inst_name}_{expiry_date}", [])))
+                _pcz, _pct = poc_chart_zones(_pi_, float(spot))
+                if _pcz:
+                    _pc = method_chart_data(_liq, _pcz, _pct + f" · {_day:%d %b}", "pc")
+            except Exception as _e8:
+                st.caption(f"POC chart view nahi bana: {_e8}")
             try:                                          # 🦁 VEER: sirf option chain ka gehra hisaab
                 _hk = f"_veer_hist_{inst_name}_{expiry_date}"         # bias ka itihaas (flow ki raftaar / sthirta ke liye)
                 _vh = [] if st.session_state.get("_is_past") else list(st.session_state.get(_hk, []))
@@ -5974,6 +6144,18 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 st.caption(f"VEER view nahi bana: {_e6}")
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
+    _poc_info, _poc_plans = None, {}
+    try:                               # 🎯 POC Magnet
+        _hk2 = f"_poc_hist_{inst_name}_{expiry_date}"
+        _ph = [] if st.session_state.get("_is_past") else list(st.session_state.get(_hk2, []))
+        _poc_info, _poc_plans = poc_engine(df, float(spot), _ph)
+        if _poc_info and not st.session_state.get("_is_past"):
+            _nt = _ist_now()
+            if not _ph or (_nt - _ph[-1][0]).total_seconds() >= 30:           # har ~30 second par ek reading
+                _ph.append((_nt, float(_poc_info["poc"]), float(spot)))
+                st.session_state[_hk2] = _ph[-60:]
+    except Exception as _e7:
+        st.caption(f"POC view nahi bana: {_e7}")
     try:                               # BUY / SELL box: PROB, na ho to Confluence, GEX, Price
         _htmls = {}
         for _k, _lbl in (("Price", _PM[1]), ("PROB", _PM[3]), ("GEX", _PM[5])):
@@ -5998,12 +6180,15 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 _trk[_PM[0]] = _cf
         if _veer_plans:
             _trk["🦁 VEER"] = _veer_plans
+        if _poc_plans:
+            _trk["🎯 POC"] = _poc_plans
         _cd = candles if src == "intraday" else None
         _log = _load_plan_log() if st.session_state.get("_is_past") else track_plans(_trk, spot, _cd, inst_name)
-        _meths = [_PM[1], _PM[3], "🦁 VEER", _PM[5]]          # Price, PROB, VEER, GEX – sab hamesha scoreboard mein
+        _meths = [_PM[1], _PM[3], "🦁 VEER", _PM[5], "🎯 POC"]          # Price, PROB, VEER, GEX – sab hamesha scoreboard mein
         st.markdown(scoreboard_html(_log, inst_name, _meths), unsafe_allow_html=True)
         try:                                                  # VEER / GEX ke niche: strike ladder (bada upar, chota neeche)
             st.markdown(strike_ladder_html(df, spot), unsafe_allow_html=True)
+            st.markdown(poc_panel_html(_poc_info, spot), unsafe_allow_html=True)
         except Exception as _el:
             st.caption(f"Strike ladder nahi bana: {_el}")
     except Exception as _e4:
@@ -6011,7 +6196,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     if not _plan_new:                  # is baar plan nahi bana to purana box hata do (pehle jaisa hi)
         _plan_box.empty()
         st.session_state.pop("_plan_cache", None)
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "gx": _gx, "vr": _vr, "alerts": ana.get("zalerts") or [],
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "gx": _gx, "vr": _vr, "pc": _pc, "alerts": ana.get("zalerts") or [],
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
     if not st.session_state.get("_is_past") and not df.empty:                                          # 💥 Gamma Blast detector
