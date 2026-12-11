@@ -2199,7 +2199,8 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
 
         # Reversal har strike ka: EOR = Strike + Call LTP (Resistance) · EOS = Strike - Put LTP (Support)
         _cl, _pl = float(r["Call LTP"] or 0), float(r["Put LTP"] or 0)
-        _rv = [t_ for t_ in (f"EOR {float(s) + _cl:,.0f}" if _cl > 0 else "", f"EOS {float(s) - _pl:,.0f}" if _pl > 0 else "") if t_]
+        _f = (lambda v_: f"{v_:,.2f}") if kind == "Stock" else (lambda v_: f"{v_:,.0f}")     # stock ka bhav chhota hota hai: paise (decimal) bhi dikhao
+        _rv = [t_ for t_ in (f"EOR {_f(float(s) + _cl)}" if _cl > 0 else "", f"EOS {_f(float(s) - _pl)}" if _pl > 0 else "") if t_]
         rv_html = (f'<div style="font-size:9px;font-weight:700;color:{"#ffffff" if mk else "#334155"}">' + " · ".join(_rv) + '</div>') if _rv else ""
 
         zone_td = ""
