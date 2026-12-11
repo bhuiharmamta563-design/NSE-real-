@@ -2197,6 +2197,11 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         else:
             bg_css = f"background-color:{strike_bg}"
 
+        # Reversal har strike ka: EOR = Strike + Call LTP (Resistance) · EOS = Strike - Put LTP (Support)
+        _cl, _pl = float(r["Call LTP"] or 0), float(r["Put LTP"] or 0)
+        _rv = [t_ for t_ in (f"EOR {float(s) + _cl:,.0f}" if _cl > 0 else "", f"EOS {float(s) - _pl:,.0f}" if _pl > 0 else "") if t_]
+        rv_html = (f'<div style="font-size:9px;font-weight:700;color:{"#ffffff" if mk else "#334155"}">' + " · ".join(_rv) + '</div>') if _rv else ""
+
         zone_td = ""
         if show_summary:
             sbg = "#faf5ff"
@@ -2212,10 +2217,10 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             + into_cell(chg_cell(r["Call OI Chg"], cbg), buildup_tag(r, "Call"))
             + bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red")
             + bar_cell(fmt_vol(r["Call Vol"]), r["Call Vol"] / mx["Call Vol"] * 100, cbg, "rgba(251,146,60,.35)", "to left", "red")
-            + (f'<td style="background:linear-gradient(to bottom,#b91c1c 0 48%,#15803d 52% 100%);font-weight:800;font-size:14px;color:#ffffff">'
+            + into_cell((f'<td style="background:linear-gradient(to bottom,#b91c1c 0 48%,#15803d 52% 100%);font-weight:800;font-size:14px;color:#ffffff">'
                f'<div style="font-size:9px;font-weight:700;color:#fecaca">{mk["top"]}</div>{fs(s)}'
                f'<div style="font-size:9px;font-weight:700;color:#bbf7d0">{mk["bot"]}</div></td>' if (mk and mk.get("both")) else
-               (f'<td style="{bg_css};font-weight:800;font-size:14px;color:#ffffff">' + f'<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][0][0]}</div>{fs(s)}<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][1][0]}</div></td>' if (mk and mk.get("dual")) else f'<td style="{bg_css};font-weight:800;font-size:14px{(";color:" + mk["numfg"]) if mk else ""}">{fs(s)}' + (f'<div style="font-size:9px;font-weight:700;color:{mk["fg"]}">{mk["txt"]}</div>' if mk else '') + '</td>'))
+               (f'<td style="{bg_css};font-weight:800;font-size:14px;color:#ffffff">' + f'<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][0][0]}</div>{fs(s)}<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][1][0]}</div></td>' if (mk and mk.get("dual")) else f'<td style="{bg_css};font-weight:800;font-size:14px{(";color:" + mk["numfg"]) if mk else ""}">{fs(s)}' + (f'<div style="font-size:9px;font-weight:700;color:{mk["fg"]}">{mk["txt"]}</div>' if mk else '') + '</td>')), rv_html)
             + "<!--/strike-->"
             # PUTS: Volume | OI | OI Chg | LTP | IV | Zone  (PCR column hata diya)
             + bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green")
@@ -3987,13 +3992,8 @@ def zone_marks(ana, df, spot, levels_out=None):
         z1 = [e for e in entries if e[3]]
         others = sorted([e for e in entries if not e[3]], key=lambda e: e[0])
         for _, k, tag, _ in z1:
-            rv_txt = ""      # Reversal: Support = strike - Put LTP (EOS) · Resistance = strike + Call LTP (EOR)
-            row_ = d[d["Strike"] == float(k)]
-            col_ = "Put LTP" if word == "SUPPORT" else "Call LTP"
-            if not row_.empty and col_ in row_ and float(row_.iloc[0][col_]) > 0:
-                px_ = float(row_.iloc[0][col_])
-                rv_txt = (f"<br>EOS {float(k) - px_:,.0f}" if word == "SUPPORT" else f"<br>EOR {float(k) + px_:,.0f}")
-            target[fs(k)] = (word + sr_tag.get(word, "") + extra_zone1 + rv_txt, bg)                 # zone 1: SUPPORT / RESISTANCE
+            # Reversal (EOS / EOR) ab option chain table mein har strike par build_table_body se aata hai
+            target[fs(k)] = (word + sr_tag.get(word, "") + extra_zone1, bg)                 # zone 1: SUPPORT / RESISTANCE
         # 75% wale extra strikes option chain mein nahi dikhte: sirf zone 1 (SUPPORT / RESISTANCE)
 
     def _rec_lv(side, val):
