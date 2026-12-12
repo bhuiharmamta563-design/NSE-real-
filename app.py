@@ -1,7 +1,8 @@
 """
 Veer Zone Pro: Indices + Stocks (single file: app.py)
 
-Install : pip install streamlit pandas numpy requests python-dotenv
+Install : pip install -r requirements.txt   (streamlit pandas numpy requests python-dotenv)
+          upstox_feed.py isi folder mein app.py ke saath rakhein (FeedClient, change_pct)
 Run     : streamlit run app.py
 
 Secrets / .env keys:
@@ -12,8 +13,10 @@ Secrets / .env keys:
   TELEGRAM_BOT_TOKEN  = "..."   (alert ke liye, @BotFather se)
   TELEGRAM_CHAT_ID    = "..."   (alert ke liye, aapka chat id)
 """
+import collections
 import hashlib
 import json
+import logging
 import math
 import os
 import tempfile
@@ -26,12 +29,40 @@ from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
-import base64
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from upstox_feed import FeedClient, change_pct
 from dotenv import load_dotenv
+
+
+def today_ist():
+    """Aaj ki date India (IST) mein. date.today() server ke samay (Streamlit Cloud = UTC) par chalta hai,
+    isliye raat 12 se subah 5:30 (IST) ke beech ek din peeche ki date aati thi."""
+    return pd.Timestamp.now(tz="Asia/Kolkata").date()
+
+
+# Chhupi galtiyan: pehle 'except: pass' mein gayab ho jati thi. Ab yahan jama hoti hain, sidebar mein dikhti hain.
+_VLOG = logging.getLogger("veerzone")
+if not hasattr(_VLOG, "veer_buf"):                 # logger poore process mein ek hi hota hai, isliye rerun ke beech bhi bacha rehta hai
+    _VLOG.veer_buf = collections.deque(maxlen=40)
+
+
+def _dbg(where, err):
+    """Dabi hui galti note karo (thread se bhi chalta hai, st.session_state nahi chhoota). Wahi galti baar-baar aaye to ginti badhti hai."""
+    try:
+        t, msg = pd.Timestamp.now(tz="Asia/Kolkata").strftime("%H:%M:%S"), f"{type(err).__name__}: {str(err)[:120]}"
+        buf = _VLOG.veer_buf
+        if buf and buf[-1][1] == where and buf[-1][2] == msg:
+            buf[-1][0], buf[-1][3] = t, buf[-1][3] + 1
+        else:
+            buf.append([t, where, msg, 1])
+    except Exception:                                  # log khud kabhi crash na kare (khud ko dobara bulane se recursion hoga)
+        pass
+
+
+CHART_GAP = 0.10          # zone chart ke upar/niche khali jagah (candle range ka hissa); sidebar slider se badalta hai
+
 
 st.set_page_config(page_title="Veer Zone Pro", layout="wide")
 
@@ -91,8 +122,8 @@ def resolve_stock(symbol):
         if hit:
             cache[symbol] = hit["instrument_key"]
             return cache[symbol]
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("resolve_stock", _hx)
     return None
 
 
@@ -184,7 +215,7 @@ _vix_slot = _top_r.empty()          # India VIX range ka box Nifty LIVE ke side 
 # ---------------- Expiry dates (auto) ----------------
 def nifty_fallback_expiries(n=6):
     """API na chale to Nifty ki weekly expiry (har Mangalwar) khud nikalo. Holiday shift ka check nahi."""
-    out, d = [], date.today()
+    out, d = [], today_ist()
     while len(out) < n:
         if d.weekday() == 1:          # 1 = Tuesday
             out.append(str(d))
@@ -206,7 +237,7 @@ def fetch_expiries(inst_key):
                 data = {}
             if data.get("status") == "success":
                 exp = sorted({i["expiry"] for i in data.get("data", []) if i.get("expiry")})
-                out = [e for e in exp if e >= str(date.today())]
+                out = [e for e in exp if e >= str(today_ist())]
                 if out:
                     return out
                 last_msg = "is instrument ki expiry list khali aayi"
@@ -243,7 +274,7 @@ n_strikes = st.sidebar.slider("ATM ke upar/niche strikes", 5, 30, 10)
 show_summary = st.sidebar.checkbox("Strike ke baad PCR / Zone dikhao", value=False)
 def last_trading_days(n=5):
     """Aaj se shuru karke pichhle n weekdays (holidays ka check nahi)."""
-    out, d = [], date.today()
+    out, d = [], today_ist()
     while len(out) < n:
         if d.weekday() < 5:
             out.append(d)
@@ -251,13 +282,16 @@ def last_trading_days(n=5):
     return out
 
 
-chart_day = date.today()   # historical ab nahi; hamesha aaj ka data
+chart_day = today_ist()   # historical ab nahi; hamesha aaj ka data
 st.session_state.setdefault("past_t", dt_time(11, 0))   # pichhli date ka replay samay (page ke buttons se badalta hai)
 zone_pts = {"supply": 0.0, "demand": 0.0}   # zone ki chaudai: auto (spot ka 0.06%)
 show_vol_zones = st.sidebar.checkbox("📊 Volume zones chart par dikhao", value=True)
 show_oi_zones = st.sidebar.checkbox("📈 OI zones chart par dikhao", value=True)
 show_vi = st.sidebar.checkbox("🎯 Volume + IV Level (chart par)", value=True)
 vi_mode = st.sidebar.radio("Level ki doori", ["Fixed (20-40 / 60-80)", "IV ke hisaab se"], index=0)
+chart_gap_pct = st.sidebar.slider("📐 Chart ke upar/niche khali jagah (%)", 0, 30, 10, step=5,
+                                  help="Zone charts (MILA ZONE, COMBO, MEGA, PROB, GEX...) mein candle ke upar-niche kitni khali jagah rahe. Kam = candle bade dikhengi. Badalne par chart ka zoom reset hota hai.")
+CHART_GAP = chart_gap_pct / 100.0
 fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minute)", value=False)
 pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
@@ -384,28 +418,28 @@ def fetch_option_chain(inst_key, expiry):
             cm, pm = c.get("market_data", {}) or {}, p.get("market_data", {}) or {}
             cg, pg = c.get("option_greeks", {}) or {}, p.get("option_greeks", {}) or {}
             rows.append({
-                "Call Vol": cm.get("volume", 0),
-                "Call OI Chg": cm.get("oi", 0) - cm.get("prev_oi", 0),
-                "Call OI": cm.get("oi", 0),
-                "Call IV": cg.get("iv", 0),
-                "Call LTP": cm.get("ltp", 0),
-                "Call Bid": cm.get("bid_price", 0), "Call Ask": cm.get("ask_price", 0),
-                "Put Bid": pm.get("bid_price", 0), "Put Ask": pm.get("ask_price", 0),
-                "Call BidQty": cm.get("bid_qty", 0), "Call AskQty": cm.get("ask_qty", 0),
-                "Put BidQty": pm.get("bid_qty", 0), "Put AskQty": pm.get("ask_qty", 0),
-                "Call PClose": cm.get("close_price", 0), "Put PClose": pm.get("close_price", 0),
+                "Call Vol": (cm.get("volume") or 0),
+                "Call OI Chg": (cm.get("oi") or 0) - (cm.get("prev_oi") or 0),
+                "Call OI": (cm.get("oi") or 0),
+                "Call IV": (cg.get("iv") or 0),
+                "Call LTP": (cm.get("ltp") or 0),
+                "Call Bid": (cm.get("bid_price") or 0), "Call Ask": (cm.get("ask_price") or 0),
+                "Put Bid": (pm.get("bid_price") or 0), "Put Ask": (pm.get("ask_price") or 0),
+                "Call BidQty": (cm.get("bid_qty") or 0), "Call AskQty": (cm.get("ask_qty") or 0),
+                "Put BidQty": (pm.get("bid_qty") or 0), "Put AskQty": (pm.get("ask_qty") or 0),
+                "Call PClose": (cm.get("close_price") or 0), "Put PClose": (pm.get("close_price") or 0),
                 "Strike": item.get("strike_price"),
                 "Call Key": c.get("instrument_key"),
                 "Put Key": p.get("instrument_key"),
-                "Put LTP": pm.get("ltp", 0),
-                "Put IV": pg.get("iv", 0),
-                "Put OI": pm.get("oi", 0),
-                "Put OI Chg": pm.get("oi", 0) - pm.get("prev_oi", 0),
-                "Put Vol": pm.get("volume", 0),
-                "Call Delta": cg.get("delta", 0) or 0, "Put Delta": pg.get("delta", 0) or 0,
-                "Call Gamma": cg.get("gamma", 0) or 0, "Put Gamma": pg.get("gamma", 0) or 0,
-                "Call Vega": cg.get("vega", 0) or 0, "Put Vega": pg.get("vega", 0) or 0,
-                "Call Theta": cg.get("theta", 0) or 0, "Put Theta": pg.get("theta", 0) or 0,
+                "Put LTP": (pm.get("ltp") or 0),
+                "Put IV": (pg.get("iv") or 0),
+                "Put OI": (pm.get("oi") or 0),
+                "Put OI Chg": (pm.get("oi") or 0) - (pm.get("prev_oi") or 0),
+                "Put Vol": (pm.get("volume") or 0),
+                "Call Delta": (cg.get("delta") or 0) or 0, "Put Delta": (pg.get("delta") or 0) or 0,
+                "Call Gamma": (cg.get("gamma") or 0) or 0, "Put Gamma": (pg.get("gamma") or 0) or 0,
+                "Call Vega": (cg.get("vega") or 0) or 0, "Put Vega": (pg.get("vega") or 0) or 0,
+                "Call Theta": (cg.get("theta") or 0) or 0, "Put Theta": (pg.get("theta") or 0) or 0,
             })
         return fill_greeks(pd.DataFrame(rows), spot, expiry), spot
     except Exception as e:
@@ -685,8 +719,8 @@ def liquidity_extras(df, spot, ana, book=None, day_hi=None, day_lo=None):
             "up": min(up, key=lambda q: float(q["strike"])) if up else None,
             "down": max(dn, key=lambda q: float(q["strike"])) if dn else None,
         }
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("liquidity_extras", _hx)
     return ana
 
 
@@ -801,8 +835,8 @@ def footprint_sets(df, spot, hist, now, past=False):
             if wdf is not None:
                 out[f"fp{m}"] = footprint_ladder(df, spot, vol_df=wdf)
                 out["fpm"][str(m)] = am
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("footprint_sets", _hx)
     return out
 
 
@@ -931,7 +965,7 @@ def day_5m_candles(candles, src):
     if c is None or c.empty or src != "intraday":
         c = pd.DataFrame()
         for d_ in last_trading_days(6):
-            if d_ == date.today():
+            if d_ == today_ist():
                 continue
             c, _s, _e = fetch_candles_for_day(inst_key, d_)
             if not c.empty:
@@ -1031,12 +1065,14 @@ def method_chart_data(base, zones, title, key, adv=None, plans=None):
             a2, b2 = z["tight"]
             levels.append({"lo": float(a2), "hi": float(b2), "color": col, "lab": f"{z['name']} tight  {num(a2)}-{num(b2)}", "always": 1})
     levels.sort(key=lambda x: -x["hi"])
-    # paas wale zone default view mein; door wale upar / niche ki list mein
-    near = [x for x in levels if x["lo"] <= dhi + rng * 0.8 and x["hi"] >= dlo - rng * 0.8]
-    lo = min([dlo] + [x["lo"] for x in near]) - rng * 0.18
-    hi = max([dhi] + [x["hi"] for x in near]) + rng * 0.22
+    # paas wale zone default view mein; door wale upar / niche ki list mein ('Sab' dabane par poore dikhte hain)
+    # pehle 0.8*rng door tak ke zone khinch lete the + 0.18 / 0.22 khali padding -> candle chart ke ek kone mein dab jaati thi.
+    reach = rng * 0.35                                         # candle range se itna hi door tak ke zone default view mein
+    near = [x for x in levels if x["lo"] <= dhi + reach and x["hi"] >= dlo - reach]
+    lo = min([dlo] + [max(x["lo"], dlo - reach) for x in near]) - rng * CHART_GAP     # chaude zone ko bhi reach par kaat do
+    hi = max([dhi] + [min(x["hi"], dhi + reach) for x in near]) + rng * CHART_GAP
     out = dict(base)
-    out.update(sig=f"{base['sig']}|{key}", lo=lo, hi=hi,
+    out.update(sig=f"{base['sig']}|{key}|g{int(round(CHART_GAP * 100))}", lo=lo, hi=hi,   # g.. : gap badalne / naya code aane par purana saved zoom chhod do
                flo=min([lo] + [x["lo"] - rng * 0.2 for x in levels]), fhi=max([hi] + [x["hi"] + rng * 0.2 for x in levels]),
                lq={"title": title, "bands": [], "sweeps": [], "levels": levels, "dhi": dhi, "dlo": dlo})
     if plans is not None:
@@ -1118,7 +1154,7 @@ def build_combo(df, spot, ana, n_strikes, c5, hist=None, extra=None, total=5, mi
     if c5 is None or c5.empty:
         return []
     day = c5["time"].iloc[-1].date()
-    p0 = prev_close_for(day) if day == date.today() else float(spot)   # market band: agle din ke level
+    p0 = prev_close_for(day) if day == today_ist() else float(spot)   # market band: agle din ke level
     areas = liquidity_areas(c5.reset_index(drop=True), float(spot), max(float(spot) * 0.0006, 0.05), keep=1)
     ana["m2"] = method2_zones(p0, float(spot), atm_iv(df, float(spot))) if p0 else []
     zones = combo_zones(float(spot), ana.get("vi") or volume_iv_levels(df, spot, vi_mode.startswith("IV")),
@@ -1403,21 +1439,21 @@ def deep_sources(df, spot, ana, n_strikes, wk=None, day=None):
     try:                                                              # PIN = max pain
         mp = float(str(ana.get("max_pain")).replace(",", ""))
         extra.append(pts("PIN", mp)); info["pin"] = mp
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("deep_sources", _hx)
     try:                                                              # OIΔ: sabse zyada naya Call OI (resistance) / Put OI (support)
         if d["Call OI Chg"].max() > 0:
             extra.append(pts("OIΔ", d.loc[d["Call OI Chg"].idxmax(), "Strike"]))
         if d["Put OI Chg"].max() > 0:
             extra.append(pts("OIΔ", d.loc[d["Put OI Chg"].idxmax(), "Strike"]))
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("deep_sources", _hx)
     try:                                                              # IVx: sabse zyada IV wala strike
         iv = iv_max_info(df, spot, n_strikes)
         if iv:
             extra.append(pts("IVx", iv["strike"]))
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("deep_sources", _hx)
     try:                                                              # PCR: strike-wise Put/Call OI (sabse zyada = support, sabse kam = resistance)
         ai = int((d["Strike"] - spot).abs().idxmin())
         v = d.iloc[max(ai - n_strikes, 0): ai + n_strikes + 1]
@@ -1428,15 +1464,15 @@ def deep_sources(df, spot, ana, n_strikes, wk=None, day=None):
             pc = v["Put OI"] / v["Call OI"]
             extra.append(pts("PCR", v.loc[pc.idxmax(), "Strike"]))
             extra.append(pts("PCR", v.loc[pc.idxmin(), "Strike"]))
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("deep_sources", _hx)
     try:                                                              # Gamma flip
         fl = gamma_profile(df, spot)
         if fl[0]:
             extra.append(pts("FLIP", fl[0]))
         info["gnet"] = fl[1]
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("deep_sources", _hx)
     if wk:                                                            # वीकली range
         extra += [pts("WK", wk[0]), pts("WK", wk[1])]
     if day:                                                           # 1 दिन range
@@ -1444,8 +1480,8 @@ def deep_sources(df, spot, ana, n_strikes, wk=None, day=None):
     q = None
     try:
         q = atm_straddle(df, spot)
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("deep_sources", _hx)
     info.update(pcr=ana.get("pcr"), theta=(q or {}).get("theta"), vega=(q or {}).get("vega"))
     return extra, info
 
@@ -1454,8 +1490,8 @@ def deep_title(info, n_src):
     bits = [f"DEEP · {n_src} tarike"]
     try:
         bits.append(f"PCR {float(info['pcr']):.2f}")
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("deep_title", _hx)
     if info.get("pin"):
         bits.append(f"Pin {info['pin']:.0f}")
     if info.get("gnet"):
@@ -1652,7 +1688,7 @@ def run_zone_alerts(ana, spot, c5):
     ana["zalerts"] = []
     if c5 is None or c5.empty or c5["time"].iloc[-1].date() != chart_day:
         return []
-    if chart_day == date.today():
+    if chart_day == today_ist():
         now = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
         if not dt_time(9, 15) <= now.time() <= dt_time(15, 35):
             return []
@@ -1887,7 +1923,7 @@ def trading_days_to(expiry):
     """Aaj (agar weekday) se expiry tak ke trading din, kam se kam 1."""
     try:
         e = pd.Timestamp(str(expiry)).date() + timedelta(days=1)
-        return max(1, int(np.busday_count(date.today(), e)))
+        return max(1, int(np.busday_count(today_ist(), e)))
     except Exception:
         return 1
 
@@ -4166,7 +4202,7 @@ def fetch_candles(inst_key):
         if not c.empty:
             return c, "intraday", ""
         err = "Intraday: " + why(r)
-        to, frm = date.today(), date.today() - timedelta(days=7)
+        to, frm = today_ist(), today_ist() - timedelta(days=7)
         r = requests.get(f"https://api.upstox.com/v2/historical-candle/{key}/30minute/{to}/{frm}", headers=HEADERS, timeout=20).json()
         c = parse(r)
         if not c.empty:
@@ -4189,7 +4225,7 @@ def day_open():
     if st.session_state.get(key):
         return st.session_state[key]
     try:
-        if chart_day == date.today():
+        if chart_day == today_ist():
             c_, src_, _ = fetch_candles(inst_key)
             c = day_5m_candles(c_, src_)
             keep = src_ == "intraday"
@@ -4427,7 +4463,7 @@ def erev_touch_count(c, level, step):
 
 def erev_day_candles():
     try:
-        if chart_day != date.today():
+        if chart_day != today_ist():
             c = fetch_candles_for_day(inst_key, chart_day)[0]
             return c[c["time"].dt.time <= cur_past_t()] if not c.empty else c
         c, src, _ = fetch_candles(inst_key)
@@ -4454,7 +4490,7 @@ def erev_checks(d, spot, step, sup, res, eos, eor):
     """E-Reversal guide ke 3 niyam: unwinding, first touch, agli strike ka OI badlav filter.
     Wapas: {"EOS": [(naam, ok, text), ...], "EOR": [...]}  ok = True / False / None (pata nahi)."""
     ist = pd.Timestamp.now(tz="Asia/Kolkata")
-    past = chart_day != date.today()
+    past = chart_day != today_ist()
     market = ist.weekday() < 5 and dt_time(9, 15) <= ist.time() <= dt_time(15, 30)
     candles = erev_day_candles()
     out = {}
@@ -4596,8 +4632,8 @@ def coa_panel(df, spot, lv, wkr=None):
         now_ = pd.Timestamp.now(tz="Asia/Kolkata")
         if str(expiry_date) == str(now_.date()) and (now_.hour, now_.minute) >= (13, 30):
             risks.append("Expiry ka aakhri 2 ghanta (1:30 ke baad): Gamma spike aur short covering, data tezi se badalta hai. Naya trade avoid.")
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("coa_panel", _hx)
     _lo_, _hi_ = (min(EOS, EOR), max(EOS, EOR))
     if _lo_ + step * 0.3 < spot < _hi_ - step * 0.3 and not any(abs(spot - v_) <= step * 0.3 for _, v_, _ in lines):
         risks.append("Mid-range entry (sabse badi galti): spot EOS aur EOR ke beech mein hai. Yahan FOMO mein trade na lein, SL chhota aur target door hota hai.")
@@ -4807,7 +4843,7 @@ def day_range_now(spot):
 
 def weekly_range_alert(q, spot, ana=None):
     """Spot वीकली रेंज ke upar/neeche ke hisse ke paas aaye ya bahar nikle to ek baar bolo (mute ho to chup)."""
-    if not q or chart_day != date.today():
+    if not q or chart_day != today_ist():
         return
     lo, hi = float(q["lo"]), float(q["hi"])
     if hi <= lo:
@@ -4838,8 +4874,8 @@ def weekly_range_alert(q, spot, ana=None):
         return
     try:
         st.toast("📣 " + msg)
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("weekly_range_alert", _hx)
     tg_alert(f"{inst_name}: {msg}")
 
 
@@ -4867,7 +4903,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     try:
         _hist = st.session_state.setdefault("wall_hist", {})
         _wkey = f"{inst_name}|{expiry_date}|{chart_day}"
-        _hist[_wkey] = wall_shift(atm_window(df, spot, n), _hist.get(_wkey, {}), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}" if chart_day == date.today() else f"{cur_past_t():%H:%M}")
+        _hist[_wkey] = wall_shift(atm_window(df, spot, n), _hist.get(_wkey, {}), f"{pd.Timestamp.now(tz='Asia/Kolkata'):%H:%M}" if chart_day == today_ist() else f"{cur_past_t():%H:%M}")
         ana["walls"] = _hist[_wkey]
         _wall_bar = wall_bar_html(_hist[_wkey])
     except Exception as _e:
@@ -4926,7 +4962,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
 
 
 def _ist_now():
-    return pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
+    return ist_now()                       # ek hi jagah (upar wala ist_now) se India ka samay
 
 
 
@@ -5417,8 +5453,8 @@ def veer_engine(df, spot, expiry, dte=1.0, book=None, hist=None):
                 rng.update(e16=q(0.16), e50=q(0.50), e84=q(0.84), mode=float(km[int(np.argmax(pdf_))]),
                            p_up=float(1 - np.interp(spot, km, cdf)))
                 rng["cdf"] = (km, cdf)
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("veer_engine", _hx)
     info["rng"] = {k_: v_ for k_, v_ in rng.items() if k_ != "cdf"}
 
     def p_exp(level, above_):
@@ -5908,8 +5944,8 @@ def poc_pro_apply(info, df, spot, ana=None, gxi=None, vri=None, n=12):
     mp = None
     try:
         mp = float(str((ana or {}).get("max_pain")).replace(",", ""))
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("poc_pro_apply", _hx)
     pcr_oi = float(poi.sum() / coi.sum()) if coi.sum() > 0 else 0.0
     tc, tp = float(np.clip(cch, 0, None).sum()), float(np.clip(pch, 0, None).sum())
     net_chg = float((pch.sum() - cch.sum()) / (abs(pch.sum()) + abs(cch.sum()))) if (abs(pch.sum()) + abs(cch.sum())) > 0 else 0.0
@@ -5920,8 +5956,8 @@ def poc_pro_apply(info, df, spot, ana=None, gxi=None, vri=None, n=12):
     stg = None
     try:
         stg = atm_straddle(d, spot)
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("poc_pro_apply", _hx)
     bull = {"CE": {"LB": 1, "SC": 1, "SB": -1, "LU": -1}, "PE": {"LB": -1, "SC": -1, "SB": 1, "LU": 1}}
     rows = footprint_ladder(df, spot, n)
     bt = [bull["CE"].get(r[3], 0) + bull["PE"].get(r[4], 0) for r in rows]
@@ -6005,8 +6041,8 @@ def _pv_save(s):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(s, f, ensure_ascii=False)
         os.replace(tmp, PV_STORE)
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("_pv_save", _hx)
 
 
 def _pv_va(prof):
@@ -6472,8 +6508,8 @@ def poc_adv_score(info, spot):
         try:
             if lv is not None and abs(float(lv) - poc) <= tol:
                 near.append(nm)
-        except Exception:
-            pass
+        except Exception as _hx:
+            _dbg("poc_adv_score", _hx)
     nlv = len(near)
     # ---- conviction ----
     conv = 15.0 + min(abs(val_), 60.0) / 60.0 * 30.0 + min(nlv, 5) / 5.0 * 25.0
@@ -6607,8 +6643,8 @@ def pv_chart_zones(info, spot, c5=None, df=None):
     iv_ = 0.0
     try:
         iv_ = atm_iv(df, spot) if df is not None else 0.0
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("pv_chart_zones", _hx)
     nw_ = _ist_now()
     mleft = 15 * 60 + 30 - (nw_.hour * 60 + nw_.minute)
     td_ = max(mleft, 5) / 375.0 if 0 < mleft < 375 else 1.0           # aaj bacha hua samay (market band ho to poora agla din)
@@ -6880,7 +6916,7 @@ def adv_backtest(df, step, days):
     """Pichhle dinon mein 9:30 ke data se EOS/EOR banao aur dekho pehla touch palta ya toota. Sirf abhi wali expiry."""
     rules = [("Target bada", step * 0.6, step * 0.4), ("Barabar", step * 0.5, step * 0.5)]
     res = {r[0]: {"target": 0, "stop": 0, "open": 0} for r in rules}
-    used, day = 0, date.today()
+    used, day = 0, today_ist()
     bar = st.progress(0.0, text="Purana data la raha hoon...")
     for tries in range(days * 2):
         if used >= days:
@@ -7115,7 +7151,7 @@ def render_advanced(df, spot, expiry):
         d = df.sort_values("Strike").reset_index(drop=True)
         step = float(d["Strike"].astype(float).diff().dropna().min() or 50.0)
         spot = float(spot)
-        today = date.today()
+        today = today_ist()
         hist30 = fetch_hist_range(inst_key, "30minute", today - timedelta(days=12), today)
         daily = fetch_hist_range(inst_key, "day", today - timedelta(days=400), today)
         five = fetch_hist_range(inst_key, "1minute", today - timedelta(days=7), today)
@@ -7203,20 +7239,20 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     try:
         _q = atm_straddle(df, spot)
         pass                                                          # ATM straddle strip hata diya
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("render_charts", _hx)
     _dr = None
     try:
         _dr = day_range_now(spot)
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("render_charts", _hx)
     try:
         weekly_range_alert(_q, spot, ana)
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("render_charts", _hx)
     mode = "price"          # mode aur timeframe ab chart ke toolbar (Price / OI / Vol / OB, 1m / 5m / 15m) se badalte hain
     tf = 5                  # zone test ke liye default timeframe
-    is_hist = chart_day != date.today()
+    is_hist = chart_day != today_ist()
     if is_hist:
         candles, src, err = fetch_candles_for_day(inst_key, chart_day)
         if not candles.empty:
@@ -7284,8 +7320,8 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 for z in (ana.get("zones") or [])]
         if _pz_:
             _all_plans["Price"] = plans_from_zones(_pz_, spot)
-    except Exception:
-        pass
+    except Exception as _hx:
+        _dbg("render_charts", _hx)
     components.html(zoom_shell_html("price", "-main"), height=height, scrolling=True)
     # mode sirf tab bhejें jab badle, warna page refresh par chart apne aap price mode mein wapas chala jata
     _prev_mode = st.session_state.get("_cmode")
@@ -7307,7 +7343,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             # M1 Premium view hata diya (COMBO / MEGA ke hisaab mein M1 ab bhi shamil hai)
             _c5 = day_5m_candles(candles, src)
             _day = _c5["time"].iloc[-1].date()
-            _p0 = prev_close_for(_day) if _day == date.today() else float(spot)   # market band: agle din ke level
+            _p0 = prev_close_for(_day) if _day == today_ist() else float(spot)   # market band: agle din ke level
             _iv = atm_iv(df, float(spot))
             # M2 IV view hata diya (COMBO / MEGA ke hisaab mein M2 ab bhi shamil hai)
             _combo = ana.get("combo")
@@ -7335,7 +7371,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 st.caption(f"PROB view nahi bana: {_e2}")
             try:                                          # 🧩 MILA ZONE: saare tarike ek chart par
                 _stp = float(df["Strike"].astype(float).sort_values().diff().dropna().min() or 50.0)
-                _h30 = fetch_hist_range(inst_key, "30minute", date.today() - timedelta(days=12), date.today())
+                _h30 = fetch_hist_range(inst_key, "30minute", today_ist() - timedelta(days=12), today_ist())
                 _azz = adv_chart_zones(df, float(spot), _stp, _h30)
                 if _azz:
                     _az = method_chart_data(_liq, _azz, f"🧩 MILA ZONE · 5 mein se kitne mile · {_day:%d %b}", "az")
@@ -7439,9 +7475,9 @@ def cur_past_t():
 
 
 def _shift_past(delta):
-    base = datetime.combine(date.today(), cur_past_t()) + timedelta(minutes=delta)
-    lo_ = datetime.combine(date.today(), dt_time(9, 15))
-    hi_ = datetime.combine(date.today(), dt_time(15, 30))
+    base = datetime.combine(today_ist(), cur_past_t()) + timedelta(minutes=delta)
+    lo_ = datetime.combine(today_ist(), dt_time(9, 15))
+    hi_ = datetime.combine(today_ist(), dt_time(15, 30))
     st.session_state["past_t"] = min(max(base, lo_), hi_).time()
 
 
@@ -7586,8 +7622,8 @@ def _shift_bridge_cb():
         try:
             hh, mm = parts[1].split(":")[:2]
             st.session_state["shift_time"] = dt_time(int(hh), int(mm))
-        except Exception:
-            pass
+        except Exception as _hx:
+            _dbg("_shift_bridge_cb", _hx)
         _run_shift()
     elif parts[0] == "clear":
         _clear_shift()
@@ -7600,10 +7636,12 @@ FEED_NIFTY_KEY = "NSE_INDEX|Nifty 50"
 def get_nifty_feed_v2():
     """Ek hi WebSocket connection (app ke saath). Authorize URL analytics token (ya access token) se."""
     try:
-        tok = st.secrets.get("UPSTOX_ANALYTICS_TOKEN") or ACCESS_TOKEN
-    except Exception:
-        tok = ACCESS_TOKEN
-    src = "analytics token" if (st.secrets.get("UPSTOX_ANALYTICS_TOKEN") if _has_secret("UPSTOX_ANALYTICS_TOKEN") else None) else "access token"
+        an_tok = str(st.secrets.get("UPSTOX_ANALYTICS_TOKEN") or "").strip()
+    except Exception:                                   # secrets.toml hi na ho (sirf .env)
+        an_tok = ""
+    an_tok = an_tok or os.getenv("UPSTOX_ANALYTICS_TOKEN", "").strip()
+    tok = an_tok or ACCESS_TOKEN
+    src = "analytics token" if an_tok else "access token"
     resp = requests.get("https://api.upstox.com/v3/feed/market-data-feed/authorize",
                         headers={"Authorization": f"Bearer {tok}", "Accept": "application/json"}, timeout=15)
     try:
@@ -7871,10 +7909,6 @@ def day_rec_state():
     return {"lock": threading.Lock(), "last": {}}
 
 
-def ist_now():
-    return datetime.utcnow() + timedelta(hours=5, minutes=30)     # server UTC par ho tab bhi India ka samay
-
-
 def day_rec_dir():
     d = os.path.join(tempfile.gettempdir(), "veer_day_data")
     os.makedirs(d, exist_ok=True)
@@ -8090,7 +8124,7 @@ def straddle_history(ce_key, pe_key):
         ce, pe = ce[["time", "c"]], pe[["time", "c"]]
     else:
         for back in range(1, 8):
-            day = str(date.today() - timedelta(days=back))
+            day = str(today_ist() - timedelta(days=back))
             ce, pe = fetch_option_day(ce_key, day), fetch_option_day(pe_key, day)
             if ce is not None and pe is not None:
                 ce = ce[["time", "close"]].rename(columns={"close": "c"})
@@ -8132,7 +8166,7 @@ def oi_day_history(keys):
         got = dict(ex.map(today_one, keys))
         if all(v is None for v in got.values()):
             for back in range(1, 8):
-                day = str(date.today() - timedelta(days=back))
+                day = str(today_ist() - timedelta(days=back))
                 got = dict(ex.map(lambda k: day_one(k, day), keys))
                 if any(v is not None for v in got.values()):
                     break
@@ -8206,7 +8240,7 @@ def render_vol_surface():
     with st.expander("🌋 Vol Surface (strike x expiry ka IV, 3D)"):
         if not st.checkbox("Vol Surface chalu karein", key="vol_surface_on"):
             return
-        today_ = str(date.today())
+        today_ = str(today_ist())
         exps = tuple([e for e in expiry_options if str(e) >= today_][:5])
         t = vol_surface_data(inst_key, exps)
         if t is None or len(t) < 2:
@@ -8269,9 +8303,9 @@ def render_extra_charts(df, spot):
 
 def render_page():
     df, spot = fetch_option_chain(inst_key, expiry_date)
-    if not df.empty and chart_day == date.today():
+    if not df.empty and chart_day == today_ist():
         df, _ov_msg = live_option_overlay(df, spot, n_strikes)   # message ab screen par nahi dikhta
-    is_past = chart_day != date.today()
+    is_past = chart_day != today_ist()
     st.session_state["_is_past"] = is_past
     if is_past and st.session_state.get("play_on"):
         _advance_play()
@@ -8345,8 +8379,8 @@ def render_page():
             st.session_state["oc_levels"] = {"inst": inst_name, "exp": expiry_date,
                                              "sup": float(_dem[0]["strike"]) if _dem else None,
                                              "res": float(_sup[0]["strike"]) if _sup else None}
-        except Exception:
-            pass
+        except Exception as _hx:
+            _dbg("render_page", _hx)
         st.session_state["zone_prev"] = {
             "inst": inst_name, "exp": expiry_date,
             "z": {f"{b_}_{sd}": ana["zone_sets"][b_][sd][0]["strike"]
@@ -8509,7 +8543,7 @@ def trend_from_swings(sh, sl):
 @st.cache_data(ttl=300, show_spinner=False)
 def structure_trend(inst_key, tf_pick, months):
     """Chune hue timeframe aur range ke liye trend. Returns dict ya None."""
-    today = date.today()
+    today = today_ist()
     start = today - timedelta(days=31 * months + 5)
     if tf_pick == "1 घंटा":
         m = fetch_hist_range(inst_key, "30minute", start, today)
@@ -8532,7 +8566,7 @@ def structure_trend(inst_key, tf_pick, months):
 @st.cache_data(ttl=600, show_spinner=False)
 def structure_events_df(inst_key, months):
     """1 दिन aur 1 घंटा ke SH/SL, BOS, CHoCH events ek table mein (latest pehle)."""
-    today = date.today()
+    today = today_ist()
     start = today - timedelta(days=31 * months + 5)
     out = []
     d = fetch_hist_range(inst_key, "day", start, today)
@@ -8583,7 +8617,7 @@ def structure_chart_sets_cached(inst_key_, months, sw_on, bos_on):
 
 def structure_chart_sets(months, sw_on, bos_on):
     """1D (key 1440) aur 1H (key 60) ka structure data, same chart ke liye."""
-    today = date.today()
+    today = today_ist()
     start = today - timedelta(days=31 * months + 5)
     out_p, out_v = {}, {}
     d = fetch_hist_range(inst_key, "day", start, today)
@@ -8775,5 +8809,15 @@ st.text_input("shift_bridge", key="shift_bridge", label_visibility="collapsed", 
 components.html(ANTI_SHAKE_JS, height=0)
 
 
-
-
+# Chhupi galtiyan (pehle chup-chaap dab jaati thi): sirf dekhne ke liye, ginti = kitni baar aayi
+with st.sidebar.expander("🛠 Chhupi galtiyan (debug)"):
+    _hid = list(getattr(_VLOG, "veer_buf", []))
+    if not _hid:
+        st.caption("Abhi koi chhupi galti nahi mili ✅")
+    else:
+        st.caption(f"{len(_hid)} alag galti, nayi sabse upar. Baar-baar aaye to ×ginti badhti hai.")
+        for _t, _w, _m, _n in reversed(_hid[-15:]):
+            st.text(f"{_t}  {_w}" + (f"  ×{_n}" if _n > 1 else "") + f"\n   {_m}")
+        if st.button("Saaf karo", key="clear_hidden_err"):
+            _VLOG.veer_buf.clear()
+            st.rerun()
