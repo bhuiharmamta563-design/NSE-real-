@@ -7823,13 +7823,7 @@ def render_page():
         st.session_state["chain_ctx"] = {"df": df, "spot": spot, "n": n_strikes, "inst": inst_name, "exp": expiry_date}
         render_table(df, spot, n_strikes, ana, show_summary, inst_name, TABLE_H)
 
-        try:
-            render_extra_charts(df, spot)
-        except Exception as _e:
-            st.caption(f"Naye chart nahi bane: {_e}")
-
         # ---- Charts with Supply / Demand zones ----
-        st.markdown("---")
         render_charts(df, spot, ana, n_strikes)
 
 
