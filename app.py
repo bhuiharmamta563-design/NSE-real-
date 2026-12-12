@@ -956,7 +956,7 @@ def prev_close_for(day):
     return None
 
 
-def method_chart_data(base, zones, title, key):
+def method_chart_data(base, zones, title, key, adv=None):
     """LIQ view wale candle data par Method 1 / 2 ke zone."""
     if not base or not zones:
         return None
@@ -988,6 +988,8 @@ def method_chart_data(base, zones, title, key):
     out.update(sig=f"{base['sig']}|{key}", lo=lo, hi=hi,
                flo=min([lo] + [x["lo"] - rng * 0.2 for x in levels]), fhi=max([hi] + [x["hi"] + rng * 0.2 for x in levels]),
                lq={"title": title, "bands": [], "sweeps": [], "levels": levels, "dhi": dhi, "dlo": dlo})
+    if adv:
+        out["lq"]["adv"] = {"v": adv["v"], "conv": adv["conv"], "lab": adv["lab"], "col": adv["col"], "n": adv["n"]}
     return out
 
 
@@ -3082,6 +3084,14 @@ function liqLabels(cl, Y){
     .filter(function(m){ return m.y > T - 4 && m.y < T + ph + 18; });
   var ys = spread(items.map(function(m){ return Math.max(m.y, T + hu + 12); }), 16);
   items.forEach(function(m, k){ chip(Math.max(L + 2, L + pw - textW(m.s, 9.5) - 14), Math.min(ys[k], T + ph - hd - 5), m.s, m.c); });
+  if (D.lq.adv) {                                         // 🎯 POC ADV badge: ek number (-100..+100) + conviction
+    var A = D.lq.adv, an = (A.v > 0 ? '+' : '') + Math.round(A.v);
+    var t1 = '🎯 POC ADV  ' + an, t2 = A.lab + ' · conv ' + Math.round(A.conv) + '% · ' + A.n + ' level';
+    var bw = Math.max(textW(t1, 14), textW(t2, 9.5)) + 16, bx = L + pw - bw - 6, by = T + hu + 6;
+    cl.push('<rect x="' + f1(bx) + '" y="' + f1(by) + '" width="' + f1(bw) + '" height="36" rx="6" fill="' + A.col + '" fill-opacity="0.96" stroke="#ffffff" stroke-width="1.2"/>' +
+            '<text x="' + f1(bx + 8) + '" y="' + f1(by + 16) + '" font-size="14" font-weight="800" fill="#ffffff">' + t1 + '</text>' +
+            '<text x="' + f1(bx + 8) + '" y="' + f1(by + 30) + '" font-size="9.5" font-weight="700" fill="#ffffff" fill-opacity="0.95">' + t2 + '</text>');
+  }
   chip(L + 4, T + ph - hd - 6, D.lq.title, '#2563eb');
 }
 function drawPrice(){
@@ -6392,6 +6402,87 @@ def _pv_vo(df, lv, step):
         return "—"
 
 
+def poc_adv_score(info, spot):
+    """🎯 POC ADV: POC ke saare advance features ka EK number (-100 .. +100) aur conviction (0-100).
+    Features: Value Migration Pro score (dPOC, breakout, acceptance, prev / composite / IB POC) + option-chain bias (OI PCR, naya OI,
+    buildup, VEER) + POC magnet kheench (sirf VA ke andar) ; phir Gamma regime se tez / halka. Conviction = dono tarike ek disha mein?
+    + POC par kitne level (OI wall, GEX, Max Pain, prev / naked POC, HVN) ek saath + breakout sahi / chop.
+    Ye anumaan hai, kisi ka official formula nahi. Paper analysis."""
+    if not info:
+        return None
+    spot = float(spot)
+    pv = info.get("pv") or {}
+    step = float(info.get("step") or 50.0)
+    poc, val, vah = float(info["poc"]), float(info["val"]), float(info["vah"])
+    pvs = float(pv.get("score", 0.0)) / 100.0 if pv else None
+    bias = float(info.get("bias", 0.0)) / 100.0 if "bias" in info else None
+    inside = info.get("pos") == "inside"
+    half = max((vah - val) / 2.0, step)
+    pull = max(-1.0, min(1.0, (poc - spot) / half))                    # spot POC se neeche -> upar kheench (+), upar -> neeche (-)
+    parts = []
+    if pvs is not None:
+        parts.append(("Value Migration", pvs, 30.0))
+    if bias is not None:
+        parts.append(("OI + Buildup + VEER", bias, 30.0))
+    if inside:
+        parts.append(("POC magnet kheench", pull, 15.0))
+    if not parts:
+        return None
+    ws = sum(w for _, _, w in parts)
+    raw = sum(x * w for _, x, w in parts) / ws * 100.0
+    gp = info.get("g_pos")                                             # +ve gamma: range (halka) / -ve gamma: tez trend
+    gm = 1.0 if gp is None else (0.9 if gp else 1.15)
+    val_ = max(-100.0, min(100.0, raw * gm))
+    # ---- confluence: POC ke paas (1.5 strike) kitne alag level ----
+    tol = step * 1.5
+    pool = [("OI Call wall", info.get("cwall")), ("OI Put wall", info.get("pwall")), ("Max Pain", info.get("max_pain")),
+            ("Gamma Flip", info.get("g_flip")), ("GEX Call", info.get("g_cw")), ("GEX Put", info.get("g_pw")),
+            ("Call POC", info.get("cpoc")), ("Put POC", info.get("ppoc"))]
+    if pv.get("prev"):
+        pool.append(("Pichhla POC", pv["prev"].get("poc")))
+    if pv.get("comp"):
+        pool.append(("Composite POC", pv["comp"].get("poc")))
+    if pv.get("ib") is not None:
+        pool.append(("IB POC", pv["ib"]))
+    pool += [("nPOC", x.get("lv")) for x in (pv.get("npoc") or [])]
+    pool += [("HVN", x) for x in (pv.get("hvn") or []) if x is not None and abs(float(x) - poc) > 1e-9]
+    near = []
+    for nm, lv in pool:
+        try:
+            if lv is not None and abs(float(lv) - poc) <= tol:
+                near.append(nm)
+        except Exception:
+            pass
+    nlv = len(near)
+    # ---- conviction ----
+    conv = 15.0 + min(abs(val_), 60.0) / 60.0 * 30.0 + min(nlv, 5) / 5.0 * 25.0
+    if pvs is not None and bias is not None:
+        if abs(pvs) >= 0.10 and abs(bias) >= 0.10:
+            conv += 20.0 if (pvs > 0) == (bias > 0) else -15.0
+    brk = pv.get("brk")
+    if brk == "valid":
+        conv += 15.0
+    elif brk in ("fakeout", "unconfirmed"):
+        conv -= 10.0
+    if pv.get("chop"):
+        conv -= 25.0
+    conv = max(0.0, min(100.0, conv))
+    if val_ >= 40:
+        lab, col = "STRONG TEZI", "#15803d"
+    elif val_ >= 15:
+        lab, col = "TEZI", "#16a34a"
+    elif val_ <= -40:
+        lab, col = "STRONG MANDI", "#b91c1c"
+    elif val_ <= -15:
+        lab, col = "MANDI", "#dc2626"
+    else:
+        lab, col = "SIDEWAYS", "#b45309"
+    if pv.get("chop"):
+        lab += " · NO-TRADE"
+    return {"v": round(val_, 1), "conv": round(conv, 0), "lab": lab, "col": col, "n": nlv, "near": near, "raw": round(raw, 1), "gm": gm,
+            "parts": [(nm, round(x, 2), w) for nm, x, w in parts]}
+
+
 def pv_chart_zones(info, spot, c5=None, df=None):
     """🧭 VALUE: POC, VA, pichhla / composite / naked / IB POC, HVN, OI deewar, Max Pain, Gamma Flip sab ko jod kar (confluence) chart par
     sirf EK naam ke level dikhata hai. Kitne level ek jagah mile, wahi us level ki taaqat hai."""
@@ -6805,6 +6896,10 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 _poc_info["pv"] = _pv_info
             except Exception as _epv:
                 st.caption(f"Value Migration nahi bana: {_epv}")
+            try:                                                       # 🎯 POC ADV: sab advance features ka ek number
+                _poc_info["adv"] = poc_adv_score(_poc_info, float(spot))
+            except Exception as _eadv:
+                st.caption(f"POC ADV nahi bana: {_eadv}")
         if _poc_info and _liq:                                         # chart ke liye bhi yahin se (🎯 POC button)
             try:
                 _c5v = locals().get("_c5")
@@ -6814,7 +6909,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 _c5v = None
             _pcz, _pct = pv_chart_zones(_poc_info, float(spot), _c5v, df) if _poc_info.get("pv") else poc_chart_zones(_poc_info, float(spot))
             if _pcz:
-                _pc = method_chart_data(_liq, _pcz, _pct + f" · {_ist_now():%d %b}", "pc")
+                _pc = method_chart_data(_liq, _pcz, _pct + f" · {_ist_now():%d %b}", "pc", adv=_poc_info.get("adv"))
         if _poc_info and not st.session_state.get("_is_past"):
             _nt = _ist_now()
             if not _ph or (_nt - _ph[-1][0]).total_seconds() >= 30:           # har ~30 second par ek reading
