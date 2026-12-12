@@ -4406,6 +4406,104 @@ def coa_steady_levels(lv):
     return out
 
 
+EREV_UNWIND_MIN = 5      # unwinding itne minute ke andar napi jaati hai
+EREV_UNWIND_PCT = 1.0    # itne % ya zyada OI ghate to "tez unwinding"
+
+
+def erev_touch_count(c, level, step):
+    """1-min candles mein price ne level ko kitni alag-alag baar chhua.
+    Door (strike gap ka 30%) gaye bina wapas aana naya touch nahi ginte."""
+    tol, away = step * 0.1, step * 0.3
+    n, armed = 0, True
+    for hi, lo in zip(c["high"].astype(float), c["low"].astype(float)):
+        if armed and lo - tol <= level <= hi + tol:
+            n, armed = n + 1, False
+        elif not armed and (lo > level + away or hi < level - away):
+            armed = True
+    return n
+
+
+def erev_day_candles():
+    try:
+        if chart_day != date.today():
+            c = fetch_candles_for_day(inst_key, chart_day)[0]
+            return c[c["time"].dt.time <= cur_past_t()] if not c.empty else c
+        c, src, _ = fetch_candles(inst_key)
+        if c.empty or src != "intraday":
+            return pd.DataFrame()
+        return c[c["time"].dt.date == pd.Timestamp.now(tz="Asia/Kolkata").date()]
+    except Exception:
+        return pd.DataFrame()
+
+
+def erev_unwinding(strike, side, oi):
+    """Pichhle kuch minute mein is strike ka OI kitne % badla. None = abhi data jama ho raha hai."""
+    key = f"erev_oi_{inst_name}_{expiry_date}_{side}_{strike}"
+    now = time.time()
+    hist = [x for x in st.session_state.get(key, []) if now - x[0] <= EREV_UNWIND_MIN * 60]
+    hist.append((now, float(oi)))
+    st.session_state[key] = hist
+    if now - hist[0][0] < 120 or hist[0][1] <= 0:
+        return None
+    return (hist[-1][1] - hist[0][1]) / hist[0][1] * 100
+
+
+def erev_checks(d, spot, step, sup, res, eos, eor):
+    """E-Reversal guide ke 3 niyam: unwinding, first touch, agli strike ka OI badlav filter.
+    Wapas: {"EOS": [(naam, ok, text), ...], "EOR": [...]}  ok = True / False / None (pata nahi)."""
+    ist = pd.Timestamp.now(tz="Asia/Kolkata")
+    past = chart_day != date.today()
+    market = ist.weekday() < 5 and dt_time(9, 15) <= ist.time() <= dt_time(15, 30)
+    candles = erev_day_candles()
+    out = {}
+    for nm, level, main, nxt, side in (("EOS", eos, sup, sup - step, "Put"), ("EOR", eor, res, res + step, "Call")):
+        m, x = d[d["Strike"] == main], d[d["Strike"] == nxt]
+        checks = []
+        # 1) Unwinding
+        if past or not market or m.empty:
+            checks.append(("Unwinding", None, "sirf live bazaar mein"))
+        else:
+            ch = erev_unwinding(main, side, m.iloc[0][f"{side} OI"])
+            if ch is None:
+                checks.append(("Unwinding", None, "data jama ho raha hai (2 min)"))
+            elif ch <= -EREV_UNWIND_PCT:
+                checks.append(("Unwinding", False, f"{side} unwinding tez ({ch:+.1f}% OI)"))
+            else:
+                checks.append(("Unwinding", True, f"{side} unwinding tez nahi ({ch:+.1f}% OI)"))
+        # 2) First touch
+        if candles.empty:
+            checks.append(("Touch", None, "aaj ke candle nahi mile"))
+        else:
+            n = erev_touch_count(candles, level, step)
+            here = abs(spot - level) <= step * 0.1
+            if n == 0:
+                checks.append(("Touch", True, "abhi tak chhua nahi"))
+            elif n == 1 and here:
+                checks.append(("Touch", True, "pehla touch"))
+            else:
+                checks.append(("Touch", False, f"{n} baar chhu chuka, level kamzor"))
+        # 3) Delta OI filter
+        if m.empty or x.empty:
+            checks.append(("OI filter", None, "agli strike ka data nahi"))
+        else:
+            a, b = float(x.iloc[0][f"{side} OI Chg"]), float(m.iloc[0][f"{side} OI Chg"])
+            checks.append(("OI filter", a < b, f"{fs(nxt)} ka {side} OI badlav {fs(main)} se {'kam' if a < b else 'kam nahi'}"))
+        out[nm] = checks
+    return out
+
+
+def erev_badge(chk):
+    """Upar wale Scenario badge ke neeche chhoti do line: EOS aur EOR ki teeno jaanch."""
+    mark = {True: "✅", False: "⚠️", None: "⏳"}
+    short = {"Unwinding": "Unwind", "Touch": "Touch", "OI filter": "ΔOI"}
+    rows = []
+    for nm, checks in chk.items():
+        tip = " | ".join(t for _, _, t in checks).replace("'", "")
+        rows.append(f"<span title='{tip}' style='white-space:nowrap'><b>{nm}</b> "
+                    + " · ".join(f"{short[k]}{mark[ok]}" for k, ok, _ in checks) + "</span>")
+    return "<br>" + "<br>".join(rows)
+
+
 def coa_panel(df, spot, lv, wkr=None):
     """Option chain ke abhi ke data se: support/resistance ki state, 9 scenarios mein se kaun sa, 4 magical lines, checklist, risk."""
     sup, res = lv.get("demand"), lv.get("supply")
@@ -4506,6 +4604,10 @@ def coa_panel(df, spot, lv, wkr=None):
         if pv >= 75 and po < 75:
             risks.append(f"{side_nm} {fs(lvl)} par sirf Volume 75%+ ({pv:.0f}%), OI {po:.0f}%: OI / price action dekhe bina turant ulti taraf trade na lein.")
     risks.append("Badi khabar / event (RBI, Budget, global news) ke waqt levels temporary fail ho sakte hain. (Ye app khud nahi pakad sakta.)")
+    try:
+        erev = erev_checks(d, spot, step, sup, res, EOS, EOR)
+    except Exception:
+        erev = {}
     # Golden rules
     tol = step * 0.3
     touch = [nm_ for nm_, v_, _ in lines if abs(spot - v_) <= tol]
@@ -4531,6 +4633,8 @@ def coa_panel(df, spot, lv, wkr=None):
         wk = (f"Weekly Range {fs(w_lo)} – {fs(w_hi)}. " + ("⚠ Spot range ke BAHAR hai: breakout, bada trending move aa sakta hai." if (spot > w_hi or spot < w_lo)
               else "Spot range ke andar hai: reversal chalte hain."))
     rows.append(("4. Weekly Range boundary", wk or "Weekly range abhi nahi mili."))
+    for nm_, checks_ in erev.items():
+        rows.append((f"{nm_} E-Reversal jaanch", " | ".join(f"{ {True: '✅', False: '⚠️', None: '⏳'}[ok]} {t}" for _, ok, t in checks_)))
     dk = _dark()
     bg, fg, bd = ("#161b26", "#e5e7eb", "#2a3342") if dk else ("#ffffff", "#111827", "#d1d5db")
     sub = "#9ca3af" if dk else "#4b5563"
@@ -4541,6 +4645,8 @@ def coa_panel(df, spot, lv, wkr=None):
     st.session_state["coa_badge"] = (f"<span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;"
                                      f"font-weight:800;font-size:13px;white-space:nowrap;display:inline-block'>Scenario {n}: {nm}"
                                      f" &nbsp;|&nbsp; S {_ar[ss]} &nbsp;R {_ar[rs]}</span>")
+    if erev:
+        st.session_state["coa_badge"] += erev_badge(erev)
     h.append(f"<div style='margin:6px 0'><span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:16px'>Scenario {n}: {nm}</span></div>")
     h.append(f"<div style='font-size:13px;margin-bottom:4px'>Support: <b>{fs(sup)}</b> ({sn[ss]}{'' if sk is None else f' → {fs(sk)} {sp:.0f}%'}) · Resistance: <b>{fs(res)}</b> ({sn[rs]}{'' if rk is None else f' → {fs(rk)} {rp:.0f}%'})</div>")
     h.append(f"<div style='font-size:14px;font-weight:700;margin:6px 0'>🎯 {COA_PLAN[n]}</div>")
@@ -4554,7 +4660,7 @@ def coa_panel(df, spot, lv, wkr=None):
     h.append(f"<div style='font-weight:800;margin-top:8px'>📌 Trade plan (diversion se)</div>")
     for nm_, en_, t1_, t2_, sl_, dr_ in trades:
         h.append(f"<div style='font-size:13px;margin:3px 0'><b>{nm_}</b>: entry <b>{fs(en_)}</b> → pehla target <b>{fs(t1_)}</b> (~{abs(t1_ - en_):.0f} pts) → poora target <b>{fs(t2_)}</b> · SL: <b>{fs(sl_)}</b> se {dr_} candle close</div>")
-    h.append(f"<div style='font-weight:800;margin-top:8px'>✔ Trade se pehle 4 jaanch</div>")
+    h.append(f"<div style='font-weight:800;margin-top:8px'>✔ Trade se pehle jaanch</div>")
     for a_, b_ in rows:
         h.append(f"<div style='font-size:13px;margin:3px 0'><b>{a_}:</b> {b_}</div>")
     h.append("<div style='font-weight:800;margin-top:8px;color:#dc2626'>⚠ No-trade / risk</div>")
