@@ -6235,7 +6235,57 @@ def pv_panel_html(pv, spot):
             "<div style='color:#64748b;font-size:11px;margin-top:3px'>Yeh option chain (Call + Put) ke strike-wise volume se bana profile hai, asli price-volume profile nahi. Paper analysis hai, salah nahi.</div></div>")
 
 
-def pv_chart_zones(info, spot):
+def pv_level_status(L, step, c5, df, mdir):
+    """Level ka haal: TOOTA (candle close paar + 2 candle tike) / FAKEOUT (paar gaya par wapas andar) / TIKA (level ne roka) / None (abhi test nahi).
+    Saath mein option chain se alignment: todne ki disha mein OI badlav (Call / Put) saath hai ya ulta, aur POC ki disha."""
+    try:
+        if c5 is None or len(c5) < 4:
+            return None
+        cl = [float(x) for x in c5["close"].tail(12)]
+        hi = [float(x) for x in c5["high"].tail(12)]
+        lo = [float(x) for x in c5["low"].tail(12)]
+        buf = max(step * 0.1, 3.0)
+        last, prev = cl[-1], cl[-2]
+        came_below = any(c < L - buf for c in cl[:-1])
+        came_above = any(c > L + buf for c in cl[:-1])
+        st_ = None
+        if last > L + buf and prev > L and came_below:
+            st_ = "up"
+        elif last < L - buf and prev < L and came_above:
+            st_ = "down"
+        elif max(cl[-4:-1]) > L + buf and last <= L and came_below:
+            st_ = "fake_up"
+        elif min(cl[-4:-1]) < L - buf and last >= L and came_above:
+            st_ = "fake_down"
+        elif any(h >= L - buf for h in hi[-6:]) and last < L - buf and not came_above:
+            st_ = "held_res"
+        elif any(l_ <= L + buf for l_ in lo[-6:]) and last > L + buf and not came_below:
+            st_ = "held_sup"
+        if st_ is None:
+            return None
+        d = df.sort_values("Strike")
+        k = pd.to_numeric(d["Strike"], errors="coerce").astype(float)
+        near = d[(k >= L - step * 1.5) & (k <= L + step * 1.5)]
+        cch = float(pd.to_numeric(near.get("Call OI Chg", 0), errors="coerce").fillna(0).sum())
+        pch = float(pd.to_numeric(near.get("Put OI Chg", 0), errors="coerce").fillna(0).sum())
+        sg = lambda x: 1 if x > 0 else -1 if x < 0 else 0
+        if st_ in ("up", "fake_down", "held_sup"):          # tezi ki taraf: Call OI ghate (writer bhaage), Put OI badhe (support bane)
+            pts = (1 if sg(cch) <= 0 else -1) + (1 if sg(pch) > 0 else -1)
+            dirn = 1
+        else:                                               # mandi ki taraf: Put OI ghate, Call OI badhe
+            pts = (1 if sg(pch) <= 0 else -1) + (1 if sg(cch) > 0 else -1)
+            dirn = -1
+        oi = "OI saath ✔" if pts == 2 else "OI aadha ~" if pts == 0 else "OI ulta ✘"
+        pc = ("POC ✔" if (mdir == "up" and dirn > 0) or (mdir == "down" and dirn < 0) else
+              "POC ulta ✘" if (mdir == "up" and dirn < 0) or (mdir == "down" and dirn > 0) else "POC sthir")
+        name = {"up": "TOOTA ▲", "down": "TOOTA ▼", "fake_up": "FAKEOUT (upar se wapas)", "fake_down": "FAKEOUT (neeche se wapas)",
+                "held_res": "TIKA (resistance ne roka)", "held_sup": "TIKA (support ne roka)"}[st_]
+        return f"{name} · {oi} · {pc}", st_, pts
+    except Exception:
+        return None
+
+
+def pv_chart_zones(info, spot, c5=None, df=None):
     """🧭 VALUE: POC, VA, pichhla / composite / naked / IB POC, HVN, OI deewar, Max Pain, Gamma Flip sab ko jod kar (confluence) chart par
     sirf EK naam ke level dikhata hai. Kitne level ek jagah mile, wahi us level ki taaqat hai."""
     pvx = (info or {}).get("pv")
@@ -6280,9 +6330,10 @@ def pv_chart_zones(info, spot):
     for c in pick:
         up = c["lv"] > spot
         strong = c is top
+        stx_ = pv_level_status(c["lv"], st_, c5, df, info.get("mdir")) if (c5 is not None and df is not None) else None
         zs.append({"name": "VALUE", "sup": up, "full": (c["lv"] - pad, c["lv"] + pad), "s": min(9, int(round(c["w"]))),
                    "color": "#6d28d9" if strong else ("#b91c1c" if up else "#15803d"), "alpha": 0.40 if strong else 0.24,
-                   "lab": f"🧭 VALUE {c['lv']:,.0f} · {c['n']} level mile" + (" · sabse majboot" if strong else "")})
+                   "lab": f"🧭 VALUE {c['lv']:,.0f} · {c['n']} level mile" + (" · sabse majboot" if strong else "") + (f" · {stx_[0]}" if stx_ else "")})
     return zs, f"🧭 VALUE · {pvx['stance'][0]} {pvx['score']:+.0f} · POC {info['poc']:,.0f}"
 
 
@@ -6627,7 +6678,13 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             except Exception as _epv:
                 st.caption(f"Value Migration nahi bana: {_epv}")
         if _poc_info and _liq:                                         # chart ke liye bhi yahin se (🎯 POC button)
-            _pcz, _pct = pv_chart_zones(_poc_info, float(spot)) if _poc_info.get("pv") else poc_chart_zones(_poc_info, float(spot))
+            try:
+                _c5v = locals().get("_c5")
+                if _c5v is None and candles is not None and not candles.empty:
+                    _c5v = day_5m_candles(candles, src)
+            except Exception:
+                _c5v = None
+            _pcz, _pct = pv_chart_zones(_poc_info, float(spot), _c5v, df) if _poc_info.get("pv") else poc_chart_zones(_poc_info, float(spot))
             if _pcz:
                 _pc = method_chart_data(_liq, _pcz, _pct + f" · {_ist_now():%d %b}", "pc")
         if _poc_info and not st.session_state.get("_is_past"):
