@@ -8301,6 +8301,225 @@ def render_extra_charts(df, spot):
                        f"sabse zyada nuksan Rs {p.iloc[:, 0].min():,.0f}. Range ke bahar isse zyada ho sakta hai.")
 
 
+# ---------------- Max Pain / Max Gain, Total PCR trend, Auto SL-Target-Trailing ----------------
+@st.cache_resource
+def pcr_trend_store():
+    """Din bhar ka PCR record: server ki memory mein (page reload par bana rehta hai, app restart par saaf)."""
+    return {}
+
+
+def pcr_trend_record(df, spot):
+    """Har minute ek reading: Total PCR (poori chain) aur ATM ke aas-paas ka PCR. Market band ho to naya point nahi judta."""
+    store = pcr_trend_store()
+    today = str(today_ist())
+    for k_ in [k_ for k_ in store if k_[2] != today]:
+        store.pop(k_, None)
+    rows = store.setdefault((inst_name, str(expiry_date), today), [])
+    tc, tp = float(df["Call OI"].sum()), float(df["Put OI"].sum())
+    if tc <= 0 or (rows and not market_open()):
+        return rows
+    near = pcr_window(df, spot, 5)[0]
+    stamp = ist_now().replace(second=0, microsecond=0)
+    row = (stamp, tp / tc, float(near), float(spot))
+    if rows and rows[-1][0] == stamp:
+        rows[-1] = row
+    else:
+        rows.append(row)
+    return rows
+
+
+def pain_curve(df, spot, band=0.05):
+    """Har strike par expiry hui to option buyers ko kul payout (= writers ka nuksan). Wapas: (curve, max_pain, max_gain)."""
+    d = df.sort_values("Strike").reset_index(drop=True)
+    k = d["Strike"].astype(float).values
+    c_oi, p_oi = d["Call OI"].astype(float).values, d["Put OI"].astype(float).values
+    pay = np.array([(np.maximum(s - k, 0) * c_oi).sum() + (np.maximum(k - s, 0) * p_oi).sum() for s in k])
+    curve = pd.Series(pay, index=k)
+    mp = float(k[int(np.argmin(pay))])
+    win = curve[(curve.index >= spot * (1 - band)) & (curve.index <= spot * (1 + band))]
+    mg = float(win.idxmax()) if len(win) else float(k[int(np.argmax(pay))])
+    return curve, mp, mg
+
+
+def atr_points(c5, n=14):
+    """5 minute candles se ATR (points). Candle kam ho to None."""
+    if c5 is None or len(c5) < 3:
+        return None
+    h, l, cl = (c5[x].astype(float) for x in ("high", "low", "close"))
+    tr = pd.concat([h - l, (h - cl.shift()).abs(), (l - cl.shift()).abs()], axis=1).max(axis=1)
+    v = float(tr.tail(n).mean())
+    return v if v > 0 else None
+
+
+def simulate_trade(tm, bars, spot_now):
+    """Entry ke baad ke 1-minute candles par SL / Target / Trailing SL chalao (candle mein pehle SL maana jata hai = safe andaaz).
+    tm: side, entry, sl, tg, risk, act_r (trailing kitne R par shuru), trail_r (best bhav se kitni R door)."""
+    buy = tm["side"] == "BUY"
+    sgn = 1 if buy else -1
+    entry, tg, risk = tm["entry"], tm["tg"], tm["risk"]
+    sl, best = tm["sl"], entry
+    out = {"status": "OPEN", "sl": sl, "best": best, "exit": None, "trailing": False}
+
+    def step(hi, lo):
+        nonlocal sl, best
+        worst_px, best_px = (lo, hi) if buy else (hi, lo)
+        if (worst_px - sl) * sgn <= 0:
+            out["exit"] = sl
+            out["status"] = "SL" if sl == tm["sl"] else ("BREAKEVEN" if sl == entry else "TRAIL SL")
+            return True
+        if (best_px - tg) * sgn >= 0:
+            out["exit"], out["status"] = tg, "TARGET"
+            return True
+        if (best_px - best) * sgn > 0:
+            best = best_px
+        if (best - entry) * sgn >= tm["act_r"] * risk:
+            new_sl = best - sgn * tm["trail_r"] * risk
+            if (new_sl - sl) * sgn > 0:
+                sl = new_sl
+            out["trailing"] = True
+        return False
+
+    done = False
+    for _, b in bars.iterrows():
+        if step(float(b["high"]), float(b["low"])):
+            done = True
+            break
+    if not done and spot_now:
+        done = step(float(spot_now), float(spot_now))
+    out["sl"], out["best"] = sl, best
+    if out["exit"] is not None:
+        out["pnl"] = (out["exit"] - entry) * sgn
+    else:
+        out["pnl"] = ((float(spot_now) if spot_now else entry) - entry) * sgn
+    return out
+
+
+def render_trade_tools(df, spot, ana, is_past=False):
+    """📐 Max Pain / Max Gain, Total PCR trend aur Auto SL-Target-Trailing (entry se risk:reward)."""
+    spot = float(spot)
+    if not is_past:
+        pcr_trend_record(df, spot)          # expander band ho tab bhi record chalta rahe
+    with st.expander("📐 Max Pain · Max Gain · PCR trend · Auto SL/Target"):
+        if is_past:
+            st.caption("Ye tools sirf live (aaj ke) data par chalte hain.")
+            return
+        if not st.toggle("Chalu karein", key="trade_tools_on"):
+            return
+
+        # ---- 1) Max Pain / Max Gain ----
+        curve, mp, mg = pain_curve(df, spot)
+        c1, c2, c3 = st.columns(3)
+        c1.metric("🎯 Max Pain", f"{mp:,.0f}", f"{mp - spot:+,.0f} spot se")
+        c2.metric("💰 Max Gain", f"{mg:,.0f}", f"{mg - spot:+,.0f} spot se")
+        c3.metric("Spot", f"{spot:,.2f}")
+        view = curve[(curve.index >= spot * 0.95) & (curve.index <= spot * 1.05)]
+        if len(view):
+            st.bar_chart((view / max(float(view.max()), 1) * 100).rename("Payout (sabse zyada = 100)"))
+        st.caption("Max Pain = jahan option writers ka nuksan sabse kam (expiry par price wahin kheenchta hai). "
+                   "Max Gain = spot ke ±5% mein jahan option buyers ko sabse zyada payout.")
+
+        # ---- 2) Total PCR trend ----
+        st.markdown("**Total PCR trend (aaj)**")
+        rows = pcr_trend_store().get((inst_name, str(expiry_date), str(today_ist()))) or []
+        if len(rows) < 2:
+            st.caption("PCR trend ke liye thoda data jama hone dein (har minute ek reading judti hai).")
+        else:
+            t = pd.DataFrame(rows, columns=["time", "Total PCR", "ATM ±5 PCR", "Spot"]).set_index("time")
+            st.line_chart(t[["Total PCR", "ATM ±5 PCR"]])
+            d_pcr = float(t["Total PCR"].iloc[-1] - t["Total PCR"].iloc[0])
+            st.caption(f"Abhi Total PCR {t['Total PCR'].iloc[-1]:.2f} · din ke pehle reading se {d_pcr:+.2f} "
+                       f"({'badh raha = Put writing / bullish' if d_pcr > 0.02 else 'ghat raha = Call writing / bearish' if d_pcr < -0.02 else 'lagbhag sthir'})")
+
+        # ---- 3) Auto SL / Target / Trailing ----
+        st.markdown("**Auto SL · Target · Trailing SL**")
+        tm = st.session_state.get("trade_mgr")
+        if tm and (tm["inst"] != inst_name):
+            tm = None
+        c5 = None
+        try:
+            _c, _s, _ = fetch_candles(inst_key)
+            bars_all = _c if _s == "intraday" else pd.DataFrame()
+            c5 = day_5m_candles(_c, _s)
+        except Exception:
+            bars_all = pd.DataFrame()
+        atr = atr_points(c5)
+
+        if not tm:
+            plans = st.session_state.get("adv_plans") or {}
+            side = st.radio("Side", ["BUY", "SELL"], horizontal=True, key="tm_side")
+            src_opts = ["Auto (ATR se)", "Manual"]
+            for m_, pl_ in plans.items():
+                p_ = (pl_ or {}).get(side)
+                for i_, q_ in enumerate([p_, (p_ or {}).get("alt")] if p_ else []):
+                    if q_:
+                        src_opts.append(f"{m_} {side} #{i_ + 1}")
+            src = st.selectbox("SL / Entry kahan se", src_opts, key=f"tm_src_{side}")
+            a1, a2, a3 = st.columns(3)
+            rr = a1.number_input("Risk:Reward (1 : ?)", 0.5, 10.0, 2.0, 0.5, key="tm_rr")
+            act_r = a2.number_input("Trailing kab shuru (R)", 0.25, 5.0, 1.0, 0.25, key="tm_act")
+            trail_r = a3.number_input("Trail doori (R)", 0.25, 3.0, 1.0, 0.25, key="tm_trail")
+            sgn = 1 if side == "BUY" else -1
+            entry, sl = spot, None
+            if src == "Auto (ATR se)":
+                mult = st.number_input("SL = ATR x", 0.5, 5.0, 1.5, 0.25, key="tm_atr_mult")
+                dist = (atr or spot * 0.003) * mult
+                sl = entry - sgn * dist
+                if atr is None:
+                    st.caption("ATR nahi mila, SL spot ka 0.3% x multiplier liya gaya.")
+            elif src == "Manual":
+                m1, m2 = st.columns(2)
+                entry = m1.number_input("Entry", value=round(spot, 2), step=1.0, key="tm_entry")
+                sl = m2.number_input("SL", value=round(spot - sgn * (atr or spot * 0.003) * 1.5, 2), step=1.0, key="tm_sl")
+            else:
+                m_name, _, rest = src.partition(f" {side} #")
+                q_ = (plans.get(m_name) or {}).get(side) or {}
+                if rest == "2":
+                    q_ = q_.get("alt") or {}
+                if q_:
+                    entry, sl = float(q_["ent"]), float(q_["sl"])
+            risk = (entry - sl) * sgn if sl is not None else 0
+            if risk <= 0:
+                st.warning("SL entry ke galat taraf hai. BUY mein SL neeche, SELL mein SL upar hona chahiye.")
+                return
+            tg = entry + sgn * risk * rr
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("Entry", f"{entry:,.1f}")
+            k2.metric("SL", f"{sl:,.1f}", f"-{risk:,.1f} pts")
+            k3.metric("Target", f"{tg:,.1f}", f"+{risk * rr:,.1f} pts")
+            k4.metric("Risk:Reward", f"1 : {rr:g}")
+            lv = pd.DataFrame({"Bhav": [entry + sgn * risk * r for r in (1, 2, 3)],
+                               "Trailing SL (is bhav par)": [max(entry + sgn * risk * (r - trail_r), entry) if sgn > 0
+                                                              else min(entry + sgn * risk * (r - trail_r), entry)
+                                                              if r >= act_r else sl for r in (1, 2, 3)]},
+                              index=["+1R", "+2R", "+3R"]).round(1)
+            st.dataframe(lv, use_container_width=True)
+            if st.button("▶ Trade track karna shuru karein", key="tm_go"):
+                st.session_state["trade_mgr"] = {"inst": inst_name, "side": side, "entry": float(entry), "sl": float(sl),
+                                                 "tg": float(tg), "risk": float(risk), "rr": float(rr), "act_r": float(act_r),
+                                                 "trail_r": float(trail_r), "t0": ist_now()}
+                st.rerun()
+            return
+
+        # trade chal raha hai: candles par simulation
+        bars = bars_all[bars_all["time"] > tm["t0"].replace(second=0, microsecond=0)] if len(bars_all) else bars_all
+        res = simulate_trade(tm, bars, spot)
+        sgn = 1 if tm["side"] == "BUY" else -1
+        st.caption(f"{tm['side']} · Entry {tm['entry']:,.1f} · shuru {tm['t0']:%H:%M}")
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Abhi SL", f"{res['sl']:,.1f}", f"{(res['sl'] - tm['sl']) * sgn:+,.1f} trail" if res["sl"] != tm["sl"] else None)
+        k2.metric("Target", f"{tm['tg']:,.1f}")
+        k3.metric("P&L (pts)", f"{res['pnl']:+,.1f}", f"{res['pnl'] / tm['risk']:+.2f} R")
+        k4.metric("Best bhav", f"{res['best']:,.1f}")
+        if res["status"] == "OPEN":
+            st.info("🟢 Trade chalu" + (" · 🔒 Trailing SL active" if res["trailing"] else ""))
+        else:
+            fn = st.success if res["pnl"] > 0 else st.error if res["pnl"] < 0 else st.warning
+            fn(f"Trade band: {res['status']} @ {res['exit']:,.1f} · {res['pnl']:+,.1f} pts ({res['pnl'] / tm['risk']:+.2f} R)")
+        if st.button("🗑 Trade hatayein / naya trade", key="tm_reset"):
+            st.session_state.pop("trade_mgr", None)
+            st.rerun()
+
+
 def render_page():
     df, spot = fetch_option_chain(inst_key, expiry_date)
     if not df.empty and chart_day == today_ist():
@@ -8420,6 +8639,10 @@ def render_page():
             render_advanced(df, spot, expiry_date)
         except Exception as _e:
             st.caption(f"Advanced hisaab nahi bana: {_e}")
+        try:
+            render_trade_tools(df, spot, ana, is_past)
+        except Exception as _e:
+            st.caption(f"Trade tools nahi bane: {_e}")
 
 
 
