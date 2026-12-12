@@ -3260,7 +3260,7 @@ function drawPrice(){
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
   var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
   if (lvOn === false) LN = LN.filter(function(l){ return !LVRE.test(l.lab); });
-  if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0; });
+  if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0 || (lvOn !== false && (LVRE.test(l.lab) || l.lab.indexOf('MP ') === 0)); });
   if (!liqOn) LN = LN.concat(poiLine());
   LN = LN.concat(rangeLines());
   var a = view.a, b = view.b, lo = view.lo, hi = view.hi, span = b - a, slot = pw / span, rng = hi - lo;
