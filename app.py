@@ -639,6 +639,53 @@ def analyze(df, spot, zone_pts=0.0, prev=None):
     }
 
 
+def liquidity_extras(df, spot, ana, book=None, day_hi=None, day_lo=None):
+    """Encyclopedia (section 13) ki liquidity baatein, sirf option chain + aaj ki spot range se:
+    Untapped vs Tapped, Internal vs External, Rested vs Engineered (aaj ki fresh OI), Thick vs Thin book, spread/slippage.
+    ana['liq'] ke har strike mein fields judte hain aur ana['dol'] = spot ke upar / niche sabse paas ka untapped pool."""
+    try:
+        liq = ana.get("liq") or []
+        if not liq:
+            return ana
+        d = df.sort_values("Strike").reset_index(drop=True)
+        step = float(ana.get("step") or 50.0)
+        have_rng = day_hi is not None and day_lo is not None and float(day_hi) > float(day_lo)
+        qty = {}
+        if book:
+            tot_ = [float(b_ + a_) for b_, a_ in book.values() if (b_ + a_) > 0]
+            med_ = float(np.median(tot_)) if tot_ else 0.0
+            for k_, side_ in book:
+                b_, a_ = book[(k_, side_)]
+                qty[(float(k_), side_)] = (float(b_ + a_), med_)
+        for lq in liq:
+            k = float(lq["strike"])
+            row = d[d["Strike"].astype(float) == k]
+            r = row.iloc[0] if not row.empty else None
+            # Untapped / Tapped: aaj spot is strike tak pahucha ya nahi
+            if have_rng:
+                lq["tap"] = "Tapped" if float(day_lo) - 0.0 <= k <= float(day_hi) else "Untapped"
+                lq["ie"] = "Internal" if float(day_lo) <= k <= float(day_hi) else "External"
+            else:
+                lq["tap"], lq["ie"] = None, None
+            # Rested (purani jama OI) vs Engineered (aaj ki nayi OI ka hissa zyada)
+            lq["kind"] = "Engineered" if lq["oi"] > 0 and lq["fresh"] / lq["oi"] >= 0.25 else "Rested"
+            # Thick / Thin book (Buy+Sell pending qty, dikhne wale strikes ke median se)
+            c_ = qty.get((k, "Call"), (0.0, 0.0))
+            p_ = qty.get((k, "Put"), (0.0, 0.0))
+            tq, md = c_[0] + p_[0], (c_[1] + p_[1])
+            lq["depth"] = None if md <= 0 else ("Thick" if tq >= 1.3 * md else "Thin" if tq <= 0.6 * md else "Normal")
+            lq["slip"] = bool(lq.get("spread") is not None and lq["spread"] >= 5.0)    # spread chauda: slippage ka khatra
+        up = [q for q in liq if float(q["strike"]) > float(spot) and q.get("tap") != "Tapped"]
+        dn = [q for q in liq if float(q["strike"]) < float(spot) and q.get("tap") != "Tapped"]
+        ana["dol"] = {
+            "up": min(up, key=lambda q: float(q["strike"])) if up else None,
+            "down": max(dn, key=lambda q: float(q["strike"])) if dn else None,
+        }
+    except Exception:
+        pass
+    return ana
+
+
 # ---------------- Volume + IV Level ----------------
 def iv_pct(v):
     """IV ko % mein: Upstox se 0.12 aaye to 12.0; pehle se % ho to wahi. Na ho to 0."""
@@ -1529,6 +1576,20 @@ def strike_extra_tags(strikes, ana):
             continue
         seen.add((k, cls))
         out.setdefault(k, []).append(f'<div class="cz {cls}">⭐{word} {z["n"]}/5</div>')
+    dol = (ana or {}).get("dol") or {}
+    for q in (ana or {}).get("liq") or []:
+        k = float(q["strike"])
+        if k not in ks:
+            continue
+        bits = []
+        if q.get("tap"):
+            bits.append("Untapped" if q["tap"] == "Untapped" else "Tapped")
+        if q.get("depth") == "Thin":
+            bits.append("Thin")
+        if q.get("slip"):
+            bits.append("Slip")
+        isdol = any(v is not None and float(v["strike"]) == k for v in dol.values())
+        out.setdefault(k, []).append(f'<div class="cz l">{"🎯DOL " if isdol else "💧"}{q["score"]:.0f}%{(" · " + " · ".join(bits)) if bits else ""}</div>')
     for side, w in ((ana or {}).get("walls") or {}).items():
         if w["from"] is not None:
             out.setdefault(w["k"], []).append(f'<div class="cz w">{side[0]}-WALL {"▲" if w["k"] > w["from"] else "▼"}</div>')
@@ -2252,7 +2313,9 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         for lq in ana.get("liq") or []:
             _tip = (f"Liquidity {lq['score']:.0f}/100 ({lq['grade']}) | OI {lq['oi']:,.0f} | Vol {lq['vol']:,.0f} | "
                     f"Fresh OI {lq['fresh']:,.0f} | Vol/OI {lq['vol_oi']:.2f}"
-                    + (f" | Spread {lq['spread']:.1f}%" if lq.get("spread") is not None else ""))
+                    + (f" | Spread {lq['spread']:.1f}%" if lq.get("spread") is not None else "")
+                    + f" | {lq.get('kind', '')}" + (f" | {lq['tap']}" if lq.get("tap") else "") + (f" | {lq['ie']}" if lq.get("ie") else "")
+                    + (f" | Book {lq['depth']}" if lq.get("depth") else "") + (" | Slippage risk" if lq.get("slip") else ""))
             tags.setdefault(lq["strike"], []).append(
                 f'<span class="chip l" title="{_tip}">💧 LIQ {lq["score"]:.0f}% · {lq["side"]}</span>')
         tags.setdefault(ana["max_pain"], []).append('<span class="chip m">🎯 MAX PAIN</span>')
@@ -2430,7 +2493,7 @@ TABLE_CSS = """
       .mxb{background:#166534;} .mxs{background:#991b1b;}
       .chip{display:inline-block;font-size:10px;font-weight:700;border-radius:10px;padding:1px 7px;margin:1px;}
       .cz{display:block;width:max-content;margin:2px auto 0 auto;font-size:10px;font-weight:800;border-radius:6px;padding:1px 6px;color:#fff;border:1px solid #fff;}
-      .cz.s{background:#be185d;} .cz.d{background:#0f766e;} .cz.w{background:#b45309;}
+      .cz.s{background:#be185d;} .cz.d{background:#0f766e;} .cz.w{background:#b45309;} .cz.l{background:#0891b2;}
       .chip.r{background:#ef4444;color:#fff;} .chip.s{background:#22c55e;color:#fff;} .chip.m{background:#8b5cf6;color:#fff;} .chip.l{background:#0891b2;color:#fff;} .chip.rv{background:#9f1239;color:#fff;} .chip.sv{background:#4d7c0f;color:#fff;}
     </style>"""
 
@@ -7901,6 +7964,8 @@ def render_page():
             else:
                 st.warning(f"🟡 Jaanch ho rahi hai · {msg}")
         ana = analyze(df, spot, zone_pts, prev_z)
+        ana = liquidity_extras(df, spot, ana, None if is_past else veer_book(df, float(spot)),
+                               None if is_past else st.session_state.get("day_hi"), None if is_past else st.session_state.get("day_lo"))
         ana["vi"] = volume_iv_levels(df, spot, vi_mode.startswith("IV")) if show_vi else None
         _vitems = zone_items(ana, breached=st.session_state.get("breaches"))
         _vlines = [l_ for l_ in level_lines(ana, spot) if str(l_[0]).startswith("LIQ")]
