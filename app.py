@@ -6239,6 +6239,57 @@ def pv_panel_html(pv, spot):
             "<div style='color:#64748b;font-size:11px;margin-top:3px'>Yeh option chain (Call + Put) ke strike-wise volume se bana profile hai, asli price-volume profile nahi. Paper analysis hai, salah nahi.</div></div>")
 
 
+def pv_chart_zones(info, spot):
+    """🧭 VALUE: POC, VA, pichhla / composite / naked / IB POC, HVN, OI deewar, Max Pain, Gamma Flip sab ko jod kar (confluence) chart par
+    sirf EK naam ke level dikhata hai. Kitne level ek jagah mile, wahi us level ki taaqat hai."""
+    pvx = (info or {}).get("pv")
+    if not info or not pvx:
+        return [], ""
+    spot = float(spot)
+    st_ = float(info["step"])
+    pad = st_ * 0.08
+    src = [(info["poc"], 3.0), (info["vah"], 2.0), (info["val"], 2.0), (info.get("cpoc"), 1.0), (info.get("ppoc"), 1.0),
+           (info.get("cwall"), 2.0), (info.get("pwall"), 2.0), (info.get("max_pain"), 2.0), (info.get("g_flip"), 2.0),
+           (info.get("g_cw"), 1.0), (info.get("g_pw"), 1.0)]
+    p_ = pvx.get("prev")
+    if p_:
+        src += [(p_["poc"], 2.0), (p_["vah"], 1.0), (p_["val"], 1.0)]
+    if pvx.get("comp"):
+        src += [(pvx["comp"]["poc"], 3.0)]
+    if pvx.get("ib") is not None:
+        src.append((float(pvx["ib"]), 2.0))
+    src += [(x["lv"], 3.0) for x in (pvx.get("npoc") or [])]
+    src += [(x, 1.5) for x in (pvx.get("hvn") or [])]
+    src = sorted((float(a), w) for a, w in src if a is not None)
+    cl = []
+    for a, w in src:
+        if cl and a - cl[-1]["hi"] <= st_ * 1.5 and a - cl[-1]["lo"] <= st_ * 3:
+            c = cl[-1]
+            c["w"] += w
+            c["n"] += 1
+            c["sum"] += a * w
+            c["hi"] = a
+        else:
+            cl.append({"w": w, "n": 1, "sum": a * w, "hi": a, "lo": a})
+    for c in cl:
+        c["lv"] = c["sum"] / c["w"]
+    cl = [c for c in cl if c["n"] >= 2 or c["w"] >= 3]
+    above = sorted([c for c in cl if c["lv"] > spot], key=lambda c: c["lv"])[:3]
+    below = sorted([c for c in cl if c["lv"] <= spot], key=lambda c: -c["lv"])[:3]
+    pick = above + below
+    if not pick:
+        return [], ""
+    top = max(pick, key=lambda c: c["w"])
+    zs = []
+    for c in pick:
+        up = c["lv"] > spot
+        strong = c is top
+        zs.append({"name": "VALUE", "sup": up, "full": (c["lv"] - pad, c["lv"] + pad), "s": min(9, int(round(c["w"]))),
+                   "color": "#6d28d9" if strong else ("#b91c1c" if up else "#15803d"), "alpha": 0.40 if strong else 0.24,
+                   "lab": f"🧭 VALUE {c['lv']:,.0f} · {c['n']} level mile" + (" · sabse majboot" if strong else "")})
+    return zs, f"🧭 VALUE · {pvx['stance'][0]} {pvx['score']:+.0f} · POC {info['poc']:,.0f}"
+
+
 def poc_chart_zones(info, spot):
     """🎯 POC chart view ke level: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer."""
     if not info:
@@ -6584,7 +6635,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             except Exception as _epv:
                 st.caption(f"Value Migration nahi bana: {_epv}")
         if _poc_info and _liq:                                         # chart ke liye bhi yahin se (🎯 POC button)
-            _pcz, _pct = poc_chart_zones(_poc_info, float(spot))
+            _pcz, _pct = pv_chart_zones(_poc_info, float(spot)) if _poc_info.get("pv") else poc_chart_zones(_poc_info, float(spot))
             if _pcz:
                 _pc = method_chart_data(_liq, _pcz, _pct + f" · {_ist_now():%d %b}", "pc")
         if _poc_info and not st.session_state.get("_is_past"):
