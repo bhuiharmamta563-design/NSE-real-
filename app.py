@@ -5958,6 +5958,287 @@ def poc_full(df, spot, hist, ana=None, gxi=None, vri=None):
     return poc_pro_apply(info, df, spot, ana, gxi, vri)
 
 
+# ---------------- 🧭 Value Migration Pro: POC Master Guide ke rules (calculation) ----------------
+PV_STORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "poc_profile_store.json")
+_pv_lock = threading.Lock()
+PV_KEEP_DAYS = 15
+
+
+def _pv_load():
+    try:
+        with open(PV_STORE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _pv_save(s):
+    try:
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(PV_STORE), suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(s, f, ensure_ascii=False)
+        os.replace(tmp, PV_STORE)
+    except Exception:
+        pass
+
+
+def _pv_va(prof):
+    """{strike: volume} -> (poc, val, vah, strikes, volumes). 70% Value Area, POC se bahar ki taraf (bada pados pehle)."""
+    ks = sorted(prof)
+    tot = [float(prof[k]) for k in ks]
+    allt = sum(tot)
+    if len(ks) < 3 or allt <= 0:
+        return None
+    pi = max(range(len(ks)), key=lambda i: tot[i])
+    lo = hi = pi
+    acc = tot[pi]
+    while acc < 0.7 * allt and (lo > 0 or hi < len(ks) - 1):
+        u = tot[hi + 1] if hi < len(ks) - 1 else -1
+        d = tot[lo - 1] if lo > 0 else -1
+        if u >= d:
+            hi += 1
+            acc += tot[hi]
+        else:
+            lo -= 1
+            acc += tot[lo]
+    return ks[pi], ks[lo], ks[hi], ks, tot
+
+
+def pv_engine(df, spot, hist, info, inst, day, live=True, n=12):
+    """POC & Value Migration Master Guide ke rules ko option chain ke volume profile par lagata hai.
+    Wapas: dict (shape, edge, HVN / LVN, dPOC migration, acceptance vs rejection, prev POC, nPOC, composite, IB POC, chop, score).
+    Dhyan: yeh option chain ka (Call + Put) strike-wise volume profile hai, asli price-volume profile nahi."""
+    if not info:
+        return None
+    spot = float(spot)
+    prof = {}
+    for r in footprint_ladder(df, spot, n):
+        prof[float(r[0])] = float(r[1]) + float(r[2])
+    if len(prof) < 5:
+        return None
+    step = float(info.get("step") or 50.0)
+    now = _ist_now()
+
+    # ---- din ka profile store (live mein hi likhta hai) ----
+    store, today = {}, {}
+    with _pv_lock:
+        store = _pv_load()
+        days = store.setdefault(inst, {})
+        today = days.setdefault(day, {"prof": {}})
+        if live:
+            merged = {float(k): float(v) for k, v in today.get("prof", {}).items()}
+            merged.update(prof)                                    # chain ka volume din bhar badhta hai: taaza value rakho
+            today["prof"] = {str(k): v for k, v in merged.items()}
+            today["hi"] = max(float(today.get("hi", spot)), spot)
+            today["lo"] = min(float(today.get("lo", spot)), spot)
+            vv = _pv_va(merged)
+            if vv:
+                today["poc"], today["val"], today["vah"] = vv[0], vv[1], vv[2]
+            hm = now.hour * 60 + now.minute
+            if "ib_poc" not in today and 10 * 60 + 15 <= hm <= 10 * 60 + 45 and vv:
+                today["ib_poc"] = vv[0]                            # Initial Balance (9:15-10:15) ke baad ka POC
+            for old in sorted(days)[:-PV_KEEP_DAYS]:
+                days.pop(old, None)
+            _pv_save(store)
+    full = {float(k): float(v) for k, v in today.get("prof", {}).items()} or prof
+    cur = _pv_va(full) or _pv_va(prof)
+    if not cur:
+        return None
+    poc, val, vah, ks, tot = cur
+    allt = float(sum(tot)) or 1.0
+    pv_ = {ks[i]: tot[i] for i in range(len(ks))}
+    pocv = pv_[poc]
+
+    # ---- profile shape: spike vs broad HVN, HVN / LVN ----
+    hvn, lvn = [], []
+    for i in range(1, len(ks) - 1):
+        if tot[i] >= tot[i - 1] and tot[i] >= tot[i + 1] and tot[i] >= 0.6 * pocv:
+            hvn.append(ks[i])
+        if tot[i] <= tot[i - 1] and tot[i] <= tot[i + 1] and tot[i] <= 0.4 * pocv:
+            lvn.append(ks[i])
+    share = pocv / allt
+    pi = ks.index(poc)
+    nb = [tot[j] for j in (pi - 1, pi + 1) if 0 <= j < len(ks)]
+    wide = sum(1 for t in tot if t >= 0.6 * pocv)
+    if share >= 0.18 and nb and (sum(nb) / len(nb)) <= 0.5 * pocv:
+        shape = "spike"
+    elif wide >= 3:
+        shape = "broad"
+    else:
+        shape = "normal"
+    wva = max(vah - val, step)
+    rel = (poc - val) / wva
+    edge = "low" if rel <= 0.25 else "high" if rel >= 0.75 else "mid"
+    vwas = sum(k * v for k, v in pv_.items()) / allt                 # volume-weighted average strike (VWAP jaisa)
+    vdiff = vwas - poc
+
+    # ---- dPOC migration (history se) ----
+    pocs = [float(h[1]) for h in (hist or [])] + [float(info["poc"])]
+    spots = [float(h[2]) for h in (hist or [])][-12:] + [spot]
+    net = pocs[-1] - pocs[0]
+    if len(pocs) < 6:
+        mig = "wait"
+    elif net >= step:
+        mig = "up"
+    elif net <= -step:
+        mig = "down"
+    elif max(pocs) - min(pocs) < step:
+        mig = "stall"
+    else:
+        mig = "drift"
+    # ---- acceptance vs rejection (spot ka POC ke saath vyavhaar) ----
+    touched = any(abs(s - poc) <= 0.5 * step for s in spots[:-1])
+    dist = spot - poc
+    if len(spots) < 6:
+        ar = "wait"
+    elif touched and abs(dist) >= step:
+        ar = "reject_up" if dist > 0 else "reject_down"
+    elif abs(dist) <= step and (max(spots) - min(spots)) <= 2 * step:
+        ar = "accept"
+    else:
+        ar = "none"
+    # ---- breakout validity (guide ka core rule) ----
+    pos = info["pos"]
+    if pos == "inside":
+        brk = "inside"
+    elif (pos == "above" and mig == "up") or (pos == "below" and mig == "down"):
+        brk = "valid"
+    elif mig in ("stall", "drift"):
+        brk = "fakeout"
+    else:
+        brk = "unconfirmed"
+    chop = pos == "inside" and mig in ("stall", "wait") and ar in ("accept", "wait", "none")
+
+    # ---- pichhle sessions: prev POC, nPOC, composite ----
+    prior = [d for d in sorted(store.get(inst, {})) if d < day][-5:]
+    pdat = {d: store[inst][d] for d in prior}
+    prev = pdat[prior[-1]] if prior else None
+    prev_bias = None
+    if prev and prev.get("poc") is not None:
+        pp, pl_, ph_ = float(prev["poc"]), float(prev.get("val", prev["poc"])), float(prev.get("vah", prev["poc"]))
+        prev_bias = {"poc": pp, "val": pl_, "vah": ph_, "side": "above" if spot > pp + step * 0.25 else "below" if spot < pp - step * 0.25 else "at",
+                     "inva": pl_ <= spot <= ph_}
+    npoc = []
+    for i, d in enumerate(prior):
+        pc = pdat[d].get("poc")
+        if pc is None:
+            continue
+        later = [pdat[x] for x in prior[i + 1:]] + [{"hi": today.get("hi", spot), "lo": today.get("lo", spot)}]
+        hit = any(float(x.get("lo", 1e18)) <= float(pc) <= float(x.get("hi", -1e18)) for x in later)
+        if not hit:
+            npoc.append({"lv": float(pc), "age": len(prior) - i, "day": d})
+    comp = None
+    if prior:
+        cp = {}
+        for d in prior[-4:] + [day]:
+            src = full if d == day else pdat[d].get("prof", {})
+            for k, v in src.items():
+                cp[float(k)] = cp.get(float(k), 0.0) + float(v)
+        cv = _pv_va(cp)
+        if cv:
+            comp = {"poc": cv[0], "val": cv[1], "vah": cv[2], "days": len(prior[-4:]) + 1,
+                    "side": "above" if spot > cv[0] + step * 0.25 else "below" if spot < cv[0] - step * 0.25 else "at"}
+    ib = today.get("ib_poc")
+
+    # ---- score (-100 mandi .. +100 tezi) ----
+    def sg(x):
+        return 1.0 if x > 0 else -1.0 if x < 0 else 0.0
+    parts = []
+    if brk == "valid":
+        parts.append(("Breakout + POC saath", sg(1 if pos == "above" else -1), 30))
+    elif brk in ("fakeout", "unconfirmed"):
+        parts.append(("Breakout, POC saath nahi (ulta jhukav)", -0.5 * sg(1 if pos == "above" else -1), 30))
+    else:
+        parts.append(("VA ke andar (beech)", 0.0, 30))
+    parts.append(("dPOC khisakna", {"up": 1.0, "down": -1.0}.get(mig, 0.0), 25))
+    if prev_bias:
+        parts.append(("Pichhle din ka POC", {"above": 1.0, "below": -1.0}.get(prev_bias["side"], 0.0), 10))
+    if comp:
+        parts.append(("Composite POC", {"above": 1.0, "below": -1.0}.get(comp["side"], 0.0), 15))
+    parts.append(("Volume-avg strike vs POC", sg(vdiff) if abs(vdiff) >= step * 0.25 else 0.0, 10))
+    if ib is not None:
+        parts.append(("IB POC", sg(spot - float(ib)) if abs(spot - float(ib)) >= step * 0.25 else 0.0, 10))
+    ws = sum(w for _, _, w in parts) or 1
+    score = sum(x * w for _, x, w in parts) / ws * 100
+    # ---- stance ----
+    if chop:
+        stance = ("NO-TRADE / CHOP", "#64748b", "VA ke andar aur POC sthir: beech mein breakout na pakdein, VAH / VAL ke paas hi kaam karein ya trade chhodein.")
+    elif brk == "valid":
+        stance = ("TREND · breakout sahi", "#15803d" if pos == "above" else "#b91c1c",
+                  "Price VA ke bahar aur POC bhi usi disha mein khisak raha: naye prices ko sweekriti mili, pullback par saath chalein.")
+    elif brk in ("fakeout", "unconfirmed"):
+        stance = ("FAKEOUT KA KHATRA", "#b45309",
+                  "Price VA ke bahar par POC saath nahi aaya: breakout peeche mat bhaagein, POC tak wapsi ka dhyan rakhein.")
+    else:
+        stance = ("RANGE · VA ke andar", "#b45309", f"VAH {vah:,.0f} ke paas bechna, VAL {val:,.0f} ke paas kharidna, target POC {poc:,.0f}.")
+    # ---- aas-paas ke level ----
+    lv = [("POC", poc), ("VAH", vah), ("VAL", val)]
+    lv += [("HVN", x) for x in hvn if x != poc]
+    if prev_bias:
+        lv.append(("Pichhla POC", prev_bias["poc"]))
+    if comp:
+        lv.append(("Composite POC", comp["poc"]))
+    lv += [(f"nPOC ({x['age']}d)", x["lv"]) for x in npoc]
+    ab = sorted([x for x in lv if x[1] > spot + 1e-9], key=lambda x: x[1])[:3]
+    be = sorted([x for x in lv if x[1] < spot - 1e-9], key=lambda x: -x[1])[:3]
+    lvn_up = min([x for x in lvn if x > spot], default=None)
+    lvn_dn = max([x for x in lvn if x < spot], default=None)
+    return {"poc": poc, "val": val, "vah": vah, "share": share, "shape": shape, "wide": wide, "edge": edge, "rel": rel,
+            "hvn": hvn, "lvn": lvn, "vwas": vwas, "vdiff": vdiff, "mig": mig, "net": net, "ar": ar, "brk": brk, "chop": chop,
+            "prev": prev_bias, "npoc": npoc, "comp": comp, "ib": ib, "score": score, "parts": parts, "stance": stance,
+            "above": ab, "below": be, "lvn_up": lvn_up, "lvn_dn": lvn_dn, "step": step, "pos": pos, "days": len(prior)}
+
+
+def pv_panel_html(pv, spot):
+    if not pv:
+        return ""
+    f0 = lambda x: "—" if x is None else f"{float(x):,.0f}"
+    sc = pv["score"]
+    col = "#15803d" if sc >= 20 else "#b91c1c" if sc <= -20 else "#b45309"
+    lab = "tezi" if sc >= 20 else "mandi" if sc <= -20 else "sideways"
+    nm, sc_col, why = pv["stance"]
+    barp = min(max((sc + 100) / 2, 0), 100)
+    bar = ("<div style='position:relative;height:10px;margin:6px 4px 10px;border-radius:5px;background:linear-gradient(90deg,#fecaca,#fef3c7,#bbf7d0)'>"
+           f"<div style='position:absolute;left:calc({barp:.0f}% - 5px);top:-2px;width:10px;height:14px;border-radius:3px;background:{col};border:2px solid #fff'></div></div>")
+    shape = {"spike": "sharp SPIKE POC (pinpoint reaction)", "broad": f"broad HVN ({pv['wide']} strike, balance zone)", "normal": "normal shape"}[pv["shape"]]
+    edge = {"low": "⚠ Poor/Edge POC: VAL ke paas (neeche ki taraf aggressive positioning)", "high": "⚠ Poor/Edge POC: VAH ke paas (upar ki taraf aggressive positioning)",
+            "mid": "POC value ke beech mein (balanced)"}[pv["edge"]]
+    mig = {"up": "▲ POC upar khisak raha (acceptance)", "down": "▼ POC neeche khisak raha (acceptance)", "stall": "▬ POC atka hua (stalled)",
+           "drift": "↔ POC idhar-udhar (saaf disha nahi)", "wait": "data jama ho raha (~3 min)"}[pv["mig"]]
+    ar = {"accept": "ACCEPTANCE: price POC ke paas ruk kar naya volume bana raha", "reject_up": "REJECTION: POC chhoo kar upar palta",
+          "reject_down": "REJECTION: POC chhoo kar neeche palta", "none": "POC par abhi koi saaf acceptance / rejection nahi", "wait": "data jama ho raha"}[pv["ar"]]
+    brk = {"valid": "✅ Breakout valid: VA ke bahar + POC saath", "fakeout": "⛔ Fakeout risk: VA ke bahar par POC sthir / saath nahi",
+           "unconfirmed": "⛔ Breakout POC se confirm nahi", "inside": "VA ke andar (breakout nahi)"}[pv["brk"]]
+    rows = [f"<div><b>Shape:</b> {shape} · POC volume {pv['share'] * 100:.0f}%</div>",
+            f"<div>{edge}</div>",
+            f"<div><b>Volume-avg strike</b> {pv['vwas']:,.0f} ({pv['vdiff']:+.0f} POC se) · {'volume upar jama' if pv['vdiff'] > pv['step'] * .25 else 'volume neeche jama' if pv['vdiff'] < -pv['step'] * .25 else 'POC ke saath aligned'}</div>",
+            f"<div><b>dPOC:</b> {mig}</div><div><b>POC par:</b> {ar}</div><div><b>Breakout check:</b> {brk}</div>"]
+    if pv["prev"]:
+        p = pv["prev"]
+        rows.append(f"<div><b>Pichhla din:</b> POC {f0(p['poc'])} · VA {f0(p['val'])}–{f0(p['vah'])} · spot POC se {p['side'] == 'above' and 'upar' or p['side'] == 'below' and 'neeche' or 'paas'}"
+                    f"{' · VA ke andar' if p['inva'] else ''}</div>")
+    else:
+        rows.append("<div style='color:#64748b'>Pichhle din ka profile abhi store mein nahi: aaj ka din save ho raha, kal se Prev POC / nPOC / Composite chalenge.</div>")
+    if pv["comp"]:
+        c = pv["comp"]
+        rows.append(f"<div><b>Composite ({c['days']} din):</b> POC {f0(c['poc'])} · VA {f0(c['val'])}–{f0(c['vah'])}</div>")
+    if pv["npoc"]:
+        rows.append("<div><b>Naked POC (bina chhuye):</b> " + " · ".join(f"{f0(x['lv'])} ({x['age']}d)" for x in pv["npoc"]) + "</div>")
+    rows.append(f"<div><b>IB POC:</b> {f0(pv['ib']) if pv['ib'] is not None else '10:15–10:45 ke beech app chalu ho to banta hai'}</div>")
+    lv = lambda L: " · ".join(f"{n} {f0(x)}" for n, x in L) or "—"
+    rows.append(f"<div style='margin-top:3px'>⬆ Upar ke level: {lv(pv['above'])}</div><div>⬇ Neeche ke level: {lv(pv['below'])}</div>")
+    if pv["lvn_up"] is not None or pv["lvn_dn"] is not None:
+        rows.append(f"<div>⚡ Kam volume (LVN, tez chalne wali jagah): upar {f0(pv['lvn_up'])} · neeche {f0(pv['lvn_dn'])}</div>")
+    comps = " · ".join(f"{n} {x * 1:+.1f}" for n, x, w in pv["parts"])
+    return ("<div style='margin-top:8px;padding:8px;border:1px solid #99f6e4;border-radius:10px;font-size:13px;line-height:1.5'>"
+            f"<div style='font-weight:800;font-size:14px'>🧭 Value Migration Pro <span style='color:{sc_col}'>{nm}</span></div>"
+            f"<div style='font-weight:700;color:{col}'>Score {sc:+.0f} ({lab})</div>{bar}"
+            + "".join(rows) +
+            f"<div style='margin:4px 0;font-weight:700'>{why}</div>"
+            f"<div style='color:#64748b;font-size:11px'>Score: {comps}</div>"
+            "<div style='color:#64748b;font-size:11px;margin-top:3px'>Yeh option chain (Call + Put) ke strike-wise volume se bana profile hai, asli price-volume profile nahi. Paper analysis hai, salah nahi.</div></div>")
+
+
 def poc_chart_zones(info, spot):
     """🎯 POC chart view ke level: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer."""
     if not info:
@@ -5985,8 +6266,33 @@ def poc_chart_zones(info, spot):
         zs.append({"name": f"POC {sd}", "sup": not up, "full": (pl["ent"] - pad, pl["ent"] + pad), "s": 9, "color": "#15803d" if up else "#b91c1c",
                    "alpha": 0.30, "arrow": "up" if up else "down", "to": pl["tg"][0], "sl": pl["sl"], "slot": i_,
                    "lab": f"🎯 POC {sd} {pl.get('note', '')[4:]} · एंट्री {pl['ent']:.0f} · SL {pl['sl']:.0f} · T {pl['tg'][0]:.0f} · 1:{pl['rr']:.1f}"})
+    pvx = info.get("pv") or {}
+    if pvx.get("comp") and abs(pvx["comp"]["poc"] - info["poc"]) > pad:
+        zs.append({"name": "Composite POC", "sup": pvx["comp"]["poc"] > float(spot), "full": (pvx["comp"]["poc"] - pad, pvx["comp"]["poc"] + pad), "s": 3,
+                   "color": "#0d9488", "alpha": 0.22, "lab": f"🧭 Composite POC {pvx['comp']['poc']:,.0f} ({pvx['comp']['days']} din)"})
+    if pvx:
+        pv_p = pvx.get("prev")
+        if pv_p:
+            for nm_, lv_, lab_ in (("Prev POC", pv_p["poc"], "Pichhla POC"), ("Prev VAH", pv_p["vah"], "Pichhla VAH"), ("Prev VAL", pv_p["val"], "Pichhla VAL")):
+                if abs(lv_ - info["poc"]) > pad:
+                    zs.append({"name": nm_, "sup": lv_ > float(spot), "full": (lv_ - pad, lv_ + pad), "s": 2, "color": "#0369a1",
+                               "alpha": 0.30 if nm_ == "Prev POC" else 0.14, "lab": f"🧭 {lab_} {lv_:,.0f}"})
+        if pvx.get("ib") is not None and abs(float(pvx["ib"]) - info["poc"]) > pad:
+            zs.append({"name": "IB POC", "sup": float(pvx["ib"]) > float(spot), "full": (float(pvx["ib"]) - pad, float(pvx["ib"]) + pad), "s": 2,
+                       "color": "#c2410c", "alpha": 0.22, "lab": f"🧭 IB POC {float(pvx['ib']):,.0f}"})
+        for x_ in (pvx.get("hvn") or [])[:4]:
+            if abs(x_ - info["poc"]) > pad:
+                zs.append({"name": "HVN", "sup": x_ > float(spot), "full": (x_ - pad, x_ + pad), "s": 2, "color": "#7c3aed", "alpha": 0.14,
+                           "lab": f"🧭 HVN {x_:,.0f} (volume bhari, price rukta)"})
+        for x_ in (pvx.get("lvn") or [])[:4]:
+            zs.append({"name": "LVN", "sup": x_ > float(spot), "full": (x_ - st_ * 0.3, x_ + st_ * 0.3), "s": 1, "color": "#f59e0b", "alpha": 0.12,
+                       "lab": f"🧭 LVN {x_:,.0f} (kam volume, tez chalta)"})
+    for x_ in (pvx.get("npoc") or [])[:3]:
+        zs.append({"name": "nPOC", "sup": x_["lv"] > float(spot), "full": (x_["lv"] - pad, x_["lv"] + pad), "s": 3,
+                   "color": "#475569", "alpha": 0.22, "lab": f"🧭 nPOC {x_['lv']:,.0f} ({x_['age']} din purana, bina chhuya)"})
     pn = {"above": "VA ke upar", "below": "VA ke neeche", "inside": "VA ke andar"}[info["pos"]]
-    return zs, f"🎯 POC {info['poc']:,.0f} · VA {info['val']:,.0f}-{info['vah']:,.0f} · {pn}"
+    stx = (f" · 🧭 {pvx['stance'][0]} {pvx['score']:+.0f}" if pvx else "")
+    return zs, f"🎯 POC {info['poc']:,.0f} · VA {info['val']:,.0f}-{info['vah']:,.0f} · {pn}" + stx
 
 
 def _poc_pro_html(info):
@@ -6263,11 +6569,20 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 st.caption(f"VEER view nahi bana: {_e6}")
     except Exception as _e:
         st.caption(f"M1 / M2 / Greek view nahi bana: {_e}")
-    _poc_info, _poc_plans = None, {}
+    _poc_info, _poc_plans, _pv_info = None, {}, None
     try:                               # 🎯 POC Magnet
         _hk2 = f"_poc_hist_{inst_name}_{expiry_date}"
         _ph = [] if st.session_state.get("_is_past") else list(st.session_state.get(_hk2, []))
         _poc_info, _poc_plans = poc_full(df, float(spot), _ph, ana, _gx_info, _veer_info)
+        _pv_info = None
+        if _poc_info:
+            try:
+                _live = not st.session_state.get("_is_past")
+                _pday = _ist_now().strftime("%Y-%m-%d") if _live else str(chart_day)[:10]
+                _pv_info = pv_engine(df, float(spot), _ph, _poc_info, inst_name, _pday, _live)
+                _poc_info["pv"] = _pv_info
+            except Exception as _epv:
+                st.caption(f"Value Migration nahi bana: {_epv}")
         if _poc_info and _liq:                                         # chart ke liye bhi yahin se (🎯 POC button)
             _pcz, _pct = poc_chart_zones(_poc_info, float(spot))
             if _pcz:
@@ -6308,37 +6623,16 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
         _cd = candles if src == "intraday" else None
         _log = _load_plan_log() if st.session_state.get("_is_past") else track_plans(_trk, spot, _cd, inst_name)
         _meths = [_PM[1], _PM[3], "🦁 VEER", _PM[5], "🎯 POC"]          # Price, PROB, VEER, GEX – sab hamesha scoreboard mein
-        st.markdown(scoreboard_html(_log, inst_name, _meths), unsafe_allow_html=True)
-        try:                                                  # VEER / GEX ke niche: strike ladder (bada upar, chota neeche)
-            st.markdown(strike_ladder_html(df, spot), unsafe_allow_html=True)
-            st.markdown(poc_panel_html(_poc_info, spot), unsafe_allow_html=True)
-        except Exception as _el:
-            st.caption(f"Strike ladder nahi bana: {_el}")
     except Exception as _e4:
         st.caption(f"Scoreboard nahi bana: {_e4}")
+    if _pv_info:                       # 🧭 Value Migration Pro (POC Master Guide)
+        st.markdown(pv_panel_html(_pv_info, spot), unsafe_allow_html=True)
     if not _plan_new:                  # is baar plan nahi bana to purana box hata do (pehle jaisa hi)
         _plan_box.empty()
         st.session_state.pop("_plan_cache", None)
     components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "gx": _gx, "vr": _vr, "pc": _pc, "alerts": ana.get("zalerts") or [],
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
-    if not st.session_state.get("_is_past") and not df.empty:                                          # 💥 Gamma Blast detector
-        _gk = f"gblast_{inst_name}_{expiry_date}"
-        try:
-            _gb = gamma_blast(df, spot, str(expiry_date)[:10] == _ist_now().strftime("%Y-%m-%d"),
-                              st.session_state.setdefault(_gk, []), time.time())
-            if _gb is None:
-                st.caption("💥 Gamma Blast: data jama ho raha hai (lagbhag 5 minute)…")
-            else:
-                {"🔴": st.error, "🟡": st.warning, "🟢": st.success}[_gb["status"][0]](
-                    f"💥 Gamma Blast {_gb['score']}/100 · {_gb['status']}  \\n"
-                    + " · ".join(("✔ " if ok else "✘ ") + t for ok, t in _gb["checks"]))
-        except Exception as _e:
-            st.caption(f"Gamma Blast nahi bana: {_e}")
-
-    if _veer_info and _veer_info.get("gates"):                       # 🦁 VEER: faisla, Greeks, buy / sell, range
-        with st.expander("🦁 VEER · क्यों BUY / SELL / WAIT · कहाँ Buy-Sell ज़्यादा · मार्केट कहाँ तक", expanded=False):
-            st.markdown(veer_panel_html(_veer_info), unsafe_allow_html=True)
 
 
 # ---------------- Page ----------------
