@@ -956,7 +956,7 @@ def prev_close_for(day):
     return None
 
 
-def method_chart_data(base, zones, title, key, adv=None):
+def method_chart_data(base, zones, title, key, adv=None, plans=None):
     """LIQ view wale candle data par Method 1 / 2 ke zone."""
     if not base or not zones:
         return None
@@ -988,6 +988,8 @@ def method_chart_data(base, zones, title, key, adv=None):
     out.update(sig=f"{base['sig']}|{key}", lo=lo, hi=hi,
                flo=min([lo] + [x["lo"] - rng * 0.2 for x in levels]), fhi=max([hi] + [x["hi"] + rng * 0.2 for x in levels]),
                lq={"title": title, "bands": [], "sweeps": [], "levels": levels, "dhi": dhi, "dlo": dlo})
+    if plans is not None:
+        out["lq"]["plans"] = plans
     if adv:
         out["lq"]["adv"] = {"v": adv["v"], "conv": adv["conv"], "lab": adv["lab"], "col": adv["col"], "n": adv["n"]}
     return out
@@ -3084,6 +3086,26 @@ function liqLabels(cl, Y){
     .filter(function(m){ return m.y > T - 4 && m.y < T + ph + 18; });
   var ys = spread(items.map(function(m){ return Math.max(m.y, T + hu + 12); }), 16);
   items.forEach(function(m, k){ chip(Math.max(L + 2, L + pw - textW(m.s, 9.5) - 14), Math.min(ys[k], T + ph - hd - 5), m.s, m.c); });
+  if (D.lq.plans) {                                       // 🎯 ENTRY / EXIT (SL) / TARGET: line, position-box aur price tag
+    if (!D.lq.plans.length) chip(L + 4, T + hu + 14, 'TRADE PLAN: abhi setup nahi · WAIT', '#64748b');
+    var xs = L + pw * 0.58, xe = L + pw - 4, tags = [];
+    function yc(v){ return Math.max(T + 8, Math.min(T + ph - 8, Y(v))); }
+    function oor(v){ var y = Y(v); return y < T + 8 ? '▲ ' : (y > T + ph - 8 ? '▼ ' : ''); }
+    D.lq.plans.forEach(function(P){
+      var buy = P.side === 'BUY', yE = yc(P.ent), yS = yc(P.sl), yT = yc(P.tg), op = P.weak ? 0.55 : 1;
+      cl.push('<rect x="' + f1(xs) + '" y="' + f1(Math.min(yE, yT)) + '" width="' + f1(xe - xs) + '" height="' + f1(Math.max(Math.abs(yT - yE), 1)) + '" fill="#16a34a" fill-opacity="' + (0.12 * op) + '"/>' +
+              '<rect x="' + f1(xs) + '" y="' + f1(Math.min(yE, yS)) + '" width="' + f1(xe - xs) + '" height="' + f1(Math.max(Math.abs(yS - yE), 1)) + '" fill="#dc2626" fill-opacity="' + (0.12 * op) + '"/>');
+      [[yE, '#2563eb', 1.8], [yS, '#dc2626', 1.4], [yT, '#16a34a', 1.4]].forEach(function(ln){
+        cl.push('<line x1="' + f1(xs) + '" x2="' + f1(xe) + '" y1="' + f1(ln[0]) + '" y2="' + f1(ln[0]) + '" stroke="' + ln[1] + '" stroke-width="' + ln[2] + '" stroke-dasharray="6 4" stroke-opacity="' + op + '"/>');
+      });
+      var tag = P.weak ? (P.against ? ' · ⛔ bias ulta' : ' · ⚠ kamzor') : '';
+      tags.push({y: yE - 3, c: '#2563eb', s: (buy ? '🟢 BUY' : '🔴 SELL') + ' ENTRY ' + oor(P.ent) + pfmt(P.ent) + (P.now ? ' (abhi)' : ' (wait)') + ' · ' + P.grade + ' · 1:' + P.rr.toFixed(1) + tag});
+      tags.push({y: yS + (buy ? 14 : -3), c: '#dc2626', s: '✖ EXIT (SL) ' + oor(P.sl) + pfmt(P.sl) + ' · risk ' + Math.round(Math.abs(P.ent - P.sl)) + ' pt'});
+      tags.push({y: yT + (buy ? -3 : 14), c: '#16a34a', s: '🎯 TARGET ' + oor(P.tg) + pfmt(P.tg) + ' · +' + Math.round(Math.abs(P.tg - P.ent)) + ' pt'});
+    });
+    var tys = spread(tags.map(function(t){ return t.y; }), 16);
+    tags.forEach(function(t, k){ chip(Math.max(L + 2, xe - 92 - textW(t.s, 9.5) - 10), Math.max(T + 12, Math.min(T + ph - 4, tys[k])), t.s, t.c); });
+  }
   if (D.lq.adv) {                                         // 🎯 POC ADV badge: ek number (-100..+100) + conviction
     var A = D.lq.adv, an = (A.v > 0 ? '+' : '') + Math.round(A.v);
     var t1 = '🎯 POC ADV  ' + an, t2 = A.lab + ' · conv ' + Math.round(A.conv) + '% · ' + A.n + ' level';
@@ -6483,6 +6505,63 @@ def poc_adv_score(info, spot):
             "parts": [(nm, round(x, 2), w) for nm, x, w in parts]}
 
 
+def poc_plan_view(info, spot):
+    """🎯 Chart par dikhane ke liye trade plan: Entry / Exit (SL) / Target + RR + grade.
+    Tracked plan (grade A+ / A / B) pehle; na ho to kamzor (C) ya bias-ulta plan bhi 'kamzor' tag ke saath, taaki level dikhe par trade ka dhoka na ho."""
+    if not info:
+        return []
+    spot = float(spot)
+    step = float(info.get("step") or 50.0)
+    tr = info.get("plans") or {}
+    src = tr if tr else (info.get("plans_all") or {})
+    notes = info.get("pnotes") or {}
+    out = []
+    for sd, pl in sorted(src.items()):
+        try:
+            nt = notes.get(sd, {})
+            grade = nt.get("grade") or (str(pl.get("note", ""))[4:] or "-")
+            weak = (not tr) or grade == "C" or bool(nt.get("against"))
+            out.append({"side": sd, "ent": float(pl["ent"]), "sl": float(pl["sl"]), "tg": float(pl["tg"][0]), "rr": float(pl["rr"]),
+                        "grade": grade, "now": abs(float(pl["ent"]) - spot) <= step * 0.25, "weak": bool(weak), "against": bool(nt.get("against"))})
+        except Exception:
+            continue
+    return out
+
+
+def pv_level_score(df, lv, step, spot, c, g, stx, p1, volmax):
+    """⭐ VALUE level ki taaqat (0-100): chart label ke saare features ko jodkar EK number.
+    Confluence 25 (kitne level ek jagah) + Volume 20 (chain ke sabse bhari strike se kitna) + OI 15 (level ki rakhwali karne wali side:
+    upar wale level par Call OI, neeche wale par Put OI) + Gamma 15 (γ+ pin = level chipakta, γ- = tez toota) + Status 15 (TIKA / FAKEOUT = level chala,
+    TOOTA = level toota) + Reach 10 (aaj bache samay mein chhoone ka %). Grade: A+ >=75, A >=60, B >=45, baaki C. Anumaan hai, official formula nahi."""
+    try:
+        conf = min(float(c.get("w", 0.0)) / 8.0, 1.0)
+        volr, oir = 0.5, 0.5
+        d = df.copy()
+        d["_k"] = pd.to_numeric(d["Strike"], errors="coerce").astype(float)
+        near = d[(d["_k"] - lv).abs() <= step * 0.75]
+        if not near.empty:
+            gs = lambda col: float(pd.to_numeric(near[col], errors="coerce").fillna(0).sum()) if col in near.columns else 0.0
+            vol = gs("Call Vol") + gs("Put Vol")
+            volr = min(vol / volmax, 1.0) if volmax > 0 else 0.5
+            coi, poi = gs("Call OI"), gs("Put OI")
+            if coi + poi > 0:
+                dom = (coi if lv > float(spot) else poi) / (coi + poi)          # level ki rakhwali karne wali side ka hissa
+                oir = max(0.0, min(1.0, (dom - 0.35) / 0.4))
+        gam = 0.5
+        if g:
+            gam = 1.0 if g["gex"] > 0 else 0.0 if g["gex"] < 0 else 0.5
+        st = 0.5                                                       # abhi test nahi hua
+        if stx:
+            st = {"held_res": 1.0, "held_sup": 1.0, "fake_up": 0.8, "fake_down": 0.8, "up": 0.0, "down": 0.0}.get(stx[1], 0.5)
+        reach = 0.5 if p1 is None else max(0.0, min(1.0, float(p1) / 100.0))
+        parts = [("Confluence", conf, 25), ("Volume", volr, 20), ("OI", oir, 15), ("Gamma", gam, 15), ("Status", st, 15), ("Reach", reach, 10)]
+        sc = int(round(sum(x * w for _, x, w in parts)))
+        grade = "A+" if sc >= 75 else "A" if sc >= 60 else "B" if sc >= 45 else "C"
+        return {"s": sc, "grade": grade, "parts": [(n, round(x, 2), w) for n, x, w in parts]}
+    except Exception:
+        return None
+
+
 def pv_chart_zones(info, spot, c5=None, df=None):
     """🧭 VALUE: POC, VA, pichhla / composite / naked / IB POC, HVN, OI deewar, Max Pain, Gamma Flip sab ko jod kar (confluence) chart par
     sirf EK naam ke level dikhata hai. Kitne level ek jagah mile, wahi us level ki taaqat hai."""
@@ -6543,16 +6622,30 @@ def pv_chart_zones(info, spot, c5=None, df=None):
             if x_ is c:
                 return lst[k_ + 1]["lv"] if k_ + 1 < len(lst) else None
         return None
-    top = max(pick, key=lambda c: c["w"])
+    volmax = 0.0
+    if df is not None:
+        try:                                                           # chain ki sabse bhari strike ka (Call + Put) volume
+            _cv = pd.to_numeric(df["Call Vol"], errors="coerce").fillna(0) if "Call Vol" in df.columns else 0
+            _pv = pd.to_numeric(df["Put Vol"], errors="coerce").fillna(0) if "Put Vol" in df.columns else 0
+            volmax = float(np.max(np.asarray(_cv + _pv, dtype=float)))
+        except Exception:
+            volmax = 0.0
+    for c in pick:                                                     # har level ka Greek / status / ⭐ taaqat
+        c["_gk"] = pv_greeks(df, c["lv"], st_) if df is not None else None
+        c["_stx"] = (pv_level_status(c["lv"], st_, c5, df, info.get("mdir"), (c["_gk"] or {}).get("gex"))
+                     if (c5 is not None and df is not None) else None)
+        c["_p1"] = touch_prob(float(spot), float(c["lv"]), iv_, td_)
+        c["_ls"] = (pv_level_score(df, c["lv"], st_, spot, c, c["_gk"], c["_stx"], c["_p1"], volmax) if df is not None else None)
+    top = max(pick, key=lambda c: ((c["_ls"] or {}).get("s", 0), c["w"]))      # purple = sabse zyada ⭐ wala level
     zs = []
     for c in pick:
         up = c["lv"] > spot
         strong = c is top
-        gk_ = pv_greeks(df, c["lv"], st_) if df is not None else None
-        stx_ = pv_level_status(c["lv"], st_, c5, df, info.get("mdir"), (gk_ or {}).get("gex")) if (c5 is not None and df is not None) else None
+        ls_ = c["_ls"]
+        star = f" ⭐{ls_['s']}{ls_['grade'] if ls_['grade'] != 'C' else ''}" if ls_ else ""
         zs.append({"name": "VALUE", "sup": up, "full": (c["lv"] - pad, c["lv"] + pad), "s": min(9, int(round(c["w"]))),
                    "color": "#6d28d9" if strong else ("#b91c1c" if up else "#15803d"), "alpha": 0.40 if strong else 0.24,
-                   "lab": f"🧭 VALUE {c['lv']:,.0f}" + _pv_pct(spot, c['lv'], _nx(c), iv_, td_) + _pv_short(df, c['lv'], st_, gk_, stx_)})
+                   "lab": f"🧭 VALUE {c['lv']:,.0f}{star}" + _pv_pct(spot, c['lv'], _nx(c), iv_, td_) + _pv_short(df, c['lv'], st_, c["_gk"], c["_stx"])})
     return zs, f"🧭 VALUE · {pvx['stance'][0]} {pvx['score']:+.0f} · POC {info['poc']:,.0f}"
 
 
@@ -6909,7 +7002,8 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 _c5v = None
             _pcz, _pct = pv_chart_zones(_poc_info, float(spot), _c5v, df) if _poc_info.get("pv") else poc_chart_zones(_poc_info, float(spot))
             if _pcz:
-                _pc = method_chart_data(_liq, _pcz, _pct + f" · {_ist_now():%d %b}", "pc", adv=_poc_info.get("adv"))
+                _pc = method_chart_data(_liq, _pcz, _pct + f" · {_ist_now():%d %b}", "pc", adv=_poc_info.get("adv"),
+                                     plans=(poc_plan_view(_poc_info, float(spot)) if _poc_info.get("pv") else None))
         if _poc_info and not st.session_state.get("_is_past"):
             _nt = _ist_now()
             if not _ph or (_nt - _ph[-1][0]).total_seconds() >= 30:           # har ~30 second par ek reading
