@@ -6154,6 +6154,9 @@ def pv_engine(df, spot, hist, info, inst, day, live=True, n=12):
     parts.append(("Volume-avg strike vs POC", sg(vdiff) if abs(vdiff) >= step * 0.25 else 0.0, 10))
     if ib is not None:
         parts.append(("IB POC", sg(spot - float(ib)) if abs(spot - float(ib)) >= step * 0.25 else 0.0, 10))
+    gpos = info.get("g_pos")
+    if pos != "inside" and gpos is not None:                       # -ve gamma breakout ko tez karta hai, +ve gamma wapas kheenchta hai
+        parts.append(("Greek (gamma)", sg(1 if pos == "above" else -1) * (-0.5 if gpos else 0.5), 10))
     ws = sum(w for _, _, w in parts) or 1
     score = sum(x * w for _, x, w in parts) / ws * 100
     # ---- stance ----
@@ -6182,6 +6185,7 @@ def pv_engine(df, spot, hist, info, inst, day, live=True, n=12):
     return {"poc": poc, "val": val, "vah": vah, "share": share, "shape": shape, "wide": wide, "edge": edge, "rel": rel,
             "hvn": hvn, "lvn": lvn, "vwas": vwas, "vdiff": vdiff, "mig": mig, "net": net, "ar": ar, "brk": brk, "chop": chop,
             "prev": prev_bias, "npoc": npoc, "comp": comp, "ib": ib, "score": score, "parts": parts, "stance": stance,
+            "greek": {"iv": atm_iv(df, spot), "gpos": gpos, "flip": info.get("g_flip"), "stg": info.get("stg")},
             "above": ab, "below": be, "lvn_up": lvn_up, "lvn_dn": lvn_dn, "step": step, "pos": pos, "days": len(prior)}
 
 
@@ -6222,6 +6226,13 @@ def pv_panel_html(pv, spot):
         rows.append("<div><b>Naked POC (bina chhuye):</b> " + " · ".join(f"{f0(x['lv'])} ({x['age']}d)" for x in pv["npoc"]) + "</div>")
     rows.append(f"<div><b>IB POC:</b> {f0(pv['ib']) if pv['ib'] is not None else '10:15–10:45 ke beech app chalu ho to banta hai'}</div>")
     lv = lambda L: " · ".join(f"{n} {f0(x)}" for n, x in L) or "—"
+    gk = pv.get("greek") or {}
+    if gk:
+        sg_ = gk.get("stg")
+        rows.append("<div><b>Greeks:</b> ATM IV " + (f"{gk['iv']:.1f}" if gk.get("iv") else "—") + " · Gamma "
+                    + ("+ve (pin / range, breakout kamzor)" if gk.get("gpos") else "-ve (tez trend, breakout tez)" if gk.get("gpos") is not None else "—")
+                    + f" · Flip {f0(gk.get('flip'))}"
+                    + (f" · Straddle {sg_['lo']:,.0f}–{sg_['hi']:,.0f} · θ {sg_['theta']:.1f}/din · ν {sg_['vega']:.1f}" if sg_ else "") + "</div>")
     rows.append(f"<div style='margin-top:3px'>⬆ Upar ke level: {lv(pv['above'])}</div><div>⬇ Neeche ke level: {lv(pv['below'])}</div>")
     if pv["lvn_up"] is not None or pv["lvn_dn"] is not None:
         rows.append(f"<div>⚡ Kam volume (LVN, tez chalne wali jagah): upar {f0(pv['lvn_up'])} · neeche {f0(pv['lvn_dn'])}</div>")
@@ -6235,7 +6246,7 @@ def pv_panel_html(pv, spot):
             "<div style='color:#64748b;font-size:11px;margin-top:3px'>Yeh option chain (Call + Put) ke strike-wise volume se bana profile hai, asli price-volume profile nahi. Paper analysis hai, salah nahi.</div></div>")
 
 
-def pv_level_status(L, step, c5, df, mdir):
+def pv_level_status(L, step, c5, df, mdir, gex=None):
     """Level ka haal: TOOTA (candle close paar + 2 candle tike) / FAKEOUT (paar gaya par wapas andar) / TIKA (level ne roka) / None (abhi test nahi).
     Saath mein option chain se alignment: todne ki disha mein OI badlav (Call / Put) saath hai ya ulta, aur POC ki disha."""
     try:
@@ -6278,11 +6289,107 @@ def pv_level_status(L, step, c5, df, mdir):
         oi = "OI saath ✔" if pts == 2 else "OI aadha ~" if pts == 0 else "OI ulta ✘"
         pc = ("POC ✔" if (mdir == "up" and dirn > 0) or (mdir == "down" and dirn < 0) else
               "POC ulta ✘" if (mdir == "up" and dirn < 0) or (mdir == "down" and dirn > 0) else "POC sthir")
+        gk = ""
+        if gex:
+            if st_ in ("up", "down"):
+                gk = " · γ tez ✔" if gex < 0 else " · γ pin ✘"
+            else:
+                gk = " · γ pin ✔" if gex > 0 else " · γ tez ✘"
         name = {"up": "TOOTA ▲", "down": "TOOTA ▼", "fake_up": "FAKEOUT (upar se wapas)", "fake_down": "FAKEOUT (neeche se wapas)",
                 "held_res": "TIKA (resistance ne roka)", "held_sup": "TIKA (support ne roka)"}[st_]
-        return f"{name} · {oi} · {pc}", st_, pts
+        return f"{name} · {oi} · {pc}{gk}", st_, pts
     except Exception:
         return None
+
+
+def pv_greeks(df, lv, step):
+    """Level ke sabse paas ke strike ka Greek hisaab: Delta (upar rehne ka andaza %), IV, Gamma (GEX: Call - Put), Theta, Vega."""
+    try:
+        d = df.copy()
+        d["_k"] = pd.to_numeric(d["Strike"], errors="coerce").astype(float)
+        near = d[(d["_k"] - lv).abs() <= step * 0.75]
+        if near.empty:
+            return None
+        r = near.loc[(near["_k"] - lv).abs().idxmin()]
+        num = lambda row, c: float(np.nan_to_num(pd.to_numeric(row.get(c, 0), errors="coerce")))
+        ivs = [x for x in (iv_pct(r.get("Call IV", 0)), iv_pct(r.get("Put IV", 0))) if x > 0]
+        cd = abs(num(r, "Call Delta"))
+        gex = sum(num(x, "Call Gamma") * num(x, "Call OI") - num(x, "Put Gamma") * num(x, "Put OI") for _, x in near.iterrows())
+        return {"k": float(r["_k"]), "iv": (sum(ivs) / len(ivs)) if ivs else 0.0, "pab": (cd * 100 if 0 < cd <= 1 else None), "gex": gex,
+                "theta": num(r, "Call Theta") + num(r, "Put Theta"), "vega": num(r, "Call Vega") + num(r, "Put Vega")}
+    except Exception:
+        return None
+
+
+def _pv_gtxt(g):
+    if not g:
+        return ""
+    t = []
+    if g["pab"] is not None:
+        t.append(f"Δ{g['pab']:.0f}%")
+    if g["iv"] > 0:
+        t.append(f"IV{g['iv']:.1f}")
+    t.append("γ pin" if g["gex"] > 0 else "γ tez" if g["gex"] < 0 else "γ 0")
+    t.append(f"θ{g['theta']:.1f}")
+    t.append(f"ν{g['vega']:.1f}")
+    return " ".join(t)
+
+
+def _pv_pct(spot, lv, nx, iv, td):
+    """'41% → 25,700 28%': aaj bache samay mein pehle is level tak pahunchne ka % (IV se), phir aage ke agle level tak ka %. Disha ki guarantee nahi."""
+    p1 = touch_prob(float(spot), float(lv), iv, td)
+    if p1 is None:
+        return ""
+    out = f" · {p1:.0f}%"
+    if nx is not None:
+        p2 = touch_prob(float(spot), float(nx), iv, td)
+        if p2 is not None:
+            out += f" → {nx:,.0f} {p2:.0f}%"
+    return out
+
+
+def _pv_short(df, lv, step, g, stx):
+    """Chart label ka chhota hissa: sirf sankhya / nishan. V volume, OI Call/Put, Δ IV γ (+ pin / - tez) θ ν, aur status ke nishan."""
+    try:
+        d = df.copy()
+        d["_k"] = pd.to_numeric(d["Strike"], errors="coerce").astype(float)
+        near = d[(d["_k"] - lv).abs() <= step * 0.75]
+        gsum = lambda c: float(pd.to_numeric(near.get(c, 0), errors="coerce").fillna(0).sum())
+        t = [f"V{fmt_vol(gsum('Call Vol') + gsum('Put Vol'))}", f"OI {fmt_vol(gsum('Call OI'))}/{fmt_vol(gsum('Put OI'))}"] if not near.empty else []
+        if g:
+            gg = []
+            if g["pab"] is not None:
+                gg.append(f"Δ{g['pab']:.0f}")
+            if g["iv"] > 0:
+                gg.append(f"IV{g['iv']:.1f}")
+            gg.append("γ+" if g["gex"] > 0 else "γ−" if g["gex"] < 0 else "γ0")
+            gg.append(f"θ{g['theta']:.0f}")
+            gg.append(f"ν{g['vega']:.0f}")
+            t.append(" ".join(gg))
+        if stx:
+            x = stx[0]
+            for a_, b_ in (("TOOTA ▲", "TOOTA▲"), ("TOOTA ▼", "TOOTA▼"), (" (upar se wapas)", ""), (" (neeche se wapas)", ""), (" (resistance ne roka)", ""),
+                           (" (support ne roka)", ""), ("OI saath ✔", "OI✔"), ("OI aadha ~", "OI~"), ("OI ulta ✘", "OI✘"), ("POC ulta ✘", "POC✘"),
+                           ("POC sthir", "POC•"), ("γ tez ✔", "γ✔"), ("γ pin ✔", "γ✔"), ("γ tez ✘", "γ✘"), ("γ pin ✘", "γ✘")):
+                x = x.replace(a_, b_)
+            t.append(x.replace(" · ", " "))
+        return (" · " + " · ".join(t)) if t else ""
+    except Exception:
+        return ""
+
+
+def _pv_vo(df, lv, step):
+    """Level ke sabse paas ke strike ka (Call + Put) volume aur OI: 'Vol 21Cr · OI C 8L P 27L'. df na ho to khali."""
+    try:
+        d = df.copy()
+        d["_k"] = pd.to_numeric(d["Strike"], errors="coerce").astype(float)
+        near = d[(d["_k"] - lv).abs() <= step * 0.75]
+        if near.empty:
+            return "—"
+        g = lambda c: float(pd.to_numeric(near.get(c, 0), errors="coerce").fillna(0).sum())
+        return f"Vol {fmt_vol(g('Call Vol') + g('Put Vol'))} · OI C {fmt_vol(g('Call OI'))} P {fmt_vol(g('Put OI'))}"
+    except Exception:
+        return "—"
 
 
 def pv_chart_zones(info, spot, c5=None, df=None):
@@ -6294,29 +6401,32 @@ def pv_chart_zones(info, spot, c5=None, df=None):
     spot = float(spot)
     st_ = float(info["step"])
     pad = st_ * 0.08
-    src = [(info["poc"], 3.0), (info["vah"], 2.0), (info["val"], 2.0), (info.get("cpoc"), 1.0), (info.get("ppoc"), 1.0),
-           (info.get("cwall"), 2.0), (info.get("pwall"), 2.0), (info.get("max_pain"), 2.0), (info.get("g_flip"), 2.0),
-           (info.get("g_cw"), 1.0), (info.get("g_pw"), 1.0)]
+    src = [(info["poc"], 3.0, "POC"), (info["vah"], 2.0, "VAH"), (info["val"], 2.0, "VAL"), (info.get("cpoc"), 1.0, "CallPOC"),
+           (info.get("ppoc"), 1.0, "PutPOC"), (info.get("cwall"), 2.0, "CallOI-wall"), (info.get("pwall"), 2.0, "PutOI-wall"),
+           (info.get("max_pain"), 2.0, "MaxPain"), (info.get("g_flip"), 2.0, "GammaFlip"), (info.get("g_cw"), 1.0, "GEX-Call"),
+           (info.get("g_pw"), 1.0, "GEX-Put")]
     p_ = pvx.get("prev")
     if p_:
-        src += [(p_["poc"], 2.0), (p_["vah"], 1.0), (p_["val"], 1.0)]
+        src += [(p_["poc"], 2.0, "PrevPOC"), (p_["vah"], 1.0, "PrevVAH"), (p_["val"], 1.0, "PrevVAL")]
     if pvx.get("comp"):
-        src += [(pvx["comp"]["poc"], 3.0)]
+        src += [(pvx["comp"]["poc"], 3.0, "Composite")]
     if pvx.get("ib") is not None:
-        src.append((float(pvx["ib"]), 2.0))
-    src += [(x["lv"], 3.0) for x in (pvx.get("npoc") or [])]
-    src += [(x, 1.5) for x in (pvx.get("hvn") or [])]
-    src = sorted((float(a), w) for a, w in src if a is not None)
+        src.append((float(pvx["ib"]), 2.0, "IB-POC"))
+    src += [(x["lv"], 3.0, "nPOC") for x in (pvx.get("npoc") or [])]
+    src += [(x, 1.5, "HVN") for x in (pvx.get("hvn") or [])]
+    src = sorted((float(a), w, nm) for a, w, nm in src if a is not None)
     cl = []
-    for a, w in src:
+    for a, w, nm in src:
         if cl and a - cl[-1]["hi"] <= st_ * 1.5 and a - cl[-1]["lo"] <= st_ * 3:
             c = cl[-1]
             c["w"] += w
             c["n"] += 1
             c["sum"] += a * w
             c["hi"] = a
+            if nm not in c["nm"]:
+                c["nm"].append(nm)
         else:
-            cl.append({"w": w, "n": 1, "sum": a * w, "hi": a, "lo": a})
+            cl.append({"w": w, "n": 1, "sum": a * w, "hi": a, "lo": a, "nm": [nm]})
     for c in cl:
         c["lv"] = c["sum"] / c["w"]
     cl = [c for c in cl if c["n"] >= 2 or c["w"] >= 3]
@@ -6325,15 +6435,33 @@ def pv_chart_zones(info, spot, c5=None, df=None):
     pick = above + below
     if not pick:
         return [], ""
+    iv_ = 0.0
+    try:
+        iv_ = atm_iv(df, spot) if df is not None else 0.0
+    except Exception:
+        pass
+    nw_ = _ist_now()
+    mleft = 15 * 60 + 30 - (nw_.hour * 60 + nw_.minute)
+    td_ = max(mleft, 5) / 375.0 if 0 < mleft < 375 else 1.0           # aaj bacha hua samay (market band ho to poora agla din)
+    allab = sorted([c for c in cl if c["lv"] > spot], key=lambda c: c["lv"])
+    allbe = sorted([c for c in cl if c["lv"] <= spot], key=lambda c: -c["lv"])
+
+    def _nx(c):
+        lst = allab if c["lv"] > spot else allbe
+        for k_, x_ in enumerate(lst):
+            if x_ is c:
+                return lst[k_ + 1]["lv"] if k_ + 1 < len(lst) else None
+        return None
     top = max(pick, key=lambda c: c["w"])
     zs = []
     for c in pick:
         up = c["lv"] > spot
         strong = c is top
-        stx_ = pv_level_status(c["lv"], st_, c5, df, info.get("mdir")) if (c5 is not None and df is not None) else None
+        gk_ = pv_greeks(df, c["lv"], st_) if df is not None else None
+        stx_ = pv_level_status(c["lv"], st_, c5, df, info.get("mdir"), (gk_ or {}).get("gex")) if (c5 is not None and df is not None) else None
         zs.append({"name": "VALUE", "sup": up, "full": (c["lv"] - pad, c["lv"] + pad), "s": min(9, int(round(c["w"]))),
                    "color": "#6d28d9" if strong else ("#b91c1c" if up else "#15803d"), "alpha": 0.40 if strong else 0.24,
-                   "lab": f"🧭 VALUE {c['lv']:,.0f} · {c['n']} level mile" + (" · sabse majboot" if strong else "") + (f" · {stx_[0]}" if stx_ else "")})
+                   "lab": f"🧭 VALUE {c['lv']:,.0f}" + _pv_pct(spot, c['lv'], _nx(c), iv_, td_) + _pv_short(df, c['lv'], st_, gk_, stx_)})
     return zs, f"🧭 VALUE · {pvx['stance'][0]} {pvx['score']:+.0f} · POC {info['poc']:,.0f}"
 
 
