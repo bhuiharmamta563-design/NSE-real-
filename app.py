@@ -8555,13 +8555,21 @@ def render_page():
         ana["vi"] = volume_iv_levels(df, spot, vi_mode.startswith("IV")) if show_vi else None
         try:
             _mc = st.session_state.get("_merged_cache")        # bhaari hisaab har 60 second mein ek baar
+            _same = bool(_mc) and _mc[0] == (inst_name, expiry_date)
             if is_past:
                 ana["merged"] = []
-            elif _mc and _mc[0] == (inst_name, expiry_date) and (ist_now() - _mc[1]).total_seconds() < 60:
+            elif _same and (ist_now() - _mc[1]).total_seconds() < 60:
                 ana["merged"] = _mc[2]
             else:
-                ana["merged"] = merged_levels(df, spot)
-                st.session_state["_merged_cache"] = ((inst_name, expiry_date), ist_now(), ana["merged"])
+                try:
+                    _new = merged_levels(df, spot)
+                except Exception as _em2:
+                    _dbg("merged_levels", _em2)
+                    _new = []
+                if not _new and _same:                        # data atka / level na bana to pichhli sahi lines rakho (gayab na hon)
+                    _new = _mc[2]
+                ana["merged"] = _new
+                st.session_state["_merged_cache"] = ((inst_name, expiry_date), ist_now(), _new)
         except Exception as _em:
             ana["merged"] = []
             _dbg("merged_levels", _em)
