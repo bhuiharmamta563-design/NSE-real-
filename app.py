@@ -2275,11 +2275,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         else:
             bg_css = f"background-color:{strike_bg}"
 
-        # Reversal har strike ka: EOR = Strike + Call LTP (Resistance) · EOS = Strike - Put LTP (Support)
-        _cl, _pl = float(r["Call LTP"] or 0), float(r["Put LTP"] or 0)
-        _f = (lambda v_: f"{v_:,.2f}") if kind == "Stock" else (lambda v_: f"{v_:,.0f}")     # stock ka bhav chhota hota hai: paise (decimal) bhi dikhao
-        _rv = [t_ for t_ in (f"EOR {_f(float(s) + _cl)}" if _cl > 0 else "", f"EOS {_f(float(s) - _pl)}" if _pl > 0 else "") if t_]
-        rv_html = (f'<div style="font-size:9px;font-weight:700;color:{"#ffffff" if mk else "#334155"}">' + " · ".join(_rv) + '</div>') if _rv else ""
+        rv_html = ""
 
         zone_td = ""
         if show_summary:
@@ -3375,7 +3371,7 @@ applyCd(); if (D) draw();
 // Asli footprint (kisne buy / sell kiya) nahi hai. Har strike par Call Volume (laal) aur Put Volume (hara).
 // Mode: Din (poore din) / 5 min / 15 min (taaza volume). POC + 70% Value Area, 3x Imbalance, aur Buildup tag (LB / SB / SC / LU).
 var fpOn = false, fpMode = 0;
-try { var o6 = JSON.parse(window.name || '{}') || {}; fpOn = !!o6.fp; fpMode = (o6.fm === 1 || o6.fm === 2) ? o6.fm : 0; } catch(e) {}
+
 function fpFmt(v){ return v >= 1e7 ? (v / 1e7).toFixed(1) + 'Cr' : v >= 1e5 ? (v / 1e5).toFixed(1) + 'L' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'K' : String(Math.round(v)); }
 function fpCol(rgb, t){                                         // halka -> gehra rang
   t = Math.pow(Math.max(0, Math.min(1, t)), 0.7);
@@ -3621,7 +3617,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button><button id="zfp" class="g" title="Har strike par Call Volume (laal) aur Put Volume (hara). POC + 70% Value Area (baingni), 3x Imbalance (gehra kinara), Buildup tag LB / SB / SC / LU (kal ke close se). Option chain se, asli buy/sell nahi">👣 Footprint</button><button id="zfm" class="g" style="display:none" title="Footprint ka volume: poora din / pichhle 5 minute / pichhle 15 minute (taaza volume, abhi paisa kahan lag raha hai)">⏱ Din</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zpc" class="g" title="POC Magnet: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer">🎯 POC</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Supply / Demand zone (strike apne-aap, volume se)">🔱 Supply/Demand</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zpc" class="g" title="POC Magnet: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer">🎯 POC</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Supply / Demand zone (strike apne-aap, volume se)">🔱 Supply/Demand</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -6514,10 +6510,6 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
         price_sets[str(t_)] = price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|p", False, show_vol_zones, show_oi_zones, br, True)
         vol_sets[str(t_)] = vi_only(price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|v", False, True, False, br, False),
                                     sd_levels(_sd_df, spot, vi_mode.startswith("IV")))
-    _fp = footprint_sets(df, spot, st.session_state.setdefault(f"fpvol_{inst_name}_{expiry_date}", []), time.time(),
-                         bool(st.session_state.get("_is_past")))
-    for _d in list(price_sets.values()) + list(vol_sets.values()):
-        _d.update(_fp)
     oi_data = oi_chart_data(df, spot, min(n_strikes, 15), ana, inst_name, show_vol_zones, show_oi_zones)
     months_s, sw_on, bos_on = render_structure_controls()
     sp_, sv_ = structure_chart_sets_cached(inst_key, months_s, sw_on, bos_on)
