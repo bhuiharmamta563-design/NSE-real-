@@ -3336,7 +3336,7 @@ function drawPrice(){
   var tg = LN.map(function(l){
     var y = Y(l.val), arrow = '';
     if (y < T) { y = T + 9; arrow = '\u25B2 '; } else if (y > T + ph) { y = T + ph - 9; arrow = '\u25BC '; }
-    return {l: l, y: y, t: arrow + pfmt(l.val)};
+    return {l: l, y: y, t: arrow + ((LVRE.test(l.lab) || /PCR|^MP /.test(l.lab)) ? l.lab : pfmt(l.val))};
   });
   ZS.forEach(function(z){                       // screen se bahar ke zone ka tag (▲ / ▼)
     var yc = Y((z.lo + z.hi) / 2);
@@ -3348,7 +3348,7 @@ function drawPrice(){
     out.push('<text x="' + (L + pw - 4) + '" y="' + f1(q.y + 3) + '" font-size="10" fill="#9ca3af" text-anchor="end" stroke="' + HALO + '" stroke-width="3" paint-order="stroke">' + q.t + '</text>');
   });
   tg.forEach(function(o, k){                    // sirf price likha rahega (SPOT / सपोर्ट / वीक R जैसा naam nahi)
-    var tw = 50;
+    var tw = Math.max(50, o.t.length * 5.7 + 10);
     out.push('<rect x="' + (L + pw - tw - 2) + '" y="' + f1(ys[k] - 8) + '" width="' + tw + '" height="15" rx="4" fill="' + o.l.color + '" fill-opacity="0.92"/>' +
              '<text x="' + (L + pw - 2 - tw / 2) + '" y="' + f1(ys[k] + 3) + '" font-size="9.5" font-weight="700" fill="#fff" text-anchor="middle">' + o.t + '</text>');
   });
