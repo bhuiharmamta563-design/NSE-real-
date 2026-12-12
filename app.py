@@ -391,6 +391,8 @@ def fetch_option_chain(inst_key, expiry):
                 "Call LTP": cm.get("ltp", 0),
                 "Call Bid": cm.get("bid_price", 0), "Call Ask": cm.get("ask_price", 0),
                 "Put Bid": pm.get("bid_price", 0), "Put Ask": pm.get("ask_price", 0),
+                "Call BidQty": cm.get("bid_qty", 0), "Call AskQty": cm.get("ask_qty", 0),
+                "Put BidQty": pm.get("bid_qty", 0), "Put AskQty": pm.get("ask_qty", 0),
                 "Call PClose": cm.get("close_price", 0), "Put PClose": pm.get("close_price", 0),
                 "Strike": item.get("strike_price"),
                 "Call Key": c.get("instrument_key"),
@@ -2988,7 +2990,7 @@ function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
 var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null, gk: null, mg: null};
-var XB = {liq: 'zliq', cz: 'zcz', mg: 'zmg', pb: 'zpb', gx: 'zgx', vr: 'zvr', pc: 'zpc'};                 // alag view wale button
+var XB = {liq: 'zliq', cz: 'zcz', mg: 'zmg', pb: 'zpb', gx: 'zgx', vr: 'zvr', pc: 'zpc', az: 'zaz'};                 // alag view wale button
 function isX(m){ return XB.hasOwnProperty(m); }
 var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv) && ['liq', 'm1', 'm2', 'cz', 'mg'].indexOf(o3.xv) < 0) wantX = o3.xv; } catch(e) {}
@@ -3684,7 +3686,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zpc" class="g" title="POC Magnet: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer">🎯 POC</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Supply / Demand zone (strike apne-aap, volume se)">🔱 Supply/Demand</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zpc" class="g" title="POC Magnet: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer">🎯 POC</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="zaz" class="g" title="OI, Volume, Greeks, EOS/EOR aur price action, sab milakar Demand / Supply zone">🧩 MILA ZONE</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Supply / Demand zone (strike apne-aap, volume se)">🔱 Supply/Demand</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -3822,7 +3824,7 @@ def apply_zone_offset(items):
 
 def price_chart_data(c, spot, ana, xfmt="%H:%M", sig="", fit_all=False, show_vol=True, show_oi=True, breached=None, legacy=False, extra=None):
     items, lines = apply_zone_offset(zone_items(ana, show_vol, show_oi, breached, legacy)), level_lines(ana, spot)
-    vi_z = vi_chart_zones(ana["vi"]) if (ana or {}).get("vi") else []
+    vi_z = []   # Supply 1/2 Zone aur Demand 1/2 Zone chart se hata diye
     vals = [z_[k_] for z_ in vi_z for k_ in ("lo", "hi")] + [c["low"].min(), c["high"].max()] + [v for _, v, _ in lines] + [i["lo"] for i in items] + [i["hi"] for i in items]
     flo, fhi = float(min(vals)), float(max(vals))
     fpad = (fhi - flo) * 0.04 or 5
@@ -6756,6 +6758,446 @@ def poc_panel_html(info, spot):
 
 
 
+# ---------------- Advanced hisaab: har cheez alag-alag tarikon se ----------------
+def adv_swings(c, spot, step, pivot=3):
+    """Price action: 30-min candles ke swing low/high; jis bhaav par sabse zyada swing, wahi level."""
+    out = {}
+    h, l = c["high"].astype(float).values, c["low"].astype(float).values
+    for side, arr, pick in (("sup", l, min), ("res", h, max)):
+        sw = [float(arr[i]) for i in range(pivot, len(arr) - pivot) if arr[i] == pick(arr[i - pivot:i + pivot + 1])]
+        sw = [v for v in sw if (v <= spot if side == "sup" else v >= spot) and abs(v - spot) <= step * TABLE_STRIKES]
+        if sw:
+            out[side] = max(sw, key=lambda v: (sum(abs(v - w) <= step * 0.3 for w in sw), -abs(v - spot)))
+    return out
+
+
+def adv_methods(df, spot, step, hist30):
+    """{"sup": {tarika: level}, "res": {...}}"""
+    d = df.sort_values("Strike").reset_index(drop=True)
+    near = d[(d["Strike"] - spot).abs() <= step * TABLE_STRIKES]
+    out = {"sup": {}, "res": {}}
+    swings = adv_swings(hist30, spot, step) if hist30 is not None and not hist30.empty else {}
+    for key, side, sign in (("sup", "Put", -1), ("res", "Call", 1)):
+        x = near[(near["Strike"] - spot) * sign >= 0]
+        if x.empty:
+            continue
+        oi, vol = x[f"{side} OI"].astype(float), x[f"{side} Vol"].astype(float)
+        if oi.max() > 0:
+            score = 0.7 * oi / oi.max() + 0.3 * vol / max(vol.max(), 1.0)
+            out[key]["OI + Volume"] = float(x.loc[score.idxmax(), "Strike"])
+        if vol.max() > 0:
+            r = x.loc[vol.idxmax()]
+            if float(r[f"{side} LTP"] or 0) > 0:
+                out[key]["Premium (EOS/EOR)"] = float(r["Strike"]) + sign * float(r[f"{side} LTP"])
+        if f"{side} Gamma" in x.columns:
+            gex = x[f"{side} Gamma"].astype(float).abs() * oi
+            if gex.max() > 0:
+                out[key]["Gamma (GEX)"] = float(x.loc[gex.idxmax(), "Strike"])
+        if key in swings:
+            out[key]["Price action"] = swings[key]
+    return out
+
+
+def adv_consensus(levels, spot, step):
+    """Jo level ek strike gap ke andar hon unhe milao. Sabse zyada tarike wala group (barabar ho to spot ke paas wala)."""
+    vals = sorted(levels.values())
+    if not vals:
+        return None, 0
+    groups = [[v for v in vals if 0 <= v - a <= step] for a in vals]
+    best = max(groups, key=lambda g: (len(g), -abs(float(np.median(g)) - spot)))
+    if len(best) < 2:
+        return min(vals, key=lambda v: abs(v - spot)), 1
+    return float(np.median(best)), len(best)
+
+
+def adv_atr(c, n=14):
+    """5-minute ATR."""
+    if c is None or c.empty:
+        return None
+    x = c.set_index("time").resample("5min").agg({"high": "max", "low": "min", "close": "last"}).dropna()
+    prev = x["close"].shift()
+    tr = pd.concat([x["high"] - x["low"], (x["high"] - prev).abs(), (x["low"] - prev).abs()], axis=1).max(axis=1)
+    return float(tr.tail(n).mean()) if len(tr) >= n else None
+
+
+def adv_probability(daily, spot, level, iv, td, sims=20000):
+    """[(tarika, chhoone ka %, expiry par level ke paar band hone ka %)]"""
+    up = level >= spot
+    dist = level / spot - 1
+    out = []
+    if iv and iv > 0:
+        z = abs(math.log(level / spot)) / (iv / 100 * math.sqrt(td / 252))
+        out.append(("IV formula", touch_prob(spot, level, iv, td), 100 * (1 - _ncdf(z))))
+    if daily is None or len(daily) < 60:
+        return out
+    h, l, c = (daily[k].astype(float).values for k in ("high", "low", "close"))
+    # Purana record: har din se agle td din mein utni doori chali ya nahi
+    hit, end = [], []
+    for i in range(len(c) - td):
+        ext = h[i + 1:i + td + 1].max() if up else l[i + 1:i + td + 1].min()
+        a, b = ext / c[i] - 1, c[i + td] / c[i] - 1
+        hit.append(a >= dist if up else a <= dist)
+        end.append(b >= dist if up else b <= dist)
+    out.append(("Purana record", 100 * float(np.mean(hit)), 100 * float(np.mean(end))))
+    # Simulation: purane dinon ko random jod kar hazaaron raaste
+    rc, rh, rl = c[1:] / c[:-1], h[1:] / c[:-1], l[1:] / c[:-1]
+    idx = np.random.default_rng(7).integers(0, len(rc), size=(sims, td))
+    path = np.cumprod(rc[idx], axis=1)
+    start = np.hstack([np.ones((sims, 1)), path[:, :-1]])
+    ext = (start * (rh if up else rl)[idx])
+    ext = ext.max(axis=1) - 1 if up else ext.min(axis=1) - 1
+    last = path[:, -1] - 1
+    out.append(("Simulation", 100 * float(np.mean(ext >= dist if up else ext <= dist)),
+                100 * float(np.mean(last >= dist if up else last <= dist))))
+    return out
+
+
+def adv_trade_result(after, level, side, target, stop):
+    """level chhoone ke baad pehle target aaya ya stop. side +1 = support se BUY, -1 = resistance se SELL.
+    Ek hi candle mein dono hon to stop maano (sakht hisaab). None = chhua hi nahi, "open" = din khatam."""
+    touched = False
+    for hi, lo in zip(after["high"].astype(float), after["low"].astype(float)):
+        first = not touched
+        if first:
+            if not (lo <= level if side > 0 else hi >= level):
+                continue
+            touched = True
+        if (lo <= level - stop) if side > 0 else (hi >= level + stop):
+            return "stop"
+        # pehli candle ka target na ginein: pata nahi touch se pehle bana ya baad mein
+        if not first and ((hi >= level + target) if side > 0 else (lo <= level - target)):
+            return "target"
+    return "open" if touched else None
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def adv_index_day(key, day_str):
+    """Beete din ke index candles (cache: refresh se jaanch rukey to dobara se shuru na ho)."""
+    return fetch_candles_for_day(key, date.fromisoformat(day_str))[0]
+
+
+def adv_backtest(df, step, days):
+    """Pichhle dinon mein 9:30 ke data se EOS/EOR banao aur dekho pehla touch palta ya toota. Sirf abhi wali expiry."""
+    rules = [("Target bada", step * 0.6, step * 0.4), ("Barabar", step * 0.5, step * 0.5)]
+    res = {r[0]: {"target": 0, "stop": 0, "open": 0} for r in rules}
+    used, day = 0, date.today()
+    bar = st.progress(0.0, text="Purana data la raha hoon...")
+    for tries in range(days * 2):
+        if used >= days:
+            break
+        day -= timedelta(days=1)
+        if day.weekday() >= 5:
+            continue
+        idx = adv_index_day(inst_key, day.isoformat())
+        if idx.empty:
+            continue
+        t0 = pd.Timestamp(datetime.combine(day, dt_time(9, 30)))
+        before, after = idx[idx["time"] <= t0], idx[idx["time"] > t0]
+        if before.empty or after.empty:
+            continue
+        sp = float(before["close"].iloc[-1])
+        view = df[(df["Strike"] - sp).abs() <= step * 8]
+        keys = [k for k in list(view["Call Key"]) + list(view["Put Key"]) if isinstance(k, str) and k]
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            data = dict(zip(keys, ex.map(lambda k_: fetch_option_day(k_, day.strftime("%Y-%m-%d")), keys)))
+        got = False
+        for side, col, sign in ((1, "Put", -1), (-1, "Call", 1)):
+            best = None
+            for _, r in view.iterrows():
+                k, h = float(r["Strike"]), data.get(r.get(f"{col} Key"))
+                if (k - sp) * sign < 0 or h is None:
+                    continue
+                upto = h[h["time"] <= t0]
+                if upto.empty:
+                    continue
+                oi, ltp = float(upto["oi"].iloc[-1]), float(upto["close"].iloc[-1])
+                if oi > 0 and (best is None or oi > best[0]):
+                    best = (oi, k + sign * ltp)
+            if best is None or (sp - best[1]) * side <= 0:      # 9:30 par price pehle hi level ke paar
+                continue
+            got = True
+            for name, tg, sl in rules:
+                out = adv_trade_result(after, best[1], side, tg, sl)
+                if out:
+                    res[name][out] += 1
+        used += int(got)
+        bar.progress(min(used / days, 1.0), text=f"{used}/{days} din ho gaye")
+    bar.empty()
+    return {"used": used, "rules": rules, "res": res}
+
+
+ADV_DS_METHODS = ("OI", "Naya OI", "Volume", "Premium paisa", "Gamma")
+
+
+def adv_demand_supply(df, spot, step):
+    """Demand = spot ke niche Put side, Supply = spot ke upar Call side. 5 tarikon se har strike ko ank."""
+    near = df[(df["Strike"] - spot).abs() <= step * TABLE_STRIKES]
+    out = {}
+    for key, side, sign in (("demand", "Put", -1), ("supply", "Call", 1)):
+        x = near[(near["Strike"] - spot) * sign >= 0].reset_index(drop=True)
+        if x.empty:
+            out[key] = {"picks": {}, "zones": []}
+            continue
+        num = lambda c: pd.to_numeric(x[f"{side} {c}"], errors="coerce").fillna(0.0) if f"{side} {c}" in x.columns else x["Strike"] * 0.0
+        raw = {"OI": num("OI"), "Naya OI": num("OI Chg").clip(lower=0), "Volume": num("Vol"),
+               "Premium paisa": num("OI") * num("LTP"), "Gamma": num("OI") * num("Gamma").abs()}
+        use = {m: v / v.max() for m, v in raw.items() if v.max() > 0}
+        if not use:
+            out[key] = {"picks": {}, "zones": []}
+            continue
+        score = sum(use.values()) / len(use) * 100
+        picks = {m: float(x.loc[v.idxmax(), "Strike"]) for m, v in use.items()}
+        zones = []
+        votes = x["Strike"].astype(float).map(lambda k_: sum(v == k_ for v in picks.values()))
+        for i in pd.DataFrame({"v": votes, "s": score}).sort_values(["v", "s"], ascending=False).index[:2]:   # pehle vote, phir taakat
+            r = x.loc[i]
+            k = float(r["Strike"])
+            g = lambda c: float(r.get(f"{side} {c}", 0) or 0)
+            bid, ask, ltp = g("Bid"), g("Ask"), g("LTP")
+            spread = (ask - bid) / ((ask + bid) / 2) * 100 if ask >= bid > 0 else None
+            liq = "—" if spread is None else "Achhi" if spread <= 0.5 else "Theek" if spread <= 2 else "Kamzor"
+            zones.append({"strike": k, "lo": min(k, k + sign * ltp), "hi": max(k, k + sign * ltp), "score": float(score[i]),
+                          "votes": sum(v == k for v in picks.values()), "of": len(use), "liq": liq, "spread": spread,
+                          "bq": g("BidQty"), "aq": g("AskQty"), "chg": g("OI Chg")})
+        out[key] = {"picks": picks, "zones": zones}
+    return out
+
+
+def adv_demand_supply_view(df, spot, step):
+    st.markdown("**⭐ Demand / Supply / Liquidity zone (5 tarike ek saath)**")
+    ds = adv_demand_supply(df, spot, step)
+    f0 = lambda v: "—" if v is None else f"{v:,.0f}"
+    rows = ["| Tarika | Demand (Put) | Supply (Call) |", "|---|---|---|"]
+    for m in ADV_DS_METHODS:
+        rows.append(f"| {m} | {f0(ds['demand']['picks'].get(m))} | {f0(ds['supply']['picks'].get(m))} |")
+    st.markdown("\n".join(rows))
+    rows = ["| Zone | Range | Taakat | Tarike mile | OI | Liquidity (spread) | Bid / Ask qty |", "|---|---|---|---|---|---|---|"]
+    for key, nm in (("supply", "🔴 Supply"), ("demand", "🟢 Demand")):
+        for i, z in enumerate(ds[key]["zones"], 1):
+            sp_ = "" if z["spread"] is None else f" ({z['spread']:.1f}%)"
+            state = "ban raha ⬆" if z["chg"] > 0 else "ghat raha ⚠️" if z["chg"] < 0 else "sthir"
+            qty = f"{z['bq']:,.0f} / {z['aq']:,.0f}" if z["bq"] or z["aq"] else "—"
+            rows.append(f"| {nm} {i} · {z['strike']:,.0f} | {z['lo']:,.0f} – {z['hi']:,.0f} | {z['score']:.0f}/100 | "
+                        f"{z['votes']}/{z['of']} | {state} | {z['liq']}{sp_} | {qty} |")
+    st.markdown("\n".join(rows))
+    st.caption("Taakat = paanchon ank ka ausat. Range strike se premium ki doori tak (EOS / EOR). "
+               "Liquidity batati hai option aasani se khareed-bech sakte hain ya nahi; ye level ke tikne ki guarantee nahi.")
+
+
+def adv_volume_kind(row, side):
+    """Bhaav (kal ke close se) aur OI badlav se andaza: is strike par zyada kya hua."""
+    ltp, prev = float(row.get(f"{side} LTP", 0) or 0), float(row.get(f"{side} PClose", 0) or 0)
+    chg = float(row.get(f"{side} OI Chg", 0) or 0)
+    if ltp <= 0 or prev <= 0 or ltp == prev or chg == 0:
+        return "saaf nahi"
+    if chg > 0:
+        return "Writing (bikri)" if ltp < prev else "Buying (kharid)"
+    return "Short covering" if ltp > prev else "Long unwinding"
+
+
+def adv_volume_view(df, spot, step):
+    """Volume se Demand / Supply: sabse zyada volume wali strike, OI ke muqable volume aur abhi ka taza volume."""
+    st.markdown("**📊 Volume se Demand / Supply**")
+    near = df[(df["Strike"] - spot).abs() <= step * TABLE_STRIKES]
+    now = time.time()
+    rows = ["| Zone | Volume | Sabse bade ka % | Volume ÷ OI | Kya ho raha | Matlab | Pichhle 5 min ka volume |", "|---|---|---|---|---|---|---|"]
+    for side, nm, sign in (("Call", "🔴 Supply", 1), ("Put", "🟢 Demand", -1)):
+        x = near[(near["Strike"] - spot) * sign >= 0]
+        if x.empty or float(x[f"{side} Vol"].max() or 0) <= 0:
+            continue
+        top = float(x[f"{side} Vol"].max())
+        for i, (_, r) in enumerate(x.nlargest(2, f"{side} Vol").iterrows(), 1):
+            k, vol, oi = float(r["Strike"]), float(r[f"{side} Vol"]), float(r[f"{side} OI"])
+            kind = adv_volume_kind(r, side)
+            mean = {"Writing (bikri)": "level mazboot ✅", "Buying (kharid)": "level par hamla ⚠️",
+                    "Short covering": "level kamzor ⚠️", "Long unwinding": "dabav ghat raha"}.get(kind, "—")
+            # taza volume: din ka kul volume har refresh par save karke antar
+            key = f"adv_vol_{inst_name}_{expiry_date}_{side}_{k}"
+            hist = [h for h in st.session_state.get(key, []) if now - h[0] <= 300] + [(now, vol)]
+            st.session_state[key] = hist
+            fresh = f"{max(vol - hist[0][1], 0):,.0f} ({(now - hist[0][0]) / 60:.0f} min)" if now - hist[0][0] >= 60 else "jama ho raha"
+            rows.append(f"| {nm} {i} · {k:,.0f} | {vol:,.0f} | {vol / top * 100:.0f}% | {'—' if oi <= 0 else f'{vol / oi:.1f}x'} | "
+                        f"{kind} | {mean} | {fresh} |")
+    st.markdown("\n".join(rows))
+    st.caption("Volume mein har sauda ek kharidar aur ek bechne wale ka hota hai, isliye 'Kya ho raha' bhaav aur OI badlav se "
+               "lagaya andaza hai. Volume ÷ OI zyada ho to intraday khareed-bikri zyada, tikne wali position kam.")
+
+
+def adv_greeks(df, spot, step):
+    """Har Greek x OI: demand (spot ke niche Put) aur supply (spot ke upar Call) ki sabse badi strike.
+    Saath mein net Gamma (Call - Put), jo batata hai bazaar range mein rehne wala hai ya tez chalne wala."""
+    near = df[(df["Strike"] - spot).abs() <= step * TABLE_STRIKES].sort_values("Strike")
+    num = lambda x, c: pd.to_numeric(x[c], errors="coerce").fillna(0.0)
+    out = {"picks": {}, "net": 0.0, "flip": None}
+    for g in ("Delta", "Gamma", "Vega", "Theta"):
+        out["picks"][g] = {}
+        for key, side, sign in (("demand", "Put", -1), ("supply", "Call", 1)):
+            x = near[(near["Strike"] - spot) * sign >= 0]
+            if x.empty:
+                continue
+            v = num(x, f"{side} {g}").abs() * num(x, f"{side} OI")
+            if v.max() > 0:
+                i = v.idxmax()
+                out["picks"][g][key] = (float(x.loc[i, "Strike"]), float(v.max() / v.sum() * 100),
+                                        abs(float(x.loc[i, f"{side} Delta"] or 0)))
+    net = num(near, "Call Gamma").abs() * num(near, "Call OI") - num(near, "Put Gamma").abs() * num(near, "Put OI")
+    out["net"] = float(net.sum())
+    ks, v = near["Strike"].astype(float).values, net.values
+    cross = [(ks[i - 1] + ks[i]) / 2 for i in range(1, len(v)) if v[i - 1] * v[i] < 0]
+    if cross:
+        out["flip"] = float(min(cross, key=lambda c: abs(c - spot)))
+    return out
+
+
+def adv_greeks_view(df, spot, step):
+    st.markdown("**🔬 Greeks se Demand / Supply**")
+    g = adv_greeks(df, spot, step)
+    kaam = {"Delta": "bechne walon ka direction wala risk", "Gamma": "bhaav yahan chipakne / tez hone ka asar",
+            "Vega": "IV badalne ka sabse bada asar", "Theta": "time decay ka sabse bada paisa"}
+
+    def cell(p):
+        return "—" if p is None else f"{p[0]:,.0f} ({p[1]:.0f}%)"
+
+    rows = ["| Greek × OI | Demand (Put) | Supply (Call) | Kya batata hai |", "|---|---|---|---|"]
+    for name, sides in g["picks"].items():
+        rows.append(f"| {name} | {cell(sides.get('demand'))} | {cell(sides.get('supply'))} | {kaam[name]} |")
+    st.markdown("\n".join(rows))
+    cells = []
+    for key, nm in (("demand", "Demand"), ("supply", "Supply")):
+        got = [s_[key][0] for s_ in g["picks"].values() if key in s_]
+        if got:
+            best = max(set(got), key=lambda k: (got.count(k), -abs(k - spot)))
+            d_ = next(s_[key][2] for s_ in g["picks"].values() if key in s_ and s_[key][0] == best)
+            hold = f", Delta se expiry par tikne ka andaza ~{(1 - d_) * 100:.0f}%" if 0 < d_ < 1 else ""
+            cells.append(f"**{nm} {best:,.0f}** ({got.count(best)}/{len(got)} Greek mile{hold})")
+    if cells:
+        st.markdown("Sehmati: " + " · ".join(cells))
+    mood = ("**+ve Gamma**: range mein rehne / level se palatne ka jhukav" if g["net"] > 0
+            else "**-ve Gamma**: tez chaal / level tootne ka jhukav" if g["net"] < 0 else "Gamma santulit")
+    st.markdown(mood + (f" · Gamma flip lagbhag **{g['flip']:,.0f}**" if g["flip"] else ""))
+    st.caption("Ye maan kar chala gaya hai ki Call aur Put zyadatar bechne walon ke paas hain aur dealer ka hedge usi hisaab se hai. "
+               "Asal mein kaun kis taraf hai, data nahi batata.")
+
+
+def adv_chart_zones(df, spot, step, hist30):
+    """🧩 MILA ZONE: saare tarikon ko milakar chart ke liye zyada se zyada 2 Supply aur 2 Demand zone.
+    Ek jaise tarikon (jaise chaaron Greek) ka ek hi vote ginte hain."""
+    ds, gr, lv = adv_demand_supply(df, spot, step), adv_greeks(df, spot, step), adv_methods(df, spot, step, hist30)
+    zones = []
+    for key, sr, word, col, sign in (("supply", "res", "SUPPLY", "#dc2626", 1), ("demand", "sup", "DEMAND", "#16a34a", -1)):
+        pts = []                                                       # (level, parivaar)
+        for m, k in ds[key]["picks"].items():
+            pts.append((k, "Vol" if m == "Volume" else "Greek" if m == "Gamma" else "OI"))
+        pts += [(s_[key][0], "Greek") for s_ in gr["picks"].values() if key in s_]
+        for m, fam in (("Premium (EOS/EOR)", "EOS" if sign < 0 else "EOR"), ("Price action", "Price")):
+            if m in lv[sr]:
+                pts.append((lv[sr][m], fam))
+        for i in (1, 2):
+            if not pts:
+                break
+            groups = [[p for p in pts if 0 <= p[0] - a <= step] for a, _ in pts]
+            best = max(groups, key=lambda g: (len({f for _, f in g}), len(g), -abs(g[0][0] - spot)))
+            vals = [v for v, _ in best]
+            mid, pad = (min(vals) + max(vals)) / 2, max((max(vals) - min(vals)) / 2, step * 0.15)
+            fams = [f for f in ("OI", "Vol", "Greek", "EOS", "EOR", "Price") if any(f == f_ for _, f_ in best)]
+            if i == 2 and len(fams) < 3:      # kamzor doosra zone chart par bheed hi karta hai
+                break
+            zones.append({"sup": sign > 0, "full": (mid - pad, mid + pad), "color": col, "alpha": 0.24 if i == 1 else 0.12,
+                          "lab": f"{word} {i} · {mid - pad:.0f}-{mid + pad:.0f} · {len(fams)}/5 · {', '.join(fams)}"})
+            pts = [p for p in pts if not (mid - pad - step * 0.5 <= p[0] <= mid + pad + step * 0.5)]
+    return zones
+
+
+def render_advanced(df, spot, expiry):
+    with st.expander("🧮 Advanced hisaab (alag-alag tarikon se)"):
+        if not st.toggle("Hisaab chalu karein", key="adv_on"):
+            return
+        d = df.sort_values("Strike").reset_index(drop=True)
+        step = float(d["Strike"].astype(float).diff().dropna().min() or 50.0)
+        spot = float(spot)
+        today = date.today()
+        hist30 = fetch_hist_range(inst_key, "30minute", today - timedelta(days=12), today)
+        daily = fetch_hist_range(inst_key, "day", today - timedelta(days=400), today)
+        five = fetch_hist_range(inst_key, "1minute", today - timedelta(days=7), today)
+        live = fetch_candles(inst_key)
+        if live[1] == "intraday":
+            five = pd.concat([five, live[0]]).drop_duplicates("time").sort_values("time")
+
+        adv_demand_supply_view(d, spot, step)
+        adv_volume_view(d, spot, step)
+        adv_greeks_view(d, spot, step)
+        st.markdown("**1) Support / Resistance**")
+        meth = adv_methods(d, spot, step, hist30)
+        final = {}
+        rows = ["| Tarika | Support | Resistance |", "|---|---|---|"]
+        for m in ("OI + Volume", "Premium (EOS/EOR)", "Gamma (GEX)", "Price action"):
+            a, b = meth["sup"].get(m), meth["res"].get(m)
+            rows.append(f"| {m} | {'—' if a is None else f'{a:,.0f}'} | {'—' if b is None else f'{b:,.0f}'} |")
+        cells = []
+        for key in ("sup", "res"):
+            v, n = adv_consensus(meth[key], spot, step)
+            final[key] = (v, n)
+            cells.append("—" if v is None else f"**{v:,.0f}** ({n}/{len(meth[key])} mile{'' if n > 1 else ' ⚠️ kamzor'})")
+        rows.append(f"| **Sehmati** | {cells[0]} | {cells[1]} |")
+        st.markdown("\n".join(rows))
+        sup, res = final["sup"][0], final["res"][0]
+        if sup is None or res is None or res <= sup:
+            st.caption("Dono level saaf nahi mile, aage ka hisaab nahi ho sakta.")
+            return
+
+        st.markdown("**2) Entry, Exit, Target**")
+        atr = adv_atr(five)
+        stops = [("Strike gap", step * 0.4)] + ([("ATR", atr * 1.5)] if atr else [])
+        rows = ["| Trade | SL tarika | Entry | Exit (SL) | Target | RR |", "|---|---|---|---|---|---|"]
+        for tag, ent, tg, sg in (("BUY", sup, res, -1), ("SELL", res, sup, 1)):
+            for nm, buf in stops:
+                rr = abs(tg - ent) / buf if buf > 0 else 0
+                rows.append(f"| {tag} | {nm} | {ent:,.0f} | {ent + sg * buf:,.0f} | {tg:,.0f} | {rr:.1f}{'' if rr >= 1.5 else ' ⚠️'} |")
+        st.markdown("\n".join(rows))
+        plans = st.session_state.get("adv_plans") or {}
+        for tag, ent in (("BUY", sup), ("SELL", res)):
+            got = [(m, float(p[tag]["ent"])) for m, p in plans.items() if p and p.get(tag)]
+            if got:
+                st.caption(f"{tag} cards se milaan: " + " · ".join(
+                    f"{m} {v:,.0f} {'✅' if abs(v - ent) <= step * 0.5 else '⚠️ alag'}" for m, v in got))
+
+        td = trading_days_to(expiry)
+        iv = atm_iv(d, spot)
+        st.markdown(f"**3) Probability** (expiry tak {td} trading din)")
+        rows = ["| Level | Tarika | Chhoone ka % | Paar band hone ka % |", "|---|---|---|---|"]
+        for nm, lv in (("Support", sup), ("Resistance", res)):
+            if (lv - spot) * (1 if nm == "Resistance" else -1) <= 0:
+                rows.append(f"| {nm} {lv:,.0f} | spot is level par / paar hai | — | — |")
+                continue
+            for m, touch, close in adv_probability(daily, spot, lv, iv, td):
+                rows.append(f"| {nm} {lv:,.0f} | {m} | {touch:.0f}% | {close:.0f}% |")
+        st.markdown("\n".join(rows))
+        st.caption("Purana record aur Simulation ek hi purane data se bante hain, isliye poori tarah alag saboot nahi.")
+
+        st.markdown("**4) Reversal ki jaanch (purane din)**")
+        key = f"adv_bt_{inst_name}_{expiry}"
+        if st.button("Pichhle 10 din par jaanchein", key="adv_bt_btn"):
+            st.session_state[key + "_run"] = True
+        if st.session_state.get(key + "_run"):      # app refresh se beech mein ruke to agli baar aage se chalega
+            st.session_state[key] = adv_backtest(d, step, 10)
+            st.session_state[key + "_run"] = False
+        bt = st.session_state.get(key)
+        if not bt:
+            return
+        if not bt["used"]:
+            st.caption("Is expiry ke option ka purana data nahi mila.")
+            return
+        rows = ["| Niyam (target / SL point) | Target | SL | Faisla nahi | Sahi % | Andhe andaze se |", "|---|---|---|---|---|---|"]
+        for name, tg, sl in bt["rules"]:
+            r = bt["res"][name]
+            done = r["target"] + r["stop"]
+            win = f"{100 * r['target'] / done:.0f}%" if done else "—"
+            rows.append(f"| {name} ({tg:.0f} / {sl:.0f}) | {r['target']} | {r['stop']} | {r['open']} | {win} | ~{100 * sl / (tg + sl):.0f}% |")
+        st.markdown("\n".join(rows))
+        st.caption(f"{bt['used']} din ka data. Sample bahut chhota hai, ise pakka saboot na maanein. "
+                   "'Sahi %' andhe andaze se kaafi upar ho tabhi niyam mein dum hai. Brokerage / slippage shaamil nahi.")
+
+
 def render_charts(df, spot, ana, n_strikes, height=1250):
     _q = None
     try:
@@ -6856,7 +7298,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     except Exception as _e:
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
-    _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = _gx = _vr = _pc = None
+    _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = _gx = _vr = _pc = _az = None
     _gx_info = None
     _pz = _gz = _dx = _mega = None
     _veer_info, _veer_plans = None, {}
@@ -6891,6 +7333,14 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                     _pb = method_chart_data(_liq, _pz, _ptitle + f" · {_day:%d %b}", "pb")
             except Exception as _e2:
                 st.caption(f"PROB view nahi bana: {_e2}")
+            try:                                          # 🧩 MILA ZONE: saare tarike ek chart par
+                _stp = float(df["Strike"].astype(float).sort_values().diff().dropna().min() or 50.0)
+                _h30 = fetch_hist_range(inst_key, "30minute", date.today() - timedelta(days=12), date.today())
+                _azz = adv_chart_zones(df, float(spot), _stp, _h30)
+                if _azz:
+                    _az = method_chart_data(_liq, _azz, f"🧩 MILA ZONE · 5 mein se kitne mile · {_day:%d %b}", "az")
+            except Exception as _eaz:
+                st.caption(f"Mila zone nahi bana: {_eaz}")
             try:                                          # ⚡ GEX: dealer gamma map
                 _gxz, _gxt, _gxi = gex_map(df, float(spot), expiry_date)
                 _gx_info = _gxi
@@ -6957,6 +7407,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 st.session_state[_hk2] = _ph[-60:]
     except Exception as _e7:
         st.caption(f"POC view nahi bana: {_e7}")
+    st.session_state["adv_plans"] = dict(_all_plans)
     try:                               # BUY / SELL box: PROB, na ho to Confluence, GEX, Price
         _htmls = {}
         for _k, _lbl in (("Price", _PM[1]), ("PROB", _PM[3]), ("GEX", _PM[5])):
@@ -6977,7 +7428,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     if not _plan_new:                  # is baar plan nahi bana to purana box hata do (pehle jaisa hi)
         _plan_box.empty()
         st.session_state.pop("_plan_cache", None)
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "gx": _gx, "vr": _vr, "pc": _pc, "alerts": ana.get("zalerts") or [],
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "gx": _gx, "vr": _vr, "pc": _pc, "az": _az, "alerts": ana.get("zalerts") or [],
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
 
@@ -7931,6 +8382,10 @@ def render_page():
 
         # ---- Charts with Supply / Demand zones ----
         render_charts(df, spot, ana, n_strikes)
+        try:
+            render_advanced(df, spot, expiry_date)
+        except Exception as _e:
+            st.caption(f"Advanced hisaab nahi bana: {_e}")
 
 
 
