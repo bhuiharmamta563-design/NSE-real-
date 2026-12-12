@@ -2885,7 +2885,33 @@ def zone_items(ana, show_vol=True, show_oi=True, breached=None, legacy=False):
 def level_lines(ana, spot):
     out = [(f"SPOT {_pfmt(spot)}", float(spot), "#f97316")]
     if ana and not ana.get("hist"):
+        try:                                   # SPOT ke saath Total PCR + trend teer
+            _pr = pcr_trend_store().get((inst_name, str(expiry_date), str(today_ist()))) or []
+            if _pr:
+                _ar = "▲" if len(_pr) > 1 and _pr[-1][1] > _pr[0][1] + 0.02 else "▼" if len(_pr) > 1 and _pr[-1][1] < _pr[0][1] - 0.02 else "="
+                out[0] = (f"SPOT {_pfmt(spot)} · PCR {_pr[-1][1]:.2f}{_ar}", float(spot), "#f97316")
+        except Exception:
+            pass
         out.append((f"MP {ana['max_pain']}", float(ana["max_pain"]), "#8b5cf6"))
+        try:                                   # Max Gain (option buyers ka sabse zyada payout)
+            _ctx = st.session_state.get("chain_ctx") or {}
+            if _ctx.get("df") is not None:
+                _mg = pain_curve(_ctx["df"], float(spot))[2]
+                if round(_mg) != round(float(ana["max_pain"])):
+                    out.append((f"MG {_pfmt(_mg)}", float(_mg), "#ca8a04"))
+        except Exception:
+            pass
+        try:                                   # chalta hua trade: Entry / SL / Target / Trailing SL
+            _tm = st.session_state.get("trade_mgr")
+            if _tm and _tm.get("inst") == inst_name:
+                _rs = st.session_state.get("trade_res") or {}
+                if _rs.get("status", "OPEN") == "OPEN":
+                    _sl = float(_rs.get("sl", _tm["sl"]))
+                    out += [(f"ENTRY {_pfmt(_tm['entry'])}", float(_tm["entry"]), "#2563eb"),
+                            (f"{'TRAIL SL' if _sl != _tm['sl'] else 'SL'} {_pfmt(_sl)}", _sl, "#dc2626"),
+                            (f"TARGET {_pfmt(_tm['tg'])}", float(_tm["tg"]), "#16a34a")]
+        except Exception:
+            pass
         taken = {round(v) for _, v, _ in out}
         n_liq = 0
         for lq in ana.get("liq") or []:
@@ -8497,12 +8523,14 @@ def render_trade_tools(df, spot, ana, is_past=False):
                 st.session_state["trade_mgr"] = {"inst": inst_name, "side": side, "entry": float(entry), "sl": float(sl),
                                                  "tg": float(tg), "risk": float(risk), "rr": float(rr), "act_r": float(act_r),
                                                  "trail_r": float(trail_r), "t0": ist_now()}
+                st.session_state.pop("trade_res", None)
                 st.rerun()
             return
 
         # trade chal raha hai: candles par simulation
         bars = bars_all[bars_all["time"] > tm["t0"].replace(second=0, microsecond=0)] if len(bars_all) else bars_all
         res = simulate_trade(tm, bars, spot)
+        st.session_state["trade_res"] = res
         sgn = 1 if tm["side"] == "BUY" else -1
         st.caption(f"{tm['side']} · Entry {tm['entry']:,.1f} · shuru {tm['t0']:%H:%M}")
         k1, k2, k3, k4 = st.columns(4)
@@ -8517,6 +8545,7 @@ def render_trade_tools(df, spot, ana, is_past=False):
             fn(f"Trade band: {res['status']} @ {res['exit']:,.1f} · {res['pnl']:+,.1f} pts ({res['pnl'] / tm['risk']:+.2f} R)")
         if st.button("🗑 Trade hatayein / naya trade", key="tm_reset"):
             st.session_state.pop("trade_mgr", None)
+            st.session_state.pop("trade_res", None)
             st.rerun()
 
 
