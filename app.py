@@ -3095,6 +3095,7 @@ var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv) && ['liq', 'm1', 'm2', 'cz', 'mg'].indexOf(o3.xv) < 0) wantX = o3.xv; } catch(e) {}
 var smcOn = false;
 var labOn = false;
+var lvOn = true, LVRE = /^(SUPPORT|RESISTANCE|BUY SL|SELL SL|MG |ENTRY|TRAIL SL|SL |TARGET)/;   // 📐 LEVELS button
 var poiOn = false, poiD = null, zonesOff = false, rngD = null, rngOn = true;
 function rangeLines(){                                    // वीकली / 1 दिन lines chart par nahi dikhti (DEEP ke hisaab mein shamil)
   return [];
@@ -3258,6 +3259,7 @@ function drawPrice(){
   var ZS0 = clean ? [] : poiOn ? D.zones.filter(function(z){ return z.short !== 'OB' && !z.vo; }) : D.zones;   // POI on: OB aur sirf-Volume wale zone chhup jate hain
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
   var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
+  if (lvOn === false) LN = LN.filter(function(l){ return !LVRE.test(l.lab); });
   if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0; });
   if (!liqOn) LN = LN.concat(poiLine());
   LN = LN.concat(rangeLines());
@@ -3400,7 +3402,7 @@ function drawOI(){
             '<rect x="' + f1(x + 0.5) + '" y="' + f1(Y(D.put[i])) + '" width="' + f1(bw) + '" height="' + f1(Math.max(Y(0) - Y(D.put[i]), 0)) + '" fill="#22c55e"/></g>');
   }
   var tags = [];
-  D.lines.concat(poiLine()).concat(rangeLines()).forEach(function(l){
+  D.lines.filter(function(l){ return lvOn !== false || !LVRE.test(l.lab); }).concat(poiLine()).concat(rangeLines()).forEach(function(l){
     var x = XS(l.val);
     if (x < L || x > L + pw) return;
     cl.push('<line x1="' + f1(x) + '" x2="' + f1(x) + '" y1="' + (T - 52) + '" y2="' + (T + ph) + '" stroke="' + l.color + '" stroke-width="1.6" stroke-dasharray="' + l.dash + '"/>');
@@ -3535,6 +3537,13 @@ function applyCd(){
   try { var o = JSON.parse(window.name || '{}') || {}; o.hc = hollowOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
 }); });
 applyCd(); if (D) draw();
+try { var o5 = JSON.parse(window.name || '{}') || {}; if (o5.lv !== undefined) lvOn = (o5.lv === 1); } catch(e) {}
+function applyLv(){ var e = document.getElementById('zlv'); if (e) { e.textContent = '📐 LEVELS' + (lvOn ? ' ✓' : ''); e.style.background = lvOn ? '#0f766e' : '#475569'; } }
+(function(){ var e = document.getElementById('zlv'); if (e) e.addEventListener('click', function(){
+  lvOn = !lvOn; applyLv(); if (D) draw();
+  try { var o = JSON.parse(window.name || '{}') || {}; o.lv = lvOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e2) {}
+}); })();
+applyLv(); if (D) draw();
 // ---------------- 👣 Footprint (option chain ke strike-wise Call / Put volume) ----------------
 // Asli footprint (kisne buy / sell kiya) nahi hai. Har strike par Call Volume (laal) aur Put Volume (hara).
 // Mode: Din (poore din) / 5 min / 15 min (taaza volume). POC + 70% Value Area, 3x Imbalance, aur Buildup tag (LB / SB / SC / LU).
@@ -3785,7 +3794,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zpc" class="g" title="POC Magnet: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer">🎯 POC</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="zaz" class="g" title="OI, Volume, Greeks, EOS/EOR aur price action, sab milakar Demand / Supply zone">🧩 MILA ZONE</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Supply / Demand zone (strike apne-aap, volume se)">🔱 Supply/Demand</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zpc" class="g" title="POC Magnet: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer">🎯 POC</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="zaz" class="g" title="OI, Volume, Greeks, EOS/EOR aur price action, sab milakar Demand / Supply zone">🧩 MILA ZONE</button><button id="zlv" class="g" title="Support / Resistance (sab tarike milakar), SL, Max Gain, trade ki Entry-SL-Target-Trailing lines">📐 LEVELS</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button><button id="mV" class="g" title="Supply / Demand zone (strike apne-aap, volume se)">🔱 Supply/Demand</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
