@@ -1432,7 +1432,7 @@ def plan_box_html(plans):
         if p and not p.get("na"):
             chips = one("एंट्री", f0(p["ent"]), "ent") + one("एग्जिट", f0(p["sl"]), "ex") + one("टारगेट", f0(p["tg"][0]), "tg")
         else:
-            chips = f"<div style='font-size:21px;font-weight:900;color:{'#fff' if dk else tcol}'>—</div>"
+            chips = f"<div style='font-size:{'15px' if (p and p.get('why')) else '21px'};font-weight:900;color:{'#fff' if dk else tcol}'>{(p or {}).get('why') or '—'}</div>"
         return (f"<div style='display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:{row_bg};border:2px solid {row_bd};"
                 f"border-left:8px solid {row_bd};border-radius:12px;padding:6px 8px;margin-top:6px'>{pill}{chips}</div>")
 
@@ -1446,7 +1446,7 @@ def plan_box_html(plans):
 
     _sc = plans.get("_scn")
     _head = (f"<div style='font-size:16px;font-weight:800;color:{_sc[2] if not dk else '#e5e7eb'};margin:4px 2px 0'>"
-             f"सिनेरियो {_sc[0]} · {_sc[1]}</div>") if _sc else ""
+             f"{('सिनेरियो ' if isinstance(_sc[0], int) else '')}{_sc[0]} · {_sc[1]}</div>") if _sc else ""
     return (_head + rows("▲ BUY", "#15803d", buy_bg, "#16a34a", plans.get("BUY"))
             + rows("▼ SELL", "#b91c1c", sell_bg, "#dc2626", plans.get("SELL")))
 
@@ -3143,7 +3143,7 @@ function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
 var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null, gk: null, mg: null};
-var XB = {liq: 'zliq', cz: 'zcz', mg: 'zmg', pb: 'zpb', gx: 'zgx', vr: 'zvr', pc: 'zpc'};                 // alag view wale button
+var XB = {liq: 'zliq', cz: 'zcz', mg: 'zmg', pb: 'zpb', gx: 'zgx', vr: 'zvr', pc: 'zpc', pg: 'zpg'};                 // alag view wale button
 function isX(m){ return XB.hasOwnProperty(m); }
 var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv) && ['liq', 'm1', 'm2', 'cz', 'mg'].indexOf(o3.xv) < 0) wantX = o3.xv; } catch(e) {}
@@ -3848,7 +3848,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zpc" class="g" title="POC Magnet: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer">🎯 POC</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="t60" class="g" title="1 ghanta (structure)">1H</button><button id="t1440" class="g" title="1 din (structure)">1D</button><button id="cdF" class="g" title="Bhari hui candle">Candle</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zpb" class="g" title="Option prices se expiry ki sambhavna + parivaar-wise score (vol / OI / price)">🎲 PROB</button><button id="zpg" class="g" title="प्रतिशत का खेल: पीले बॉक्स का % बढ़ रहा / घट रहा / ग़ायब, और उससे तेज़ी-मंदी का संकेत">📊 % खेल</button><button id="zgx" class="g" title="Dealer Gamma Map: Gamma Flip, Call / Put GEX Wall, aaj ki fresh deewar, acceleration zone">⚡ GEX</button><button id="zpc" class="g" title="POC Magnet: POC, Value Area (VAL-VAH), Call POC / Put POC aur POC plan ke BUY / SELL teer">🎯 POC</button><button id="zvr" class="g" title="VEER: sirf option chain (Greeks, Time Value, IV badlav, buildup, Buy/Sell qty, sambhavna). Koi indicator nahi. Sab gate pass to BUY / SELL, warna WAIT">🦁 VEER</button><button id="mP" class="g" title="Price + Zones">📈 Price</button><button id="mO" class="g" title="OI bars">📊 OI</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -4367,6 +4367,188 @@ def day_open():
         return None
 
 
+def pdf_sr_side(d, ref, atm, win, side):
+    """LTP Calculator PDF ke niyam (bhag 3, 4, 6, 7):
+    - Imaginary Line ka joda (ref ke neeche / upar wali strike) se OTM ki taraf chalo (Call: upar, Put: neeche).
+    - Volume-max aur OI-max, jo pehle mile wahi Resistance / Support. Dono ek strike par ho to Vol+OI.
+    - Peela box = apne column ki dusri sabse badi value, tabhi jab wo sabse badi ke 75% se zyada ho.
+    - Status Strong / WTT / WTB: Case A (ek factor) aur Case B (dono factor) ki shartein.
+    side = "supply" (Resistance, Call) ya "demand" (Support, Put). Wapas dict ya None."""
+    res = side == "supply"
+    ks = sorted(float(x) for x in d["Strike"].unique() if abs(float(x) - atm) <= win + 1e-9)
+    if len(ks) < 2:
+        return None
+    below, above = [k for k in ks if k < ref], [k for k in ks if k > ref]
+    lo_k = below[-1] if below else ks[0]
+    hi_k = above[0] if above else ks[-1]
+    seq = [k for k in ks if k >= lo_k] if res else [k for k in reversed(ks) if k <= hi_k]
+    if not seq:
+        return None
+    pre = "Call" if res else "Put"
+    rows = {float(a): b for a, b in zip(d["Strike"], d.to_dict("records"))}
+    col = lambda c: [(k, float(rows[k][f"{pre} {c}"])) for k in seq if k in rows]
+    vi, oi = col("Vol"), col("OI")
+    if not vi or not oi:
+        return None
+
+    def first_max(items):
+        best = None
+        for k_, v_ in items:
+            if best is None or v_ > best[1]:
+                best = (k_, v_)
+        return best
+
+    def yellow(items, top):
+        if top[1] <= 0:
+            return None, 0.0
+        rest = [x for x in items if x[0] != top[0]]
+        if not rest:
+            return None, 0.0
+        k2, v2 = max(rest, key=lambda x: x[1])
+        pc = v2 / top[1] * 100
+        return (k2 if pc > 75 else None), pc
+
+    tv, to = first_max(vi), first_max(oi)
+    if tv[1] <= 0 and to[1] <= 0:
+        return None
+    k = next(x for x in seq if x == tv[0] or x == to[0])
+    hit_v, hit_o = (k == tv[0]), (k == to[0])
+    yv, pv = yellow(vi, tv)
+    yo, po = yellow(oi, to)
+    toward = (lambda y: y < k) if res else (lambda y: y > k)      # line ki taraf = Resistance ke liye neeche, Support ke liye upar
+    wt, wa = ("B", "T") if res else ("T", "B")                    # line ki taraf: Resistance WTB / Support WTT
+    st_of = lambda y: "S" if y is None else (wt if toward(y) else wa)
+    if hit_v and hit_o:                                           # Case B
+        sv, so = st_of(yv), st_of(yo)
+        if wt in (sv, so):
+            status, y, p = wt, (yv if sv == wt else yo), (pv if sv == wt else po)
+        elif sv == so == wa:
+            status, y, p = wa, (yv if pv >= po else yo), max(pv, po)
+        else:
+            status, y, p = "S", None, max(pv, po)
+        basis = "Vol+OI"
+    else:                                                         # Case A
+        (dy, dp_), (oy, _op) = ((yv, pv), (yo, po)) if hit_v else ((yo, po), (yv, pv))
+        sd = st_of(dy)
+        if sd == wt:
+            status, y, p = wt, dy, dp_
+        elif oy is not None and toward(oy):                       # dusra factor line ki taraf paar kar gaya
+            status, y, p = wt, oy, _op
+        else:
+            status, y, p = sd, dy, dp_
+        basis = "Vol" if hit_v else "OI"
+    return {"k": k, "status": status, "y": y, "ypct": float(p), "basis": basis, "hit_v": hit_v, "hit_o": hit_o}
+
+
+def pdf_track(side, r):
+    """Prtishat ka khel (Game of Percentage): pichhle refresh se tulna karke chalan batata hai.
+    - Pila box wala % badh raha / ghat raha / box ghayab.
+    - Level shift hone par purane strike ka pila box anedekha (jab tak wo pehle ghayab hokar dobara na aaye)."""
+    key = f"pg_{inst_name}_{expiry_date}_{side}"
+    s0 = st.session_state.get(key) or {}
+    k, y, pct, raw_status = r["k"], r["y"], r["ypct"], r["status"]
+    ign, trend, last, vanish, shift = s0.get("ign"), s0.get("trend"), s0.get("pct"), s0.get("vanish"), s0.get("shift")
+    if s0 and not st.session_state.get("_is_past"):
+        if float(s0["k"]) != float(k):                           # level khisak gaya
+            ign, trend, last, vanish = float(s0["k"]), None, None, None
+            shift = f"{fs(s0['k'])} → {fs(k)}"
+        else:
+            if ign is not None and (y is None or float(y) != float(ign)):
+                ign = None                                       # purana box hat gaya: ab dobara aaye to gino
+            same_box = y is not None and s0.get("y") is not None and float(y) == float(s0["y"])
+            if same_box and last is not None:
+                if pct > last + 0.05:
+                    trend, last = "up", pct
+                elif pct < last - 0.05:
+                    trend, last = "down", pct
+            elif y is None and s0.get("y") is not None and not s0.get("ignored"):
+                trend, vanish = None, s0.get("status")           # box ghayab: Strong + dabav
+            elif y is not None:
+                trend, vanish, last = None, None, pct            # naya / wapas aaya box
+    elif y is not None:
+        last = pct
+    ignored = ign is not None and y is not None and float(y) == float(ign)
+    st.session_state[key] = {"k": k, "y": y, "pct": last, "status": raw_status, "ign": ign, "trend": trend,
+                             "vanish": vanish, "shift": shift, "ignored": ignored}
+    out = dict(r, trend=trend, vanish=(vanish if (y is None or ignored) else None), shift=shift)
+    if ignored:
+        out.update(status="S", y=None, ignored=ign)
+    return out
+
+
+def pg_read(r):
+    """Chalan + status -> (text, 'bull' / 'bear' / None). PDF / course ki talika: WTB badhe = mandi, WTT badhe = tezi."""
+    stt, tr, van = r["status"], r.get("trend"), r.get("vanish")
+    if stt in ("B", "T"):
+        w = "WTB" if stt == "B" else "WTT"
+        bull_if_up = stt == "T"
+        if tr == "up":
+            return f"{w} {r['ypct']:.0f}% ▲ बढ़ रहा → " + ("तेज़ी" if bull_if_up else "मंदी"), ("bull" if bull_if_up else "bear")
+        if tr == "down":
+            return f"{w} {r['ypct']:.0f}% ▼ घट रहा → " + ("मंदी" if bull_if_up else "तेज़ी"), ("bear" if bull_if_up else "bull")
+        return f"{w} {r['ypct']:.0f}% (चलन का इंतज़ार)", None
+    if van == "B":
+        return "WTB ग़ायब → तेज़ी का दबाव (EOR+1)", "bull"
+    if van == "T":
+        return "WTT ग़ायब → मंदी का दबाव (EOS-1)", "bear"
+    return "Strong", None
+
+
+def pg_chart_zones(step):
+    """Chart ke '% खेल' button ke liye: support / resistance ki line + pila box + chalan."""
+    p = st.session_state.get("pdf_sr")
+    if not p:
+        return None, ""
+    zs, bits = [], []
+    h = step * 0.06
+    for key, sup in (("demand", True), ("supply", False)):
+        r = p.get(key)
+        if not r:
+            continue
+        txt, _dr = pg_read(r)
+        word = "सपोर्ट" if sup else "रेजिस्टेंस"
+        lab = f"{word} {fs(r['k'])} [{r['basis']}] · {txt}" + (f" · पुराना बॉक्स {fs(r['ignored'])} अनदेखा" if r.get("ignored") is not None else "")
+        if r.get("shift"):
+            lab += f" · शिफ्ट {r['shift']}"
+        zs.append({"sup": sup, "full": (r["k"] - h, r["k"] + h), "name": word, "lab": lab, "color": "#15803d" if sup else "#b91c1c"})
+        if r.get("y") is not None:
+            zs.append({"sup": sup, "full": (r["y"] - h, r["y"] + h), "name": "पीला", "lab": f"🟨 पीला बॉक्स {fs(r['y'])} · {r['ypct']:.0f}%", "color": "#ca8a04"})
+        bits.append(f"{word}: {txt}")
+    return zs, "📊 प्रतिशत का खेल · " + " | ".join(bits)
+
+
+def pdf_sr_tag(r):
+    """Option chain ki strike par chhota label: [Vol/OI] + Strong / WTT / WTB (+ dusre mann ka %)."""
+    ar = {"up": " ▲", "down": " ▼"}.get(r.get("trend"), "")
+    if r["status"] == "S":
+        return f" [{r['basis']}] · Strong" + (f" (✖{'WTB' if r.get('vanish') == 'B' else 'WTT'})" if r.get("vanish") else "")
+    return f" [{r['basis']}] {'⬆ WTT' if r['status'] == 'T' else '⬇ WTB'} {r['ypct']:.0f}%{ar}"
+
+
+def pdf_line_txt():
+    """Imaginary Line (SPOT wali patti) par: support / resistance ki sthiti aur dusre sabse bade ka %."""
+    p = st.session_state.get("pdf_sr")
+    if not p:
+        return ""
+    bits = []
+    for key, lab in (("demand", "सपोर्ट"), ("supply", "रेजिस्टेंस")):
+        r = p.get(key)
+        if r:
+            bits.append(f"{lab} {fs(r['k'])} " + ("Strong" if r["status"] == "S" else ("⬆WTT" if r["status"] == "T" else "⬇WTB")) + f" ({r['ypct']:.0f}%)" + {"up": "▲", "down": "▼"}.get(r.get("trend"), ""))
+    return " | ".join(bits)
+
+
+def pdf_state_override(sup, res):
+    """zone_marks ne jo PDF wale Support / Resistance nikale, wahi (status, peela strike) COA ko do."""
+    p = st.session_state.get("pdf_sr")
+    if not pdf_sr_on or not p or p.get("inst") != inst_name or p.get("exp") != expiry_date:
+        return None
+    a, b = p.get("demand"), p.get("supply")
+    if not a or not b or float(a["k"]) != float(sup) or float(b["k"]) != float(res):
+        return None
+    return a, b
+
+
 def zone_marks(ana, df, spot, levels_out=None):
     """Option chain ke labels (dono side ek hi strike par ho to cell mein 3 hisse):
     - Zone 1: SUPPORT - WTT (support) / RESISTANCE - WTB (resistance).
@@ -4376,6 +4558,8 @@ def zone_marks(ana, df, spot, levels_out=None):
     st_txt = {"STRONG": "मज़बूत", "UP": "बुलिश", "DOWN": "बेयरिश"}
     pr = st.session_state.get("pressure") or {}
     same = bool(pr) and pr.get("inst") == inst_name and pr.get("exp") == expiry_date and not pr.get("error")
+    st.session_state["pdf_sr"] = None
+    pdf_store = {}
     vs = (ana or {}).get("zone_sets", {}).get("vol", {}) if ana else {}
     if df is None or df.empty or not vs:
         return {}
@@ -4413,27 +4597,15 @@ def zone_marks(ana, df, spot, levels_out=None):
     def pick_z1(side):
         """Zone 1 = Volume wala ya OI wala zone, jo bhi samne (strike par) zyada % ka ho."""
         cols = "Put" if side == "demand" else "Call"
-        if pdf_sr_on:      # LTP Calculator guide: spot se apni side ki sabse badi Volume / OI wali strike (barabar ho to spot ke paas wali)
+        if pdf_sr_on:      # LTP Calculator PDF ke niyam: line se OTM ki taraf, Vol / OI ka pehla max (pdf_sr_side)
             _stp = float(pd.Series(sorted(d["Strike"].astype(float).unique())).diff().dropna().min() or 50.0)
-            _win = TABLE_STRIKES * _stp
-            ks_ = d["Strike"].astype(float)
-            ref = d_open if d_open else float(spot)
-            above, below = ks_[ks_ > ref], ks_[ks_ < ref]
-            # Resistance: open se ek strike NEECHE se upar ki taraf. Support: ek strike UPAR se neeche ki taraf.
-            lo_k = float(below.max()) if len(below) else float(ks_.min())
-            hi_k = float(above.min()) if len(above) else float(ks_.max())
-            _sd = (d[(ks_ >= lo_k) & (ks_ <= max(atm, lo_k) + _win)] if side == "supply"
-                   else d[(ks_ <= hi_k) & (ks_ >= min(atm, hi_k) - _win)])
-            c_ = [(round(max(pcts(_r, cols)), 6), -abs(float(_r["Strike"]) - ref), float(_r["Strike"])) for _, _r in _sd.iterrows()]
-            if not c_:
+            r_ = pdf_sr_side(d, d_open if d_open else float(spot), atm, TABLE_STRIKES * _stp, side)
+            if r_ is None:
                 return _rec_lv(side, None)
-            top = max(c_)
-            second = max([x for x in c_ if x[2] != top[2]], default=None)
-            word = "SUPPORT" if side == "demand" else "RESISTANCE"
-            sr_tag[word] = " · Strong"
-            if second and top[0] > 0 and second[0] >= 0.75 * top[0]:       # dusri strike 75%+ : WTT / WTB
-                sr_tag[word] = " ⬆ WTT" if second[2] > top[2] else " ⬇ WTB"
-            return _rec_lv(side, top[2])
+            r_ = pdf_track(side, r_)
+            pdf_store[side] = r_
+            sr_tag["SUPPORT" if side == "demand" else "RESISTANCE"] = pdf_sr_tag(r_)
+            return _rec_lv(side, r_["k"])
         opts = []
         for basis in ("vol", "oi"):
             zl = (ana or {}).get("zone_sets", {}).get(basis, {}).get(side) or []
@@ -4513,6 +4685,9 @@ def zone_marks(ana, df, spot, levels_out=None):
         extra = f" · {st_txt.get(pr['resistance']['state'], '')}" if same else ""
         numbered(entries, "R", "RESISTANCE", "#b91c1c", extra, res_map)
 
+    if pdf_sr_on:
+        st.session_state["pdf_sr"] = {"inst": inst_name, "exp": expiry_date,
+                                      "demand": pdf_store.get("demand"), "supply": pdf_store.get("supply")}
     m = {}
     for key in set(sup_map) | set(res_map):
         sup = sup_map.get(key)
@@ -4528,19 +4703,22 @@ def zone_marks(ana, df, spot, levels_out=None):
 
 # ---------------- COA 1.0: 9 scenario + 4 Magical Lines + Golden Rules + Risk (LTP Calculator playbook) ----------------
 COA_TILT = 50      # dusre strike par itna % ho to dabav (WTT/WTB) maano; 75%+ = shift pakka
-COA_NAMES = {1: ("Range-Bound / Sideways", "#475569"), 2: ("Bullish Pressure", "#0369a1"), 3: ("Bearish Pressure", "#b45309"),
-             4: ("Bullish Pressure", "#0369a1"), 5: ("Bearish Pressure", "#b45309"), 6: ("Strong Bullish (Run-Up)", "#15803d"),
-             7: ("Strong Bearish (Bloodbath)", "#b91c1c"), 8: ("Squeeze / Tight Range", "#475569"), 9: ("High Volatility / Expansion", "#7c3aed")}
-COA_PLAN = {1: "Dono taraf safe reversal: Bottom (EOS) se Call (CE), Top (EOR) se Put (PE).",
-            2: "Bottom se Call (CE) best: EOS par Call. Resistance par Put risky jab tak 75% se kam na ho.",
-            3: "Top se Put (PE) best: EOR par Put. Bottom par Call lena risky.",
-            4: "Bottom se Call (CE) best: EOS par Call. Top par Put risky.",
-            5: "Top se Put (PE) best: EOR par Put. Support ke EOS par Call avoid (khaas kar 75%+ WTB par).",
-            6: "Sirf Dips par Call (CE): EOS se. Put (PE) bilkul na lein.",
-            7: "Sirf Rise par Put (PE): EOR se. Call (CE) bilkul na lein.",
-            8: "Chhoti range: sirf EOR se Put aur EOS se Call, ya breakout ka wait.",
-            9: "Extremes ka wait: sirf EOR+1 se Put aur EOS-1 se Call (ya trade avoid)."}
+COA_NAMES = {1: ("आदर्श स्थिति", "#475569"), 2: ("तेज़ी (Bullish)", "#0369a1"), 3: ("मंदी (Bearish)", "#b45309"),
+             4: ("तेज़ी (Bullish)", "#0369a1"), 5: ("मंदी (Bearish)", "#b45309"), 6: ("Bull Run (बहुत तेज़ी)", "#15803d"),
+             7: ("Blood Bath (बहुत मंदी)", "#b91c1c"), 8: ("ट्रेड योग्य नहीं, इंतज़ार", "#475569"), 9: ("ट्रेड योग्य नहीं, इंतज़ार", "#7c3aed")}
+PDF_NO = {1: "1.1", 2: "1.3", 3: "1.2", 4: "1.5", 5: "1.4", 6: "1.7", 7: "1.6", 8: "1.9", 9: "1.8"}    # andar ka number -> PDF ka COA number
+COA_PLAN = {1: "Dono Strong: Bottom EOS se Call (CE) / Futures kharido, Top EOR se Put (PE) / Futures becho.",
+            2: "Support Strong, Resistance WTT (tezi): Bottom EOS se kharido. Top WTT-1 ke diversion se.",
+            3: "Support Strong, Resistance WTB (mandi): Top EOR se becho. Bottom EOS-1 ke diversion se (support tootne ka dabav).",
+            4: "Support WTT, Resistance Strong (tezi): Bottom EOS se kharido. Top EOR+1 ke diversion se.",
+            5: "Support WTB, Resistance Strong (mandi): Top EOR se becho. Bottom WTB+1 ke diversion se.",
+            6: "Bull Run: dono taraf tezi ka dabav. Upar koi Top nahi, mandi wala (bearish) trade na lein. Bottom EOS se kharido.",
+            7: "Blood Bath: dono taraf mandi ka dabav. Neeche koi Bottom nahi, tezi wala (bullish) trade na lein. Top EOR se becho.",
+            8: "Support WTT aur Resistance WTB: trade yogya nahi, wait karein jab tak ek Strong na ho.",
+            9: "Support WTB aur Resistance WTT: trade yogya nahi, wait karein jab tak ek Strong na ho."}
 COA_TABLE = {("S", "S"): 1, ("S", "T"): 2, ("S", "B"): 3, ("T", "S"): 4, ("B", "S"): 5, ("T", "T"): 6, ("B", "B"): 7, ("T", "B"): 8, ("B", "T"): 9}   # Chart of Accuracy: WTT = dusra strike UPAR, WTB = dusra strike NEECHE
+PDF_TOPBOT = {1: ("EOR", "EOS"), 2: ("WTT-1", "EOS"), 3: ("EOR", "EOS-1"), 4: ("EOR+1", "EOS"),
+              5: ("EOR", "WTB+1"), 6: (None, "EOS"), 7: ("EOR", None)}     # PDF bhag 10.3: (Top, Bottom). 8 / 9 = wait
 # (support state, resistance state): S = Strong, T = WTT (upar ki taraf), B = WTB (neeche ki taraf)
 
 
@@ -4668,6 +4846,67 @@ def erev_badge(chk):
     return "<br>" + "<br>".join(rows)
 
 
+def coa_pdf_plans(d, step, spot, sup, res, ss, sk, rs, rk):
+    """PDF bhag 10.3 (COA 1.0) ke hisaab se BUY / SELL plan.
+    #1 = table ka Top / Bottom (SELL / BUY). #2 = agar wo level toote to agle strike ka diversion (PDF 10.4: pehli hit sabse safe).
+    Entry = magical line (Call: strike + LTP, Put: strike - LTP), Exit = agle strike ka diversion, Target = saamne ki line."""
+    n = COA_TABLE[(ss, rs)]
+    nm, ncol = COA_NAMES[n]
+    sn = {"S": "Strong", "T": "WTT ⬆", "B": "WTB ⬇"}
+    head = (f"COA {PDF_NO[n]}", f"{nm} · S {sn[ss]} / R {sn[rs]}", ncol)
+
+    def ltp(k, c):
+        r = d[d["Strike"] == k]
+        try:
+            return float(r.iloc[0][c]) if not r.empty else 0.0
+        except Exception:
+            return 0.0
+
+    dp = lambda k: float(k) - ltp(k, "Put LTP")
+    dc = lambda k: float(k) + ltp(k, "Call LTP")
+
+    def na(why):
+        return dict({"na": True, "note": "#1", "tag": "#1", "why": why}, alt={"na": True, "note": "#2", "tag": "#2", "why": why})
+
+    tb = PDF_TOPBOT.get(n)
+    if tb is None:
+        return {"BUY": na("इंतज़ार करें"), "SELL": na("इंतज़ार करें"), "_scn": head}
+
+    def strike_of(tok, bottom):
+        off, core = 0, tok
+        if tok.endswith("+1"):
+            off, core = 1, tok[:-2]
+        elif tok.endswith("-1"):
+            off, core = -1, tok[:-2]
+        base = sup if core == "EOS" else res if core == "EOR" else (sk if bottom else rk)
+        return None if base is None else float(base) + off * step
+
+    def mk(ent, sl, tg, tag):
+        return {"ent": ent, "sl": sl, "tg": [tg], "rr": abs(tg - ent) / max(abs(ent - sl), 1e-9), "wait": abs(spot - ent), "note": tag, "tag": tag}
+
+    def build(tok, bottom):
+        k = strike_of(tok, bottom) if tok else None
+        if k is None:
+            return na("इस स्थिति में नहीं")
+        f, sg = (dp, -1) if bottom else (dc, 1)
+        far = lambda e, v: min(v, e - 0.3 * step) if bottom else max(v, e + 0.3 * step)
+        ent = f(k)
+        sl = far(ent, f(k + sg * step))
+        tg = dc(res) if bottom else dp(sup)
+        if (bottom and tg <= ent + 0.5 * step) or (not bottom and tg >= ent - 0.5 * step):
+            tg = ent - sg * 2 * step
+        p1 = mk(ent, sl, tg, f"#1 {tok}")
+        k2 = k + sg * step                                   # level toota to agla strike ka diversion
+        ent2 = f(k2)
+        sl2 = far(ent2, f(k2 + sg * step))
+        tg2 = ent
+        if (bottom and tg2 <= ent2 + 0.5 * step) or (not bottom and tg2 >= ent2 - 0.5 * step):
+            tg2 = ent2 - sg * 2 * step
+        return dict(p1, alt=mk(ent2, sl2, tg2, "#2 ब्रेक"))
+
+    return {"BUY": build(tb[1], True), "SELL": build(tb[0], False), "_scn": head}
+
+
 def coa_scenario_plans(df, spot, sup, res):
     """Chart of Accuracy (9 scenario) ki table se BUY / SELL plan: Safe Bottom, Risky Bottom, Safe Top, Risky Top.
     Entry = scenario wala level (EOS / EOR / WTT / WTB, +-1 strike). Exit = agla strike wala level. Target = saamne ki line (EOR / EOS).
@@ -4703,6 +4942,9 @@ def coa_scenario_plans(df, spot, sup, res):
 
     ss, sk = state(sup, "Put")
     rs, rk = state(res, "Call")
+    _ov = pdf_state_override(sup, res)
+    if _ov:                                   # PDF wale niyam: Strong / WTT / WTB seedha zone_marks se
+        return coa_pdf_plans(d, step, spot, sup, res, _ov[0]["status"], _ov[0]["y"], _ov[1]["status"], _ov[1]["y"])
     n = COA_TABLE[(ss, rs)]
 
     def ltp(k, col):
@@ -4791,6 +5033,10 @@ def coa_panel(df, spot, lv, wkr=None):
 
     ss, sk, sp = state(sup, "Put")
     rs, rk, rp = state(res, "Call")
+    _ov = pdf_state_override(sup, res)
+    if _ov:
+        ss, sk, sp = _ov[0]["status"], _ov[0]["y"], (_ov[0]["ypct"] if _ov[0]["y"] is not None else 0.0)
+        rs, rk, rp = _ov[1]["status"], _ov[1]["y"], (_ov[1]["ypct"] if _ov[1]["y"] is not None else 0.0)
     n = COA_TABLE[(ss, rs)]
     nm, ncol = COA_NAMES[n]
     sn = {"S": "Strong", "T": "WTT ⬆", "B": "WTB ⬇"}
@@ -4816,7 +5062,7 @@ def coa_panel(df, spot, lv, wkr=None):
              ("EOS-1", EOS1, f"{fs(sup - step)} ka diversion. WTB hone par yahin se strong bounce (Call)")]
     nxt_up = div_p(sup + step) if ltp(sup + step, "Put LTP") > 0 else EOS + step       # Call trade ka pehla target
     nxt_dn = div_c(res - step) if ltp(res - step, "Call LTP") > 0 else EOR - step      # Put trade ka pehla target
-    ent = {1: ("C", "P"), 2: ("C",), 3: ("P",), 4: ("C",), 5: ("P",), 6: ("C",), 7: ("P",), 8: ("C", "P"), 9: ("P8", "C8")}[n]
+    ent = {1: ("C", "P"), 2: ("C",), 3: ("P",), 4: ("C",), 5: ("P",), 6: ("C",), 7: ("P",), 8: (), 9: ()}[n]
     trades = []
     for e_ in ent:
         if e_ == "C":
@@ -4896,11 +5142,11 @@ def coa_panel(df, spot, lv, wkr=None):
     # badge mein teer: WTT = ⬆, WTB = ⬇, Strong = "Strong"
     _ar = {"S": "Strong", "T": "<b style='color:#fde047;font-size:18px'>⬆</b>", "B": "<b style='color:#fde047;font-size:18px'>⬇</b>"}
     st.session_state["coa_badge"] = (f"<span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;"
-                                     f"font-weight:800;font-size:13px;white-space:nowrap;display:inline-block'>Scenario {n}: {nm}"
+                                     f"font-weight:800;font-size:13px;white-space:nowrap;display:inline-block'>COA {PDF_NO[n]}: {nm}"
                                      f" &nbsp;|&nbsp; S {_ar[ss]} &nbsp;R {_ar[rs]}</span>")
     if erev:
         st.session_state["coa_badge"] += erev_badge(erev)
-    h.append(f"<div style='margin:6px 0'><span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:16px'>Scenario {n}: {nm}</span></div>")
+    h.append(f"<div style='margin:6px 0'><span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:16px'>COA {PDF_NO[n]}: {nm}</span></div>")
     h.append(f"<div style='font-size:13px;margin-bottom:4px'>Support: <b>{fs(sup)}</b> ({sn[ss]}{'' if sk is None else f' → {fs(sk)} {sp:.0f}%'}) · Resistance: <b>{fs(res)}</b> ({sn[rs]}{'' if rk is None else f' → {fs(rk)} {rp:.0f}%'})</div>")
     h.append(f"<div style='font-size:14px;font-weight:700;margin:6px 0'>🎯 {COA_PLAN[n]}</div>")
     h.append(f"<table style='width:100%;border-collapse:collapse;font-size:13px;margin:6px 0;table-layout:fixed;font-variant-numeric:tabular-nums'>"
@@ -5140,6 +5386,12 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     except Exception:
         pass
     _marks = zone_marks(ana, df, spot, levels_out=_lv_out)
+    try:
+        _pl = pdf_line_txt()
+        if _pl:
+            vm_txt = " · ".join(x for x in [vm_txt, _pl] if x)
+    except Exception:
+        pass
     _tbl = build_table_body(df, spot, n, ana, show_summary, label, current_shift(), _marks, vm_txt)
     st.session_state["oc_levels"] = {"inst": inst_name, "exp": expiry_date,
                                      "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
@@ -7553,7 +7805,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     except Exception as _e:
         _liq = None
         st.caption(f"Liquidity view nahi bana: {_e}")
-    _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = _gx = _vr = _pc = _az = None
+    _m1 = _m2 = _cz = _gk = _mg = _dp = _pb = _gx = _vr = _pc = _az = _pg = None
     _gx_info = None
     _pz = _gz = _dx = _mega = None
     _veer_info, _veer_plans = None, {}
@@ -7606,6 +7858,13 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                         _all_plans["GEX"] = _gxp
             except Exception as _e5:
                 st.caption(f"GEX view nahi bana: {_e5}")
+            try:                                          # 📊 प्रतिशत का खेल (PDF): pila box ka chalan
+                _stp_pg = float(df["Strike"].astype(float).sort_values().diff().dropna().min() or 50.0)
+                _pgz, _pgt = pg_chart_zones(_stp_pg)
+                if _pgz:
+                    _pg = method_chart_data(_liq, _pgz, _pgt + f" · {_day:%d %b}", "pg")
+            except Exception as _epg:
+                st.caption(f"% खेल view nahi bana: {_epg}")
             try:                                          # 🦁 VEER: sirf option chain ka gehra hisaab
                 _hk = f"_veer_hist_{inst_name}_{expiry_date}"         # bias ka itihaas (flow ki raftaar / sthirta ke liye)
                 _vh = [] if st.session_state.get("_is_past") else list(st.session_state.get(_hk, []))
@@ -7701,7 +7960,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     if not _plan_new:                  # is baar plan nahi bana to purana box hata do (pehle jaisa hi)
         _plan_box.empty()
         st.session_state.pop("_plan_cache", None)
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "gx": _gx, "vr": _vr, "pc": _pc, "az": _az, "alerts": ana.get("zalerts") or [],
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "gx": _gx, "vr": _vr, "pc": _pc, "pg": _pg, "az": _az, "alerts": ana.get("zalerts") or [],
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
 
