@@ -294,6 +294,8 @@ chart_gap_pct = st.sidebar.slider("📐 Chart ke upar/niche khali jagah (%)", 0,
 CHART_GAP = chart_gap_pct / 100.0
 fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minute)", value=False)
 pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
+chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True)
+oi3d_on = st.sidebar.checkbox("🧱 Live 3D khambe (OI / Volume)", value=True)
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
 chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
@@ -2770,10 +2772,117 @@ BLEED_JS = r"""
 </script>"""
 
 
+OI3D_SHELL = """<div id="o3" style="position:relative;width:100%;height:__H__px;background:#0b1220;border-radius:14px;overflow:hidden;touch-action:none">
+<div id="o3bar" style="position:absolute;top:6px;left:6px;z-index:5;display:flex;gap:6px;font-family:Arial">
+<button id="o3oi" style="background:#fde047;color:#111827;border:0;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">OI</button>
+<button id="o3vol" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">Volume</button>
+<button id="o3rst" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">↺</button></div>
+<div id="o3info" style="position:absolute;bottom:6px;left:8px;right:8px;z-index:5;color:#cbd5e1;font:11px Arial;pointer-events:none"></div>
+<canvas id="o3c" style="width:100%;height:100%;display:block"></canvas></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+window.__cid = 'oi3d';
+(function(){
+  var host = document.getElementById('o3'), cv = document.getElementById('o3c');
+  var mode = 'oi', data = null, lastV = null;
+  if (!window.THREE) { host.insertAdjacentHTML('beforeend', '<div style="color:#fca5a5;padding:40px 14px;font:13px Arial">3D load nahi hua. Internet check karein.</div>'); window.__update = function(){}; return; }
+  var W = host.clientWidth || 380, H = host.clientHeight || 360;
+  var renderer = new THREE.WebGLRenderer({canvas: cv, antialias: true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(W, H, false);
+  var scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b1220);
+  var cam = new THREE.PerspectiveCamera(45, W / H, 0.1, 500);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  var dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(20, 40, 30); scene.add(dl);
+  var grp = new THREE.Group(); scene.add(grp);
+  var th = 0.7, ph = 0.95, rad = 46, tgt = {th: 0.7, ph: 0.95, rad: 46};
+  function place(){ cam.position.set(rad * Math.sin(ph) * Math.sin(th), rad * Math.cos(ph), rad * Math.sin(ph) * Math.cos(th)); cam.lookAt(0, 4, 0); }
+  function label(txt, col){ var c = document.createElement('canvas'); c.width = 128; c.height = 48; var g = c.getContext('2d');
+    g.fillStyle = col || '#e5e7eb'; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 64, 34);
+    var t = new THREE.CanvasTexture(c); var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true})); sp.scale.set(5, 1.9, 1); return sp; }
+  function box(x, z, h, col){ var m = new THREE.Mesh(new THREE.BoxGeometry(1.5, Math.max(h, 0.05), 1.5),
+      new THREE.MeshPhongMaterial({color: col, shininess: 70})); m.position.set(x, Math.max(h, 0.05) / 2, z); return m; }
+  function build(){
+    if (!data) return;
+    while (grp.children.length) { var o = grp.children.pop(); if (o.geometry) o.geometry.dispose(); }
+    var S = data.strikes, n = S.length, step = n > 1 ? (S[n-1] - S[0]) / (n - 1) : 50, span = 2.2;
+    var c = mode === 'oi' ? data.coi : data.cvol, p = mode === 'oi' ? data.poi : data.pvol;
+    var mx = Math.max.apply(null, c.concat(p).concat([1])), sc = 22 / mx;
+    var x0 = -(n - 1) * span / 2;
+    var floor = new THREE.Mesh(new THREE.BoxGeometry(n * span + 2, 0.3, 7), new THREE.MeshPhongMaterial({color: 0x1e293b})); floor.position.set(0, -0.15, 0); grp.add(floor);
+    for (var i = 0; i < n; i++){
+      var x = x0 + i * span, k = S[i];
+      var isS = data.sup != null && Math.abs(k - data.sup) < 1e-6, isR = data.res != null && Math.abs(k - data.res) < 1e-6;
+      var cb = box(x, -1.4, c[i] * sc, isR ? 0xfacc15 : 0xef4444), pb = box(x, 1.4, p[i] * sc, isS ? 0xfacc15 : 0x22c55e);
+      grp.add(cb); grp.add(pb);
+      if (i % 2 === 0 || n < 12){ var lb = label(String(Math.round(k)), isS ? '#86efac' : isR ? '#fca5a5' : '#cbd5e1'); lb.position.set(x, 0.2, 4.6); grp.add(lb); }
+      if (c[i] === Math.max.apply(null, c)){ var t1 = label('C', '#fecaca'); t1.position.set(x, c[i] * sc + 1.6, -1.4); grp.add(t1); }
+      if (p[i] === Math.max.apply(null, p)){ var t2 = label('P', '#bbf7d0'); t2.position.set(x, p[i] * sc + 1.6, 1.4); grp.add(t2); }
+    }
+    var sx = x0 + (data.spot - S[0]) / step * span;
+    var sl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 8), new THREE.MeshBasicMaterial({color: 0xfb923c})); sl.position.set(sx, 0.2, 0); grp.add(sl);
+    var sw = new THREE.Mesh(new THREE.BoxGeometry(0.1, 25, 0.1), new THREE.MeshBasicMaterial({color: 0xfb923c, transparent: true, opacity: 0.35})); sw.position.set(sx, 12.5, 0); grp.add(sw);
+    var st = label('SPOT ' + Math.round(data.spot), '#fdba74'); st.position.set(sx, 26.5, 0); st.scale.set(8, 3, 1); grp.add(st);
+    document.getElementById('o3info').textContent = (mode === 'oi' ? 'Open Interest' : 'Volume') + ' · laal = Call · hara = Put · peela = Resistance/Support · ungli se ghumayein, do ungli se zoom';
+  }
+  var drag = null, pin = null;
+  cv.addEventListener('pointerdown', function(e){ cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY}; });
+  cv.addEventListener('pointermove', function(e){ if (!drag) return; tgt.th -= (e.clientX - drag.x) * 0.008; tgt.ph = Math.min(1.45, Math.max(0.25, tgt.ph - (e.clientY - drag.y) * 0.006)); drag = {x: e.clientX, y: e.clientY}; });
+  cv.addEventListener('pointerup', function(){ drag = null; }); cv.addEventListener('pointercancel', function(){ drag = null; });
+  cv.addEventListener('wheel', function(e){ e.preventDefault(); tgt.rad = Math.min(90, Math.max(18, tgt.rad + e.deltaY * 0.05)); }, {passive: false});
+  cv.addEventListener('touchmove', function(e){ if (e.touches.length === 2){ var d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    if (pin) tgt.rad = Math.min(90, Math.max(18, tgt.rad - (d - pin) * 0.12)); pin = d; drag = null; } }, {passive: true});
+  cv.addEventListener('touchend', function(){ pin = null; });
+  function mb(id, m){ document.getElementById(id).onclick = function(){ mode = m;
+    document.getElementById('o3oi').style.cssText += m === 'oi' ? ';background:#fde047;color:#111827' : ';background:#1f2937;color:#fde047';
+    document.getElementById('o3vol').style.cssText += m === 'vol' ? ';background:#fde047;color:#111827' : ';background:#1f2937;color:#fde047'; build(); }; }
+  mb('o3oi', 'oi'); mb('o3vol', 'vol');
+  document.getElementById('o3rst').onclick = function(){ tgt = {th: 0.7, ph: 0.95, rad: 46}; };
+  window.__update = function(p){ if (!p || p.v === lastV) return; lastV = p.v; data = p; build(); };
+  function loop(){ th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; rad += (tgt.rad - rad) * 0.15; place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
+  place(); loop();
+})();
+</script>"""
+
+
+def render_oi3d(df, spot):
+    """Live 3D khambe: har strike par Call (laal) aur Put (hara) ka OI / Volume. Shell ek hi baar banta hai, data JS se push hota hai (camera nahi hilta)."""
+    try:
+        d = table_view(df, spot)
+        lv = st.session_state.get("oc_levels") or {}
+        pay = {"strikes": [float(x) for x in d["Strike"]],
+               "coi": [float(x) for x in d["Call OI"]], "poi": [float(x) for x in d["Put OI"]],
+               "cvol": [float(x) for x in d["Call Vol"]], "pvol": [float(x) for x in d["Put Vol"]],
+               "spot": float(spot), "sup": lv.get("sup"), "res": lv.get("res")}
+        components.html(OI3D_SHELL.replace("__H__", "380"), height=390)
+        components.html(push_html("oi3d", pay), height=0)
+    except Exception as _e:
+        st.caption(f"3D khambe nahi bane: {_e}")
+
+
+
+
+TABLE_3D_CSS = """<style>
+  #oc table{border-collapse:separate !important;border-spacing:0 4px !important;}
+  #oc td{border-bottom:none !important;
+         box-shadow:inset 0 2px 0 rgba(255,255,255,.75),inset 0 -3px 0 rgba(0,0,0,.16),0 3px 3px rgba(0,0,0,.14);}
+  #oc td:first-child{border-radius:12px 0 0 12px;}
+  #oc td:last-child{border-radius:0 12px 12px 0;}
+  #oc td .v{text-shadow:0 1px 0 rgba(255,255,255,.55);}
+  #oc th{box-shadow:inset 0 2px 0 rgba(255,255,255,.8),inset 0 -3px 0 rgba(0,0,0,.14),0 3px 4px rgba(0,0,0,.15);}
+  #oc tr.spotrow td{border-radius:12px;box-shadow:inset 0 3px 0 rgba(255,255,255,.45),inset 0 -4px 0 rgba(0,0,0,.28),0 6px 10px rgba(0,0,0,.35);}
+  #oc .pb{box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 0 rgba(0,0,0,.22);}
+  #oc .pb.q100{background:linear-gradient(180deg,#4b5563,#111827 55%,#000) !important;
+               box-shadow:inset 0 2px 0 rgba(255,255,255,.3),0 3px 0 #a16207,0 5px 6px rgba(0,0,0,.4) !important;}
+  #oc .pb.q75{background:linear-gradient(180deg,#a78bfa,#7c3aed 55%,#5b21b6) !important;
+              box-shadow:inset 0 2px 0 rgba(255,255,255,.4),0 3px 0 #4c1d95,0 5px 6px rgba(0,0,0,.4) !important;}
+  #oc .chip,#oc .cz,#oc .bt,#oc .sp{box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 2px 0 rgba(0,0,0,.28);}
+</style>"""
+
+
 def table_shell_html():
     """Ye hissa kabhi badalta nahi, isliye refresh par iframe reload nahi hota (Full Screen bana rehta hai)."""
     return (
-        DARK_CSS + TABLE_CSS
+        DARK_CSS + TABLE_CSS + (TABLE_3D_CSS if chain_3d_on else "")
         + '<div id="oc" class="' + _wc() + '"><div class="bar"><div id="wallbar" title="सबसे बड़ी OI वॉल"></div><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo">🔀 Shifting</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
         + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + BLEED_JS
@@ -5409,6 +5518,8 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     # Call/put wall ki jagah sirf Scenario wala laal/rangeen box
     components.html(push_html("table", {"html": _tbl, 
                                         "wall": st.session_state.get("coa_badge", "")}), height=0)
+    if oi3d_on:
+        render_oi3d(df, spot)
     try:
         if _coa and SHOW_COA_BOX:      # COA box chhupa hai; scenario ka hisaab / rules aur upar ka badge chalte rahenge
             st.markdown("<div style='height:640px;overflow-y:auto;overflow-x:hidden'>" + _coa.replace("\n", " ") + "</div>", unsafe_allow_html=True)
@@ -8729,6 +8840,7 @@ def vol_surface_html(t):
             "{margin:{l:0,r:0,t:0,b:0},scene:{xaxis:{title:{text:'Strike'}},yaxis:{title:{text:'Expiry'},type:'category'},"
             "zaxis:{title:{text:'IV %'}}}},{responsive:true,displayModeBar:false});}"
             "else{document.getElementById('vs').textContent='3D chart load nahi hua. Internet check karein.';}</script>")
+
 
 
 def render_vol_surface():
