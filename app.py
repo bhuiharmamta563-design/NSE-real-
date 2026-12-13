@@ -2855,6 +2855,7 @@ OI3D_SHELL = """<div id="o3" style="position:relative;width:100%;height:__H__px;
 <div id="o3bar" style="position:absolute;top:6px;left:6px;z-index:5;display:flex;gap:6px;font-family:Arial">
 <button id="o3oi" style="background:#fde047;color:#111827;border:0;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">OI</button>
 <button id="o3vol" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">Volume</button>
+<button id="o3chg" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">OI Chg</button>
 <button id="o3rst" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">↺</button></div>
 <div id="o3info" style="position:absolute;bottom:6px;left:8px;right:8px;z-index:5;color:#cbd5e1;font:11px Arial;pointer-events:none"></div>
 <canvas id="o3c" style="width:100%;height:100%;display:block"></canvas></div>
@@ -2898,8 +2899,18 @@ window.__cid = 'oi3d';
     var d = Math.hypot(x - hs.sx, z - hs.sz);
     hs.dur = 0.8 + Math.min(d * 0.045, 1.1); hs.arc = 5 + Math.min(d * 0.3, 9); hs.t0 = now; hs.mode = 'jump';
   }
+  hs.ranks = []; hs.idx = 0; hs.key = '';
+  function heroRanks(list){
+    hs.ranks = list; if (!list.length) return;
+    var key = list.map(function(r){ return r.x.toFixed(1) + ':' + r.z; }).join('|');
+    if (key !== hs.key) { hs.key = key; hs.idx = 0; heroGo(list[0].x, list[0].h, list[0].z); }
+    else { var r = list[hs.idx % list.length]; hs.ty = r.h; }
+  }
   function stepHero(now){
     if (!hs.has) return;
+    if (hs.mode === 'idle' && hs.ranks.length > 1 && now - hs.t1 > 3.4) {
+      hs.idx = (hs.idx + 1) % hs.ranks.length; var nr = hs.ranks[hs.idx]; heroGo(nr.x, nr.h, nr.z);
+    }
     var u = hero.userData, pi = Math.PI;
     if (hs.mode === 'jump') {
       var k = (now - hs.t0) / hs.dur; if (k >= 1) { k = 1; hs.mode = 'idle'; hs.t1 = now; hs.cy = hs.ty; }
@@ -2927,30 +2938,33 @@ window.__cid = 'oi3d';
     if (!data) return;
     while (grp.children.length) { var o = grp.children.pop(); if (o.geometry) o.geometry.dispose(); }
     var S = data.strikes, n = S.length, step = n > 1 ? (S[n-1] - S[0]) / (n - 1) : 50, span = 2.2;
-    var c = mode === 'oi' ? data.coi : data.cvol, p = mode === 'oi' ? data.poi : data.pvol;
+    var cS = null, pS = null, c, p;
+    if (mode === 'chg') { cS = data.cchg || data.coi.map(function(){ return 0; }); pS = data.pchg || data.poi.map(function(){ return 0; });
+      c = cS.map(Math.abs); p = pS.map(Math.abs); }
+    else { c = mode === 'oi' ? data.coi : data.cvol; p = mode === 'oi' ? data.poi : data.pvol; }
     var mx = Math.max.apply(null, c.concat(p).concat([1])), sc = 22 / mx;
-    var x0 = -(n - 1) * span / 2, best = null;
+    var x0 = -(n - 1) * span / 2, all = [];
     var floor = new THREE.Mesh(new THREE.BoxGeometry(n * span + 2, 0.3, 7), new THREE.MeshPhongMaterial({color: 0x1e293b})); floor.position.set(0, -0.15, 0); grp.add(floor);
     for (var i = 0; i < n; i++){
       var x = x0 + i * span, k = S[i];
       var isS = data.sup != null && Math.abs(k - data.sup) < 1e-6, isR = data.res != null && Math.abs(k - data.res) < 1e-6;
-      var cb = box(x, -1.4, c[i] * sc, isR ? 0xfacc15 : 0xef4444), pb = box(x, 1.4, p[i] * sc, isS ? 0xfacc15 : 0x22c55e);
+      var cneg = cS && cS[i] < 0, pneg = pS && pS[i] < 0;
+      var cb = box(x, -1.4, c[i] * sc, cneg ? 0x7f1d1d : isR ? 0xfacc15 : 0xef4444), pb = box(x, 1.4, p[i] * sc, pneg ? 0x14532d : isS ? 0xfacc15 : 0x22c55e);
       grp.add(cb); grp.add(pb);
-      var hc = c[i] * sc, hp = p[i] * sc;
-      if (!best || hc > best.h) best = {x: x, z: -1.4, h: hc, side: 'C'};
-      if (hp > best.h) best = {x: x, z: 1.4, h: hp, side: 'P'};
+      all.push({x: x, z: -1.4, h: c[i] * sc, side: 'C'}); all.push({x: x, z: 1.4, h: p[i] * sc, side: 'P'});
       if (i % 2 === 0 || n < 12){ var lb = label(String(Math.round(k)), isS ? '#86efac' : isR ? '#fca5a5' : '#cbd5e1'); lb.position.set(x, 0.2, 4.6); grp.add(lb); }
     }
-    if (best) {
-      var topY = Math.max(best.h, 0.05);
-      heroGo(best.x, topY, best.z);
-      var mt = label('MAX', best.side === 'C' ? '#fecaca' : '#bbf7d0'); mt.position.set(best.x, topY + 6.4, best.z); grp.add(mt);
-    }
+    all.sort(function(a, b){ return b.h - a.h; });
+    var top3 = all.slice(0, 3).filter(function(r){ return r.h > 0.05; }), rc = ['#fde047', '#e5e7eb', '#fdba74'];
+    top3.forEach(function(r, q){
+      var bd = label(String(q + 1), rc[q]); bd.position.set(r.x, r.h + 6.4, r.z); bd.scale.set(4.2, 1.6, 1); grp.add(bd);
+    });
+    heroRanks(top3);
     var sx = x0 + (data.spot - S[0]) / step * span;
     var sl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 8), new THREE.MeshBasicMaterial({color: 0xfb923c})); sl.position.set(sx, 0.2, 0); grp.add(sl);
     var sw = new THREE.Mesh(new THREE.BoxGeometry(0.1, 25, 0.1), new THREE.MeshBasicMaterial({color: 0xfb923c, transparent: true, opacity: 0.35})); sw.position.set(sx, 12.5, 0); grp.add(sw);
     var st = label('SPOT ' + Math.round(data.spot), '#fdba74'); st.position.set(sx, 26.5, 0); st.scale.set(8, 3, 1); grp.add(st);
-    document.getElementById('o3info').textContent = (mode === 'oi' ? 'Open Interest' : 'Volume') + ' · laal = Call · hara = Put · peela = Resistance/Support · ungli se ghumayein, do ungli se zoom';
+    document.getElementById('o3info').textContent = (mode === 'oi' ? 'Open Interest' : mode === 'chg' ? 'OI badlav (gehra = OI ghata)' : 'Volume') + ' · laal = Call · hara = Put · peela = Resistance/Support · ungli se ghumayein, do ungli se zoom';
   }
   var drag = null, pin = null;
   cv.addEventListener('pointerdown', function(e){ cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY}; });
@@ -2960,10 +2974,11 @@ window.__cid = 'oi3d';
   cv.addEventListener('touchmove', function(e){ if (e.touches.length === 2){ var d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     if (pin) tgt.rad = Math.min(90, Math.max(18, tgt.rad - (d - pin) * 0.12)); pin = d; drag = null; } }, {passive: true});
   cv.addEventListener('touchend', function(){ pin = null; });
+  var MB = {o3oi: 'oi', o3vol: 'vol', o3chg: 'chg'};
   function mb(id, m){ document.getElementById(id).onclick = function(){ mode = m;
-    document.getElementById('o3oi').style.cssText += m === 'oi' ? ';background:#fde047;color:#111827' : ';background:#1f2937;color:#fde047';
-    document.getElementById('o3vol').style.cssText += m === 'vol' ? ';background:#fde047;color:#111827' : ';background:#1f2937;color:#fde047'; build(); }; }
-  mb('o3oi', 'oi'); mb('o3vol', 'vol');
+    Object.keys(MB).forEach(function(k){ document.getElementById(k).style.cssText += MB[k] === m ? ';background:#fde047;color:#111827' : ';background:#1f2937;color:#fde047'; });
+    build(); }; }
+  mb('o3oi', 'oi'); mb('o3vol', 'vol'); mb('o3chg', 'chg');
   document.getElementById('o3rst').onclick = function(){ tgt = {th: 0.7, ph: 0.95, rad: 46}; };
   window.__update = function(p){ if (!p || p.v === lastV) return; lastV = p.v; data = p; build(); };
   function loop(){ th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; rad += (tgt.rad - rad) * 0.15; stepHero(performance.now() / 1000); place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
@@ -2980,6 +2995,8 @@ def render_oi3d(df, spot):
         pay = {"strikes": [float(x) for x in d["Strike"]],
                "coi": [float(x) for x in d["Call OI"]], "poi": [float(x) for x in d["Put OI"]],
                "cvol": [float(x) for x in d["Call Vol"]], "pvol": [float(x) for x in d["Put Vol"]],
+               "cchg": [float(x) for x in (d["Call OI Chg"] if "Call OI Chg" in d.columns else [0] * len(d))],
+               "pchg": [float(x) for x in (d["Put OI Chg"] if "Put OI Chg" in d.columns else [0] * len(d))],
                "spot": float(spot), "sup": lv.get("sup"), "res": lv.get("res")}
         components.html(OI3D_SHELL.replace("__H__", "380"), height=390)
         components.html(push_html("oi3d", pay), height=0)
