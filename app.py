@@ -227,78 +227,6 @@ TITLE_FONTS = {    # naam: (CSS font-family, Google Fonts naam, size, weight)
     "Cinzel (shahi)":           ("'Cinzel',serif", "Cinzel:wght@900", "2.1rem", 900),
     "Audiowide (modern)":       ("'Audiowide',sans-serif", "Audiowide", "2rem", 400),
 }
-CANDLE_BG_HTML = """<style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block}</style>
-<canvas id="cb"></canvas>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script>
-(function(){
-  var fe = window.frameElement, P = window.parent;
-  var MASK = '-webkit-mask-image:linear-gradient(180deg,#000 62%,transparent 100%);mask-image:linear-gradient(180deg,#000 62%,transparent 100%);';
-  // iframe ko header (title) ke peeche rakho; har 400ms dobara jaanch -> rerun / resize ke baad bhi wahin rahe
-  function place(){
-    try {
-      if (!fe) return;
-      var m = P.document.querySelector('[data-testid="stMainBlockContainer"]') || P.document.querySelector('.main .block-container');
-      if (!m) return;
-      if (P.getComputedStyle(m).position === 'static') m.style.position = 'relative';
-      var h = 240, h1 = m.querySelector('h1');
-      if (h1) h = Math.round(h1.getBoundingClientRect().bottom - m.getBoundingClientRect().top + 70);
-      h = Math.max(220, Math.min(h, 420));
-      if (fe.style.position !== 'absolute' || fe.style.height !== h + 'px') {
-        fe.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:' + h + 'px;border:0;z-index:0;pointer-events:none;opacity:.85;' + MASK;
-      }
-      var ec = fe.closest('[data-testid="stElementContainer"]') || fe.parentElement;
-      if (ec) { ec.style.height = '0'; ec.style.minHeight = '0'; ec.style.margin = '0'; }
-    } catch(e) {}
-  }
-  place(); setInterval(place, 400);
-  if (!window.THREE) return;
-  var cv = document.getElementById('cb');
-  var W = window.innerWidth || 380, H = window.innerHeight || 240;
-  if (H < 50) H = 240;
-  var r = new THREE.WebGLRenderer({canvas: cv, alpha: true, antialias: true});
-  r.setClearColor(0x000000, 0); r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); r.setSize(W, H, false);
-  cv.style.width = '100%'; cv.style.height = '100%';
-  var sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(42, W / H, 0.1, 300);
-  sc.add(new THREE.AmbientLight(0xffffff, 0.65));
-  var dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(10, 30, 25); sc.add(dl);
-  var N = 80, GAP = 1.3, g = new THREE.Group(); sc.add(g);
-  var gm = new THREE.MeshPhongMaterial({color: 0x22c55e, shininess: 80}), rm = new THREE.MeshPhongMaterial({color: 0xef4444, shininess: 80});
-  var cd = [], px = 100;
-  function gen(){ var o = px, c = o + (Math.random() - 0.48) * 3.2, h = Math.max(o, c) + Math.random() * 1.6, l = Math.min(o, c) - Math.random() * 1.6; px = c; return {o: o, h: h, l: l, c: c}; }
-  for (var i = 0; i < N; i++) cd.push(gen());
-  var bodies = [], wicks = [];
-  for (var i = 0; i < N; i++){
-    var b = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1, 0.85), gm), w = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.12), gm);
-    g.add(b); g.add(w); bodies.push(b); wicks.push(w);
-  }
-  function layout(){
-    var mn = 1e9, mx = -1e9; cd.forEach(function(k){ mn = Math.min(mn, k.l); mx = Math.max(mx, k.h); });
-    var s = 13 / Math.max(mx - mn, 1);
-    cd.forEach(function(k, i){
-      var up = k.c >= k.o, bh = Math.max(Math.abs(k.c - k.o) * s, 0.2), by = ((k.o + k.c) / 2 - mn) * s;
-      var b = bodies[i], w = wicks[i], x = (i - N / 2) * GAP;
-      b.material = up ? gm : rm; w.material = up ? gm : rm;
-      b.scale.y = bh; b.position.set(x, by, 0);
-      w.scale.y = Math.max((k.h - k.l) * s, 0.2); w.position.set(x, ((k.h + k.l) / 2 - mn) * s, 0);
-    });
-  }
-  layout();
-  var slide = 0, last = 0;
-  function loop(t){
-    t *= 0.001;
-    var nw = window.innerWidth, nh = window.innerHeight;       // size badli ho to canvas bhi badlo (resize event miss ho jaye tab bhi)
-    if (nw > 0 && nh > 50 && (nw !== W || nh !== H)) { W = nw; H = nh; r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); }
-    if (t - last > 1.4){ last = t; cd.shift(); cd.push(gen()); layout(); slide = GAP; }
-    slide *= 0.9; g.position.x = slide;
-    g.rotation.y = Math.sin(t * 0.25) * 0.28 - 0.35; g.rotation.x = 0.12;
-    cam.position.set(0, 8 + Math.sin(t * 0.3) * 1.0, 25); cam.lookAt(0, 6.5, 0);
-    r.render(sc, cam); requestAnimationFrame(loop);
-  }
-  requestAnimationFrame(loop);
-})();
-</script>"""
-
 def title_css(theme_name, font_name):
     d, g, o, e1, e2, e3, gl = TITLE_THEMES[theme_name]
     fam, gf, size, wt = TITLE_FONTS[font_name]
@@ -326,17 +254,26 @@ STATIC_3D_CSS = """
 
 # ---- TITLE ka rang + upar 3D candle: st.title se PEHLE lagta hai, taaki app khulte hi (data aane se pehle) dikhe ----
 _k_chain = st.session_state.get("k_chain_3d", True)
-_k_candle = st.session_state.get("k_bg_candle", True)
-_k_theme = st.session_state.get("k_title_theme", next(iter(TITLE_THEMES)))
-_k_font = st.session_state.get("k_title_font", next(iter(TITLE_FONTS)))
-if _k_theme not in TITLE_THEMES: _k_theme = next(iter(TITLE_THEMES))
-if _k_font not in TITLE_FONTS: _k_font = next(iter(TITLE_FONTS))
 if _k_chain:
-    st.markdown("<style>" + title_css(_k_theme, _k_font) + STATIC_3D_CSS + "</style>", unsafe_allow_html=True)
-    if _k_candle:
-        components.html(CANDLE_BG_HTML, height=0)
+    st.markdown("<style>" + STATIC_3D_CSS + "</style>", unsafe_allow_html=True)
 
-st.title(f"Veer Zone Pro · {inst_name}")
+import html as _html
+st.markdown("""<style>
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@900&display=swap');
+.vz-title{display:flex;align-items:center;gap:10px;margin:0 0 6px 0;padding:6px 0 4px 0;}
+.vz-cube{flex:none;width:30px;height:36px;border-radius:5px;
+  background:linear-gradient(145deg,#fb923c,#ea580c 55%,#9a3412);
+  box-shadow:inset 2px 2px 0 rgba(255,255,255,.35),inset -3px -3px 0 rgba(0,0,0,.35),3px 4px 0 #7c2d12,4px 9px 10px rgba(0,0,0,.4);}
+.vz-txt{font-family:'Cinzel',Georgia,'Times New Roman',serif;font-variant:small-caps;font-weight:900;
+  font-size:clamp(1.5rem,7vw,2.4rem);letter-spacing:1px;line-height:1.1;white-space:nowrap;
+  filter:drop-shadow(1px 0 0 #1f1300) drop-shadow(-1px 0 0 #1f1300) drop-shadow(0 -1px 0 #1f1300)
+         drop-shadow(0 2px 0 #4a3510) drop-shadow(0 4px 0 #3a2a0c) drop-shadow(0 12px 8px rgba(0,0,0,.4));}
+.vz-a,.vz-b{-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;}
+.vz-a{background-image:linear-gradient(180deg,#fffbd0 0%,#fde047 24%,#f59e0b 48%,#b45309 52%,#f59e0b 72%,#fde68a 100%);}
+.vz-b{background-image:linear-gradient(180deg,#dbeafe 0%,#60a5fa 24%,#2563eb 48%,#1e3a8a 52%,#2563eb 72%,#93c5fd 100%);}
+.vz-dot{color:#111;-webkit-text-fill-color:#111;}
+</style>
+<div class="vz-title"><div class="vz-cube"></div><div class="vz-txt"><span class="vz-a">Veer Zone Pro</span> <span class="vz-dot">·</span> <span class="vz-b">""" + _html.escape(str(inst_name)) + """</span></div></div>""", unsafe_allow_html=True)
 st.caption("Live Option Chain & Zone Analytics")
 _top_l, _top_r = st.columns([1, 2.2], gap="small")
 _banner_slot = _top_l.container()   # Nifty LIVE banner yahin dikhega (fragment niche define hone ke baad bharta hai)
@@ -427,9 +364,6 @@ fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minut
 pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
 chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True, key="k_chain_3d")
 oi3d_on = st.sidebar.checkbox("🧱 Live 3D khambe (OI / Volume)", value=True)
-bg_candle_on = st.sidebar.checkbox("🕯️ Upar header ke peeche 3D candle", value=True, key="k_bg_candle")
-title_theme = st.sidebar.selectbox("🎨 Title ka rang", list(TITLE_THEMES), index=0, key="k_title_theme")
-title_font = st.sidebar.selectbox("🔤 Title ka font", list(TITLE_FONTS), index=0, key="k_title_font")
 
 
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
@@ -3451,7 +3385,7 @@ function setOverlaysVisible(v){ ['zp','za','zt'].forEach(function(id){ var e = d
 function markModeBtns(){
   var act = {price:'mP', oi:'mO', vol:'mV', ob:'mB'}[MODE];
   ['mP','mO','mV','mB'].forEach(function(id){ var e = document.getElementById(id), on = (id === act) && !(id === 'mP' && zonesOff); if (e) { e.style.outline = on ? '2px solid #facc15' : 'none'; tick(e, on); } });
-  Object.keys(XB).forEach(function(k){ var x = document.getElementById(XB[k]); if (x) { var on2 = (MODE === k); x.style.outline = on2 ? '2px solid #facc15' : 'none'; x.style.background = on2 ? '#6d28d9' : '#475569'; tick(x, on2); } });
+  Object.keys(XB).forEach(function(k){ var x = document.getElementById(XB[k]); if (x) { var on2 = (MODE === k); x.style.outline = on2 ? '2px solid #facc15' : 'none'; x.style.background = on2 ? '#6d28d9' : '#1f2937'; tick(x, on2); } });
 }
 function saveLiq(){ wantX = isX(MODE) ? MODE : null; try { var o = JSON.parse(window.name || '{}') || {}; o.xv = wantX; window.name = JSON.stringify(o); } catch(e) {} }
 function switchMode(m){
@@ -3607,8 +3541,15 @@ function drawPrice(){
     var c = D.c[i], col = c[3] >= c[0] ? '#16a34a' : '#dc2626', x = X(i), yo = Y(c[0]), yc = Y(c[3]);
     var top = Math.min(yo, yc), bh = Math.max(Math.abs(yo - yc), 1), hol = hollowOn && c[3] >= c[0];
     var wick = function(p, q){ return '<line x1="' + f1(x) + '" x2="' + f1(x) + '" y1="' + f1(p) + '" y2="' + f1(q) + '" stroke="' + col + '"/>'; };
+    var ext = '';
+    if (d3On && cw > 4) {
+      var dx = Math.min(cw * 0.32, 6), dy = dx * 0.7, x0 = x - cw / 2, x1 = x + cw / 2, up_ = c[3] >= c[0];
+      var ctop = up_ ? '#4ade80' : '#f87171', cside = up_ ? '#166534' : '#7f1d1d';
+      ext = '<polygon points="' + f1(x0) + ',' + f1(top) + ' ' + f1(x1) + ',' + f1(top) + ' ' + f1(x1 + dx) + ',' + f1(top - dy) + ' ' + f1(x0 + dx) + ',' + f1(top - dy) + '" fill="' + ctop + '"/>' +
+            '<polygon points="' + f1(x1) + ',' + f1(top) + ' ' + f1(x1 + dx) + ',' + f1(top - dy) + ' ' + f1(x1 + dx) + ',' + f1(top + bh - dy) + ' ' + f1(x1) + ',' + f1(top + bh) + '" fill="' + cside + '"/>';
+    }
     cl.push('<g><title>' + D.tips[i] + '</title>' + (hol ? wick(Y(c[1]), top) + wick(top + bh, Y(c[2])) : wick(Y(c[1]), Y(c[2]))) +
-            '<rect x="' + f1(x - cw / 2) + '" y="' + f1(top) + '" width="' + f1(cw) + '" height="' + f1(bh) + '" fill="' + (hol ? 'transparent' : col) + '"' + (hol ? ' stroke="' + col + '" stroke-width="1.2"' : '') + '/></g>');
+            ext + '<rect x="' + f1(x - cw / 2) + '" y="' + f1(top) + '" width="' + f1(cw) + '" height="' + f1(bh) + '" fill="' + (hol ? 'transparent' : col) + '"' + (hol ? ' stroke="' + col + '" stroke-width="1.2"' : '') + '/></g>');
   }
   var zv = zl.filter(function(q){ return !(q[2] < T || q[1] > T + ph); });
   var zy = zv.map(function(q){ var t = (q[2] - q[1]) >= 20 ? (q[0].side === 'demand' ? q[2] - 6 : q[1] + 13) : q[1] - 4; return Math.min(Math.max(t, T + 12), T + ph - 4); });
@@ -3653,6 +3594,13 @@ function drawPrice(){
   }
   if (fpOn && !isX(MODE)) fpDraw(cl, Y);                  // 👣 Footprint (option volume)
   out.push('<g clip-path="url(#cp)">' + cl.join('') + '</g>');
+  if (d3On) {                                                    // 3D base: chart ke neeche patti (upar ki chamakti sataha + saamne ka dhalan)
+    var fy = T + ph;
+    out.push('<defs><linearGradient id="vzfl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64748b"/><stop offset="1" stop-color="#1e293b"/></linearGradient></defs>' +
+             '<polygon points="' + (L + 6) + ',' + (fy - 5) + ' ' + (L + pw) + ',' + (fy - 5) + ' ' + (L + pw) + ',' + fy + ' ' + L + ',' + fy + '" fill="#cbd5e1" fill-opacity="0.9"/>' +
+             '<rect x="' + L + '" y="' + fy + '" width="' + pw + '" height="9" fill="url(#vzfl)"/>' +
+             '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + fy + '" y2="' + fy + '" stroke="#f8fafc" stroke-opacity="0.8"/>');
+  }
   var tg = LN.map(function(l){
     var y = Y(l.val), arrow = '';
     if (y < T) { y = T + 9; arrow = '\u25B2 '; } else if (y > T + ph) { y = T + ph - 9; arrow = '\u25BC '; }
@@ -3827,7 +3775,7 @@ Object.keys(XB).forEach(function(k){
 var zpoi = document.getElementById('zpoi');
 poiOn = false;                                                   // POI button hata diya
 function applyPoi(){
-  if (zpoi) { zpoi.textContent = poiOn ? '🎯 POI ✓' : '🎯 POI'; zpoi.style.background = poiOn ? '#d97706' : '#475569'; }
+  if (zpoi) { zpoi.textContent = poiOn ? '🎯 POI ✓' : '🎯 POI'; zpoi.style.background = poiOn ? '#d97706' : '#1f2937'; }
 }
 if (zpoi) zpoi.addEventListener('click', function(){
   if (isX(MODE)) { poiOn = false; switchMode('price'); }       // LIQ se POI dabane par POI on
@@ -3837,18 +3785,19 @@ if (zpoi) zpoi.addEventListener('click', function(){
 applyPoi();
 var zrg = document.getElementById('zrg');                       // 📐 दिन / वीकली सपोर्ट-रेजिस्टेंस का बटन
 try { var o3 = JSON.parse(window.name || '{}') || {}; rngOn = (o3.rg !== 0); } catch(e) {}
-function applyRg(){ if (zrg) { zrg.textContent = rngOn ? '📐 दिन/वीक S-R ✓' : '📐 दिन/वीक S-R'; zrg.style.background = rngOn ? '#c026d3' : '#475569'; } }
+function applyRg(){ if (zrg) { zrg.textContent = rngOn ? '📐 दिन/वीक S-R ✓' : '📐 दिन/वीक S-R'; zrg.style.background = rngOn ? '#c026d3' : '#1f2937'; } }
 if (zrg) zrg.addEventListener('click', function(){
   rngOn = !rngOn; applyRg(); if (D) draw();
   try { var o = JSON.parse(window.name || '{}') || {}; o.rg = rngOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e) {}
 });
 applyRg();
+var d3On = true;                                                 // 3D candle (gehrai) + neeche base
 var hollowOn = false;                                            // Candle / Hollow Candle ka chunav (phone mein yaad rehta hai)
 try { hollowOn = localStorage.getItem('veerHollow') === '1'; } catch(e) {}
 try { var o4 = JSON.parse(window.name || '{}') || {}; if (o4.hc !== undefined) hollowOn = (o4.hc === 1); } catch(e) {}
 function applyCd(){
   [['cdF', !hollowOn, 'Candle'], ['cdH', hollowOn, 'Hollow Candle']].forEach(function(q){
-    var e = document.getElementById(q[0]); if (e) { e.textContent = q[2] + (q[1] ? ' ✓' : ''); e.style.background = q[1] ? '#0f766e' : '#475569'; }
+    var e = document.getElementById(q[0]); if (e) { e.textContent = q[2] + (q[1] ? ' ✓' : ''); e.style.background = q[1] ? '#0f766e' : '#1f2937'; }
   });
 }
 ['cdF', 'cdH'].forEach(function(id){ var e = document.getElementById(id); if (e) e.addEventListener('click', function(){
@@ -3858,7 +3807,7 @@ function applyCd(){
 }); });
 applyCd(); if (D) draw();
 
-function applyLv(){ var e = document.getElementById('zlv'); if (e) { e.textContent = '📐 LEVELS' + (lvOn ? ' ✓' : ''); e.style.background = lvOn ? '#0f766e' : '#475569'; } }
+function applyLv(){ var e = document.getElementById('zlv'); if (e) { e.textContent = '📐 LEVELS' + (lvOn ? ' ✓' : ''); e.style.background = lvOn ? '#0f766e' : '#1f2937'; } }
 (function(){ var e = document.getElementById('zlv'); if (e) e.addEventListener('click', function(){
   lvOn = !lvOn; applyLv(); if (D) draw();
   try { var o = JSON.parse(window.name || '{}') || {}; o.lv = lvOn ? 1 : 0; window.name = JSON.stringify(o); } catch(e2) {}
@@ -3949,12 +3898,12 @@ var zfp = document.getElementById('zfp'), zfm = document.getElementById('zfm');
 function applyFP(){
   if (zfp) {
     zfp.textContent = fpOn ? '👣 Footprint ✓' : '👣 Footprint';
-    zfp.style.background = fpOn ? '#7c3aed' : '#475569';
+    zfp.style.background = fpOn ? '#7c3aed' : '#1f2937';
   }
   if (zfm) {
     zfm.style.display = fpOn ? '' : 'none';
     zfm.textContent = '⏱ ' + ['Din', '5 min', '15 min'][fpMode];
-    zfm.style.background = fpMode ? '#0f766e' : '#475569';
+    zfm.style.background = fpMode ? '#0f766e' : '#1f2937';
   }
 }
 if (zfp) zfp.addEventListener('click', function(){
@@ -3972,7 +3921,7 @@ try { var o1 = JSON.parse(window.name || '{}') || {}; if (o1.zm === 0) zoomOn = 
 function applyMode(){
   zp.style.touchAction = zoomOn ? 'none' : 'pan-y';
   zm.textContent = zoomOn ? '\u270B Zoom' : '\uD83D\uDCDC Scroll';
-  zm.style.background = zoomOn ? '#16a34a' : '#475569';
+  zm.style.background = zoomOn ? '#16a34a' : '#1f2937';
 }
 zm.addEventListener('click', function(){
   zoomOn = !zoomOn; applyMode();
@@ -4096,8 +4045,13 @@ def _zoom_shell_html_base(kind):
         ".btns{display:flex;flex-wrap:wrap;gap:5px}"
         ".btns button{background:#2563eb;color:#fff;border:none;border-radius:7px;padding:6px 10px;font-size:14px;font-weight:700;cursor:pointer;line-height:1.3}"
         "#oc:fullscreen .btns button,#oc:-webkit-full-screen .btns button{padding:2px 6px;font-size:10px}"
-        ".btns button.g{background:#475569;padding:6px 10px}"
-        ".btns button:active{opacity:.8}"
+        ".btns button.g{background:#1f2937;padding:6px 10px}"
+        ".btns button{position:relative;margin-bottom:4px;border:2px solid #fde047;color:#fde047;text-shadow:0 1px 2px rgba(0,0,0,.85);"
+        "box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 0 rgba(0,0,0,.28),0 3px 0 #92400e,0 6px 9px rgba(0,0,0,.4);transition:transform .05s}"
+        ".btns button::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;"
+        "background:linear-gradient(180deg,rgba(255,255,255,.34) 0%,rgba(255,255,255,.05) 46%,rgba(0,0,0,.12) 52%,rgba(0,0,0,.38) 100%)}"
+        ".btns button:active{opacity:1;transform:translateY(3px);"
+        "box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -1px 0 rgba(0,0,0,.28),0 0 0 rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.3)}"
         "#zal{height:26px;overflow:hidden}#info{font-size:11px;color:#334155;min-height:16px;padding:4px 10px 4px 10px;line-height:1.35}#info:empty{display:none}"
         "#wait{font-size:13px;color:#6b7280;padding:14px 10px}"
         "#stage{position:relative;line-height:0;user-select:none;-webkit-user-select:none}"
