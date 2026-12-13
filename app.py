@@ -1411,7 +1411,7 @@ def plan_box_html(plans):
     f0 = lambda v: f"{v:,.0f}"
     dk = _dark()
     chip = ("display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:90px;flex:1 1 90px;"
-            "box-sizing:border-box;padding:10px 4px;border-radius:12px;line-height:1.1")
+            "box-sizing:border-box;padding:10px 4px;border-radius:999px;line-height:1.1")
     # (background, border, text): halke tint + patla border + gehra text, taaki rang kam gaadha dikhe
     tone = ({"ent": ("rgba(59,130,246,.20)", "#3b82f6", "#bfdbfe"), "ex": ("rgba(239,68,68,.20)", "#ef4444", "#fecaca"),
              "tg": ("rgba(34,197,94,.20)", "#22c55e", "#bbf7d0")} if dk else
@@ -1419,22 +1419,26 @@ def plan_box_html(plans):
              "tg": ("#f0fdf4", "#86efac", "#15803d")})
 
     def one(lbl, val, k):
-        bg_, bd_, tx_ = tone[k]
-        return (f"<div style='{chip};background:{bg_};border:2px solid {bd_};color:{tx_}'>"
-                f"<span style='font-size:16px;font-weight:800;letter-spacing:.3px'>{lbl}</span>"
-                f"<span style='font-size:40px;font-weight:900'>{val}</span></div>")
+        # 100% badge (.pb.q100) wala look: gehra fill + peela text + peela border + gol pill + bahar gehra ring
+        return (f"<div style='{chip};background:linear-gradient(180deg,#4b5563 0%,#1f2937 45%,#0b1220 100%);border:3px solid #fde047;color:#fde047;"
+                f"box-shadow:inset 0 3px 0 rgba(255,255,255,.28),inset 0 -4px 6px rgba(0,0,0,.55),0 6px 0 #a16207,0 10px 14px rgba(0,0,0,.40);"
+                f"text-shadow:0 2px 3px rgba(0,0,0,.7);margin-bottom:6px'>"
+                f"<span style='font-size:15px;font-weight:800;letter-spacing:.3px'>{lbl}</span>"
+                f"<span style='font-size:36px;font-weight:900'>{val}</span></div>")
 
     def row(tag, tcol, row_bg, row_bd, p, num=""):
-        sub = (f"<div style='background:#fff;color:{tcol};font-size:clamp(17px,2.5vw,22px);font-weight:900;margin-top:8px;padding:5px 6px;"
-               f"border-radius:8px'>{num}</div>") if num else ""
-        pill = (f"<div style='background:{tcol};color:#fff;font-weight:900;font-size:clamp(22px,3.4vw,30px);line-height:1.2;padding:12px 6px;border-radius:12px;"
+        sub = (f"<div style='background:linear-gradient(180deg,#fef08a,#facc15);color:#111827;font-size:clamp(16px,2.4vw,20px);font-weight:900;margin-top:6px;padding:2px 10px;"
+               f"border-radius:999px;box-shadow:inset 0 2px 0 rgba(255,255,255,.7),0 3px 0 #a16207'>{num}</div>") if num else ""
+        pill = (f"<div style='background:linear-gradient(180deg,#4b5563 0%,#1f2937 45%,#0b1220 100%);color:#fde047;border:3px solid #fde047;text-shadow:0 2px 3px rgba(0,0,0,.7);"
+                f"box-shadow:inset 0 3px 0 rgba(255,255,255,.28),inset 0 -4px 6px rgba(0,0,0,.55),0 6px 0 #a16207,0 10px 14px rgba(0,0,0,.40);font-weight:900;font-size:clamp(20px,3.2vw,28px);line-height:1.2;padding:10px 12px;border-radius:999px;"
                 f"min-width:clamp(92px,14vw,130px);flex:0 0 auto;white-space:nowrap;box-sizing:border-box;text-align:center'>{tag}{sub}</div>")
         if p and not p.get("na"):
             chips = one("एंट्री", f0(p["ent"]), "ent") + one("एग्जिट", f0(p["sl"]), "ex") + one("टारगेट", f0(p["tg"][0]), "tg")
         else:
             chips = f"<div style='font-size:{'15px' if (p and p.get('why')) else '21px'};font-weight:900;color:{'#fff' if dk else tcol}'>{(p or {}).get('why') or '—'}</div>"
-        return (f"<div style='display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:{row_bg};border:2px solid {row_bd};"
-                f"border-left:8px solid {row_bd};border-radius:12px;padding:6px 8px;margin-top:6px'>{pill}{chips}</div>")
+        return (f"<div style='display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:linear-gradient(180deg,rgba(255,255,255,.55),transparent 40%),{row_bg};border:2px solid {row_bd};"
+                f"box-shadow:inset 0 2px 0 rgba(255,255,255,.6),0 5px 0 {row_bd},0 9px 14px rgba(0,0,0,.25);margin-bottom:8px;"
+                f"border-left:8px solid {row_bd};border-radius:999px;padding:6px 10px;margin-top:6px'>{pill}{chips}</div>")
 
     buy_bg, sell_bg = ("#14532d", "#7f1d1d") if dk else ("#f0fdf4", "#fef2f2")
     def rows(tag, tcol, bg, bd, p):
