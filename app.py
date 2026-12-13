@@ -2857,12 +2857,19 @@ OI3D_SHELL = """<div id="o3" style="position:relative;width:100%;height:__H__px;
 <button id="o3oi" style="background:#fde047;color:#111827;border:0;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">OI</button>
 <button id="o3vol" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">Volume</button>
 <button id="o3chg" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">OI Chg</button>
+<button id="o3gex" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">GEX</button>
 <button id="o3atm" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">ATM ±5</button>
 <button id="o3rst" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">↺</button>
 <button id="o3soft" style="background:#334155;color:#e2e8f0;border:0;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">🌙 Soft ✓</button>
 <button id="o3fs" style="background:#15803d;color:#fff;border:0;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">⛶ Full</button></div>
 <div id="o3info" style="position:absolute;bottom:6px;left:8px;right:8px;z-index:5;color:#cbd5e1;font:11px Arial;pointer-events:none"></div>
 <div id="o3tip" style="display:none;position:absolute;top:40px;right:8px;z-index:6;background:rgba(15,23,42,.95);color:#f1f5f9;border:1px solid #fde047;border-radius:10px;padding:8px 10px;font:12px/1.55 Arial;min-width:150px"></div>
+<div id="o3alert" style="display:none;position:absolute;top:76px;left:8px;right:8px;z-index:7;background:#b45309;color:#fff;border:2px solid #fde047;border-radius:10px;padding:7px 10px;font:bold 13px Arial;text-align:center"></div>
+<div id="o3time" style="display:none;position:absolute;bottom:38px;left:8px;right:8px;z-index:6;gap:8px;align-items:center;color:#e2e8f0;font:bold 12px Arial">
+<button id="o3play" style="background:#334155;color:#fff;border:0;border-radius:999px;padding:4px 10px">▶</button>
+<input id="o3sl" type="range" min="0" max="0" value="0" step="1" style="flex:1;min-width:0">
+<span id="o3tm"></span>
+<button id="o3live" style="background:#dc2626;color:#fff;border:0;border-radius:999px;padding:4px 10px;font-weight:800">LIVE</button></div>
 <canvas id="o3c" style="width:100%;height:100%;display:block"></canvas></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -2942,7 +2949,7 @@ window.__cid = 'oi3d';
       var mid = (lo + hi) / 2, ok = true; orbit(probe, mid);
       for (var q = 0; q < 8 && ok; q++){
         pv.set(q & 1 ? ext.x : -ext.x, q & 2 ? ext.y : 0, q & 4 ? ext.z1 : ext.z0).project(probe);
-        if (Math.abs(pv.x) > 0.95 || pv.y > 0.8 || pv.y < -0.8 || pv.z > 1) ok = false;
+        if (Math.abs(pv.x) > 0.95 || pv.y > 0.78 || pv.y < (hist.length > 1 ? -0.64 : -0.8) || pv.z > 1) ok = false;
       }
       if (ok) hi = mid; else lo = mid;
     }
@@ -2964,7 +2971,7 @@ window.__cid = 'oi3d';
   document.getElementById('o3soft').onclick = function(){ soft = !soft; try { localStorage.setItem('o3soft', soft ? '1' : '0'); } catch(e) {} softUi(); build(); };
   function box(x, z, h, col){ var m = new THREE.Mesh(new THREE.BoxGeometry(1.5, Math.max(h, 0.05), 1.5),
       new THREE.MeshPhongMaterial({color: K(col), shininess: soft ? 12 : 70})); m.position.set(x, Math.max(h, 0.05) / 2, z); return m; }
-  var picks = [], fresh = [], near = window.innerWidth < 600, sel = null;
+  var hist = [], picks = [], fresh = [], near = window.innerWidth < 600, sel = null;
   function xAt(S, x0, span, k){
     var n = S.length;
     if (k <= S[0]) return x0;
@@ -2976,7 +2983,7 @@ window.__cid = 'oi3d';
     var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthTest: false})); sp.scale.set(12, 1.8, 1); return sp; }
   function build(){
     if (!data) return;
-    while (grp.children.length) { var o = grp.children.pop(); if (o.geometry) o.geometry.dispose(); }
+    while (grp.children.length) { var o = grp.children.pop(); if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }
     picks = []; fresh = [];
     var full = data.strikes, a0 = 0, a1 = full.length;
     if (near) { var at = 0; full.forEach(function(k, i){ if (Math.abs(k - data.spot) < Math.abs(full[at] - data.spot)) at = i; });
@@ -2985,6 +2992,7 @@ window.__cid = 'oi3d';
     function cut(a){ return (a || full.map(function(){ return 0; })).slice(a0, a1); }
     var cc = cut(data.cchg), pc = cut(data.pchg), c, p;
     if (mode === 'chg') { c = cc.map(Math.abs); p = pc.map(Math.abs); }
+    else if (mode === 'gex') { c = cut(data.cgex); p = cut(data.pgex); }
     else { c = cut(mode === 'oi' ? data.coi : data.cvol); p = cut(mode === 'oi' ? data.poi : data.pvol); }
     var tall = c.concat(p);
     if (mode === 'oi') tall = tall.concat(c.map(function(v, i){ return v + Math.max(-cc[i], 0); }), p.map(function(v, i){ return v + Math.max(-pc[i], 0); }));
@@ -3025,6 +3033,17 @@ window.__cid = 'oi3d';
     var st = label('SPOT ' + Math.round(data.spot), '#fdba74'); st.position.set(sx, 29, 0); st.scale.set(8, 3, 1); grp.add(st);
     // floor par level lines
     var bahar = [], lane = 0;
+    // S (Support, Put side) aur R (Resistance, Call side) ke naam wale gol badge
+    [['S', data.sup, hp, 1.4, '#16a34a'], ['R', data.res, hc, -1.4, '#dc2626']].forEach(function(m){
+      if (m[1] == null) return;
+      var j = -1; S.forEach(function(k, q){ if (Math.abs(k - m[1]) < 1e-6) j = q; });
+      if (j < 0) { bahar.push(m[0] + ' ' + Math.round(m[1])); return; }
+      var cn = document.createElement('canvas'); cn.width = 96; cn.height = 96; var g = cn.getContext('2d');
+      g.beginPath(); g.arc(48, 48, 42, 0, 2 * Math.PI); g.fillStyle = m[4]; g.fill(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke();
+      g.fillStyle = '#fff'; g.font = 'bold 56px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(m[0], 48, 52);
+      var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(cn), transparent: true, depthTest: false}));
+      sp.scale.set(3.2, 3.2, 1); sp.position.set(x0 + j * span, m[2][j] + 2.6, m[3]); sp.renderOrder = 5; grp.add(sp);
+    });
     (data.lv || []).forEach(function(L){
       var nm = L[0] + ' ' + Math.round(L[1]);
       if (L[1] < S[0] || L[1] > S[n-1]) { bahar.push(nm); return; }
@@ -3048,7 +3067,7 @@ window.__cid = 'oi3d';
       var mid = cur.getPoint(0.5); t.position.set(mid.x, mid.y + 1.4, z); grp.add(t);
     });
     ext = {x: (n - 1) * span / 2 + 2.2, y: 31, z0: -4, z1: lane ? 8.8 + (lane - 1) * 1.9 + 0.5 : 7};
-    document.getElementById('o3info').textContent = (mode === 'oi' ? 'OI · chamakta = aaj juda, khali frame = ghata' : mode === 'chg' ? 'OI badlav (gehra = OI ghata)' : 'Volume') + ' · laal = Call · hara = Put · khamba dabayein' + (bahar.length ? ' · range se bahar: ' + bahar.join(', ') : '');
+    document.getElementById('o3info').textContent = (mode === 'gex' ? 'GEX (Gamma × OI) · ooncha = bhaav rukne ka zor' : mode === 'oi' ? 'OI · chamakta = aaj juda, khali frame = ghata' : mode === 'chg' ? 'OI badlav (gehra = OI ghata)' : 'Volume') + ' · laal = Call · hara = Put · S = Support · R = Resistance · khamba dabayein' + (bahar.length ? ' · range se bahar: ' + bahar.join(', ') : '');
     document.getElementById('o3atm').textContent = near ? 'Sab strike' : 'ATM ±5';
     tip();
   }
@@ -3061,7 +3080,7 @@ window.__cid = 'oi3d';
     var chg = v('cchg', 'pchg'), iv = v('civ', 'piv');
     el.innerHTML = '<b style="color:' + (C ? '#fca5a5' : '#86efac') + '">' + Math.round(sel.k) + ' ' + (C ? 'CALL' : 'PUT') + '</b><br>LTP <b>' + v('cltp', 'pltp').toFixed(2) + '</b><br>OI <b>' + num(v('coi', 'poi')) +
       '</b><br>OI Chg <b>' + (chg > 0 ? '+' : '') + num(chg) + '</b><br>Volume <b>' + num(v('cvol', 'pvol')) + '</b><br>IV <b>' + (iv ? iv.toFixed(1) + '%' : '-') +
-      '</b><br>PCR <b>' + (data.coi[i] > 0 ? (data.poi[i] / data.coi[i]).toFixed(2) : '-') + '</b>';
+      (data.cgex ? '</b><br>GEX <b>' + num(v('cgex', 'pgex')) : '') + '</b><br>PCR <b>' + (data.coi[i] > 0 ? (data.poi[i] / data.coi[i]).toFixed(2) : '-') + '</b>';
     el.style.display = 'block';
   }
   var ray = new THREE.Raycaster(), down = null;
@@ -3080,11 +3099,11 @@ window.__cid = 'oi3d';
   cv.addEventListener('touchmove', function(e){ if (e.touches.length === 2){ var d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     if (pin) tgt.zoom = Math.min(1.8, Math.max(0.4, tgt.zoom - (d - pin) * 0.003)); pin = d; drag = null; down = null; } }, {passive: true});
   cv.addEventListener('touchend', function(){ pin = null; });
-  var MB = {o3oi: 'oi', o3vol: 'vol', o3chg: 'chg'};
+  var MB = {o3oi: 'oi', o3vol: 'vol', o3chg: 'chg', o3gex: 'gex'};
   function mb(id, m){ document.getElementById(id).onclick = function(){ mode = m;
     Object.keys(MB).forEach(function(k){ document.getElementById(k).style.cssText += MB[k] === m ? ';background:#fde047;color:#111827' : ';background:#1f2937;color:#fde047'; });
     build(); }; }
-  mb('o3oi', 'oi'); mb('o3vol', 'vol'); mb('o3chg', 'chg');
+  mb('o3oi', 'oi'); mb('o3vol', 'vol'); mb('o3chg', 'chg'); mb('o3gex', 'gex');
   document.getElementById('o3rst').onclick = function(){ tgt = {th: 0.45, ph: 1.08, zoom: 1}; sel = null; tip(); };
   var fsb = document.getElementById('o3fs');
   function isFS(){ return document.fullscreenElement || document.webkitFullscreenElement; }
@@ -3099,7 +3118,61 @@ window.__cid = 'oi3d';
   function fsUpd(){ fsb.textContent = isFS() ? '✖ Exit' : '⛶ Full'; tgt.zoom = 1; }
   document.addEventListener('fullscreenchange', fsUpd);
   document.addEventListener('webkitfullscreenchange', fsUpd);
-  window.__update = function(p){ if (!p || p.v === lastV) return; lastV = p.v; data = p; build(); };
+  // time-lapse: har minute ka snapshot (is phone / browser mein), aur Support / Resistance badalne par alert
+  var live = null, hkey = null, follow = true, timer = null, alertT = null;
+  function el(id){ return document.getElementById(id); }
+  function save(){ try { localStorage.setItem(hkey, JSON.stringify(hist)); } catch(e) {} }
+  function load(key){
+    var h = [];
+    try {
+      for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && k.indexOf('o3h:') === 0 && k.slice(-10) !== key.slice(-10)) localStorage.removeItem(k); }
+      h = JSON.parse(localStorage.getItem(key)) || [];
+    } catch(e) {}
+    return h;
+  }
+  function slider(){
+    var n = hist.length;
+    el('o3time').style.display = n > 1 ? 'flex' : 'none';
+    el('o3sl').max = Math.max(n - 1, 0);
+    if (follow) el('o3sl').value = Math.max(n - 1, 0);
+    el('o3tm').textContent = follow ? (live && live.t || '') : (hist[+el('o3sl').value] || {}).t || '';
+  }
+  function show(i){ follow = false; el('o3sl').value = i; data = hist[i]; build(); slider(); }
+  function stop(){ if (timer) clearInterval(timer); timer = null; el('o3play').textContent = '▶'; }
+  function goLive(){ stop(); follow = true; data = live; build(); slider(); }
+  el('o3sl').oninput = function(){ stop(); show(+this.value); };
+  el('o3live').onclick = goLive;
+  el('o3play').onclick = function(){
+    if (timer) { stop(); return; }
+    var i = follow || +el('o3sl').value >= hist.length - 1 ? 0 : +el('o3sl').value;
+    show(i); el('o3play').textContent = '⏸';
+    timer = setInterval(function(){ if (i >= hist.length - 1) { stop(); return; } show(++i); }, 450);
+  };
+  function warn(old, p){
+    var msg = [];
+    [['Support', 'sup'], ['Resistance', 'res']].forEach(function(m){
+      if (old[m[1]] != null && p[m[1]] != null && old[m[1]] !== p[m[1]]) msg.push(m[0] + ' ' + Math.round(old[m[1]]) + ' → ' + Math.round(p[m[1]]));
+    });
+    if (!msg.length) return;
+    var a = el('o3alert'); a.textContent = '⚠ ' + (p.t ? p.t + ' · ' : '') + msg.join(' · '); a.style.display = 'block';
+    var on = false, t0 = Date.now(); if (alertT) clearInterval(alertT);
+    alertT = setInterval(function(){ on = !on; a.style.background = on ? '#dc2626' : '#b45309'; if (Date.now() - t0 > 20000) { clearInterval(alertT); a.style.display = 'none'; } }, 500);
+    a.onclick = function(){ clearInterval(alertT); a.style.display = 'none'; };
+  }
+  window.__update = function(p){
+    if (!p || p.v === lastV) return; lastV = p.v;
+    var key = 'o3h:' + p.hk;
+    if (key !== hkey) { stop(); hkey = key; hist = load(key); live = null; follow = true; sel = null; el('o3alert').style.display = 'none'; }
+    if (live) warn(live, p);
+    live = p;
+    if (!p.past && p.t) {
+      var last = hist[hist.length - 1];
+      if (!last || last.t < p.t) { hist.push(p); if (hist.length > 400) hist.shift(); save(); }
+      else if (last.t === p.t) hist[hist.length - 1] = p;
+    }
+    if (follow) { data = p; build(); }
+    slider();
+  };
   function loop(){ var nw = host.clientWidth, nh = host.clientHeight; if (nw && nh && (nw !== W || nh !== H)) { W = nw; H = nh; renderer.setSize(W, H, false); cam.aspect = probe.aspect = W / H; cam.updateProjectionMatrix(); probe.updateProjectionMatrix(); } th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; zoom += (tgt.zoom - zoom) * 0.15; rad += (fitRad() * zoom - rad) * 0.15; fresh.forEach(function(m){ m.material.emissiveIntensity = soft ? 0.2 : 0.35 + 0.3 * Math.sin(performance.now() / 260); }); stepHero(performance.now() / 1000); place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
   place(); loop();
 })();
@@ -3154,6 +3227,15 @@ def render_oi3d(df, spot, expiry=None):
         for key, col in (("cltp", "Call LTP"), ("pltp", "Put LTP"), ("civ", "Call IV"), ("piv", "Put IV")):
             vals = d[col] if col in d.columns else [0] * len(d)
             pay[key] = [iv_pct(v) if "IV" in col else float(v or 0) for v in vals]
+        for key, gc, oc in (("cgex", "Call Gamma", "Call OI"), ("pgex", "Put Gamma", "Put OI")):
+            gam = pd.to_numeric(d[gc], errors="coerce").fillna(0.0) if gc in d.columns else [0.0] * len(d)
+            pay[key] = [float(g) * float(o) * float(spot) ** 2 * 0.01 for g, o in zip(gam, d[oc])]
+        past = bool(st.session_state.get("_is_past"))
+        now = cur_past_t() if past else pd.Timestamp.now(tz="Asia/Kolkata")
+        live_hours = now.weekday() < 5 and dt_time(9, 15) <= now.time() <= dt_time(15, 30)
+        pay["hk"] = f"{inst_name}|{expiry}|{chart_day}"
+        pay["t"] = f"{now:%H:%M}" if (past or live_hours) else ""     # market band ho to snapshot nahi
+        pay["past"] = past or chart_day != today_ist()
         pay["lv"], pay["wt"] = oi3d_levels(df, spot, expiry), oi3d_arrows()
         components.html(OI3D_SHELL.replace("__H__", "440"), height=450)
         components.html(push_html("oi3d", pay), height=0)
