@@ -2859,6 +2859,7 @@ OI3D_SHELL = """<div id="o3" style="position:relative;width:100%;height:__H__px;
 <button id="o3chg" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">OI Chg</button>
 <button id="o3atm" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">ATM ±5</button>
 <button id="o3rst" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">↺</button>
+<button id="o3soft" style="background:#334155;color:#e2e8f0;border:0;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">🌙 Soft ✓</button>
 <button id="o3fs" style="background:#15803d;color:#fff;border:0;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">⛶ Full</button></div>
 <div id="o3info" style="position:absolute;bottom:6px;left:8px;right:8px;z-index:5;color:#cbd5e1;font:11px Arial;pointer-events:none"></div>
 <div id="o3tip" style="display:none;position:absolute;top:40px;right:8px;z-index:6;background:rgba(15,23,42,.95);color:#f1f5f9;border:1px solid #fde047;border-radius:10px;padding:8px 10px;font:12px/1.55 Arial;min-width:150px"></div>
@@ -2951,8 +2952,18 @@ window.__cid = 'oi3d';
   function label(txt, col){ var c = document.createElement('canvas'); c.width = 128; c.height = 48; var g = c.getContext('2d');
     g.fillStyle = col || '#e5e7eb'; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 64, 34);
     var t = new THREE.CanvasTexture(c); var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true})); sp.scale.set(5, 1.9, 1); return sp; }
+  var soft = true;
+  try { soft = localStorage.getItem('o3soft') !== '0'; } catch(e) {}
+  var SOFT = {0xef4444: 0xd98a8a, 0x22c55e: 0x86bc9c, 0xfacc15: 0xd9c580, 0x7f1d1d: 0x8a5f5f, 0x14532d: 0x557d68, 0xfca5a5: 0xe8c4c4, 0xbbf7d0: 0xcbe3d6, 0xfef9c3: 0xece6c9};
+  function K(c){ return soft && SOFT[c] !== undefined ? SOFT[c] : c; }
+  function softUi(){
+    scene.background = new THREE.Color(soft ? 0x1c2333 : 0x0b1220); host.style.background = soft ? '#1c2333' : '#0b1220';
+    document.getElementById('o3soft').textContent = soft ? '🌙 Soft ✓' : '🌙 Soft';
+  }
+  softUi();
+  document.getElementById('o3soft').onclick = function(){ soft = !soft; try { localStorage.setItem('o3soft', soft ? '1' : '0'); } catch(e) {} softUi(); build(); };
   function box(x, z, h, col){ var m = new THREE.Mesh(new THREE.BoxGeometry(1.5, Math.max(h, 0.05), 1.5),
-      new THREE.MeshPhongMaterial({color: col, shininess: 70})); m.position.set(x, Math.max(h, 0.05) / 2, z); return m; }
+      new THREE.MeshPhongMaterial({color: K(col), shininess: soft ? 12 : 70})); m.position.set(x, Math.max(h, 0.05) / 2, z); return m; }
   var picks = [], fresh = [], near = window.innerWidth < 600, sel = null;
   function xAt(S, x0, span, k){
     var n = S.length;
@@ -2979,17 +2990,17 @@ window.__cid = 'oi3d';
     if (mode === 'oi') tall = tall.concat(c.map(function(v, i){ return v + Math.max(-cc[i], 0); }), p.map(function(v, i){ return v + Math.max(-pc[i], 0); }));
     var mx = Math.max.apply(null, tall.concat([1])), sc = 20 / mx;
     var x0 = -(n - 1) * span / 2, all = [], hc = [], hp = [];
-    var floor = new THREE.Mesh(new THREE.BoxGeometry(n * span + 2, 0.3, 7), new THREE.MeshPhongMaterial({color: 0x1e293b})); floor.position.set(0, -0.15, 0); grp.add(floor);
+    var floor = new THREE.Mesh(new THREE.BoxGeometry(n * span + 2, 0.3, 7), new THREE.MeshPhongMaterial({color: soft ? 0x2b3448 : 0x1e293b})); floor.position.set(0, -0.15, 0); grp.add(floor);
     function khamba(i, x, z, val, chg, col, naya, side){
       var h = val * sc, up = mode === 'oi' ? Math.min(Math.max(chg, 0), val) * sc : 0, down = mode === 'oi' ? Math.max(-chg, 0) * sc : 0;
       var base = box(x, z, h - up, col); base.userData = {i: a0 + i, side: side}; grp.add(base); picks.push(base);
       if (up > 0.05) {                                   // aaj juda hua OI: chamakta hissa
-        var t = new THREE.Mesh(new THREE.BoxGeometry(1.56, up, 1.56), new THREE.MeshPhongMaterial({color: naya, emissive: naya, emissiveIntensity: 0.45}));
+        var t = new THREE.Mesh(new THREE.BoxGeometry(1.56, up, 1.56), new THREE.MeshPhongMaterial({color: K(naya), emissive: K(naya), emissiveIntensity: soft ? 0.2 : 0.45}));
         t.position.set(x, h - up / 2, z); t.userData = {i: a0 + i, side: side}; grp.add(t); picks.push(t); fresh.push(t);
       }
       if (down > 0.05) {                                 // ghata hua OI: khali frame
         var eg = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.5, down, 1.5));
-        var fr = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({color: naya})); fr.position.set(x, h + down / 2, z); grp.add(fr);
+        var fr = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({color: K(naya)})); fr.position.set(x, h + down / 2, z); grp.add(fr);
       }
       return h + down;
     }
@@ -3089,7 +3100,7 @@ window.__cid = 'oi3d';
   document.addEventListener('fullscreenchange', fsUpd);
   document.addEventListener('webkitfullscreenchange', fsUpd);
   window.__update = function(p){ if (!p || p.v === lastV) return; lastV = p.v; data = p; build(); };
-  function loop(){ var nw = host.clientWidth, nh = host.clientHeight; if (nw && nh && (nw !== W || nh !== H)) { W = nw; H = nh; renderer.setSize(W, H, false); cam.aspect = probe.aspect = W / H; cam.updateProjectionMatrix(); probe.updateProjectionMatrix(); } th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; zoom += (tgt.zoom - zoom) * 0.15; rad += (fitRad() * zoom - rad) * 0.15; fresh.forEach(function(m){ m.material.emissiveIntensity = 0.35 + 0.3 * Math.sin(performance.now() / 260); }); stepHero(performance.now() / 1000); place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
+  function loop(){ var nw = host.clientWidth, nh = host.clientHeight; if (nw && nh && (nw !== W || nh !== H)) { W = nw; H = nh; renderer.setSize(W, H, false); cam.aspect = probe.aspect = W / H; cam.updateProjectionMatrix(); probe.updateProjectionMatrix(); } th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; zoom += (tgt.zoom - zoom) * 0.15; rad += (fitRad() * zoom - rad) * 0.15; fresh.forEach(function(m){ m.material.emissiveIntensity = soft ? 0.2 : 0.35 + 0.3 * Math.sin(performance.now() / 260); }); stepHero(performance.now() / 1000); place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
   place(); loop();
 })();
 </script>"""
