@@ -205,6 +205,137 @@ else:
         st.stop()
     inst_name = sym
 
+TITLE_THEMES = {   # naam: (disha, gradient, kinara, parat1, parat2, parat3, glow)
+    "Sunehra (gold)":          ("180deg", "#fffbd0 0%,#fde047 24%,#f59e0b 48%,#b45309 52%,#f59e0b 72%,#fde68a 100%", "#451a03", "#92400e", "#78350f", "#451a03", "rgba(251,191,36,.55)"),
+    "Neela-baingani-gulabi":   ("90deg",  "#2563eb 0%,#7c3aed 50%,#db2777 100%", "#1e1b4b", "#1e1b4b", "#1e1b4b", "#1e1b4b", "rgba(124,58,237,.35)"),
+    "Chrome silver (chandi)":  ("180deg", "#ffffff 0%,#e5e7eb 24%,#9ca3af 48%,#4b5563 52%,#9ca3af 72%,#f3f4f6 100%", "#111827", "#374151", "#1f2937", "#111827", "rgba(203,213,225,.55)"),
+    "Neon cyan (aasmani)":     ("180deg", "#ecfeff 0%,#67e8f9 24%,#06b6d4 48%,#0e7490 52%,#06b6d4 72%,#a5f3fc 100%", "#082f49", "#155e75", "#164e63", "#083344", "rgba(34,211,238,.65)"),
+    "Fire red (aag jaisa)":    ("180deg", "#fee2e2 0%,#f87171 24%,#ef4444 48%,#991b1b 52%,#ef4444 72%,#fca5a5 100%", "#450a0a", "#991b1b", "#7f1d1d", "#450a0a", "rgba(248,113,113,.6)"),
+    "Emerald green (hara)":    ("180deg", "#d1fae5 0%,#6ee7b7 24%,#10b981 48%,#047857 52%,#10b981 72%,#a7f3d0 100%", "#022c22", "#065f46", "#064e3b", "#022c22", "rgba(52,211,153,.6)"),
+    "Royal purple (jaamuni)":  ("180deg", "#fae8ff 0%,#e879f9 24%,#a855f7 48%,#6b21a8 52%,#a855f7 72%,#f0abfc 100%", "#3b0764", "#7e22ce", "#581c87", "#3b0764", "rgba(192,132,252,.6)"),
+    "Rose gold (gulabi-sunehra)": ("180deg", "#fff1f2 0%,#fecdd3 24%,#fb7185 48%,#9f1239 52%,#fb7185 72%,#fda4af 100%", "#4c0519", "#9f1239", "#881337", "#4c0519", "rgba(251,113,133,.6)"),
+    "Electric blue (gehra neela)": ("180deg", "#dbeafe 0%,#60a5fa 24%,#2563eb 48%,#1e3a8a 52%,#2563eb 72%,#93c5fd 100%", "#172554", "#1d4ed8", "#1e3a8a", "#172554", "rgba(59,130,246,.65)"),
+    "Sunset (narangi se gulabi)": ("90deg", "#fde047 0%,#fb923c 35%,#f43f5e 70%,#c026d3 100%", "#450a0a", "#9a3412", "#7c2d12", "#431407", "rgba(251,146,60,.55)"),
+    "Neon lime (hara-peela)":  ("180deg", "#f7fee7 0%,#bef264 24%,#84cc16 48%,#3f6212 52%,#84cc16 72%,#d9f99d 100%", "#1a2e05", "#4d7c0f", "#365314", "#1a2e05", "rgba(163,230,53,.65)"),
+    "Rainbow (saat rang)":     ("90deg",  "#ef4444 0%,#f59e0b 20%,#eab308 35%,#22c55e 52%,#06b6d4 68%,#3b82f6 82%,#a855f7 100%", "#111827", "#374151", "#1f2937", "#111827", "rgba(255,255,255,.35)"),
+}
+TITLE_FONTS = {    # naam: (CSS font-family, Google Fonts naam, size, weight)
+    "Normal (Streamlit)":       (None, None, None, 900),
+    "Orbitron (techno)":        ("'Orbitron',sans-serif", "Orbitron:wght@900", "1.9rem", 900),
+    "Russo One (mazboot)":      ("'Russo One',sans-serif", "Russo+One", "2.4rem", 400),
+    "Bebas Neue (lamba)":       ("'Bebas Neue',sans-serif", "Bebas+Neue", "3.2rem", 400),
+    "Cinzel (shahi)":           ("'Cinzel',serif", "Cinzel:wght@900", "2.1rem", 900),
+    "Audiowide (modern)":       ("'Audiowide',sans-serif", "Audiowide", "2rem", 400),
+}
+CANDLE_BG_HTML = """<style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block}</style>
+<canvas id="cb"></canvas>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+  var fe = window.frameElement, P = window.parent;
+  var MASK = '-webkit-mask-image:linear-gradient(180deg,#000 62%,transparent 100%);mask-image:linear-gradient(180deg,#000 62%,transparent 100%);';
+  // iframe ko header (title) ke peeche rakho; har 400ms dobara jaanch -> rerun / resize ke baad bhi wahin rahe
+  function place(){
+    try {
+      if (!fe) return;
+      var m = P.document.querySelector('[data-testid="stMainBlockContainer"]') || P.document.querySelector('.main .block-container');
+      if (!m) return;
+      if (P.getComputedStyle(m).position === 'static') m.style.position = 'relative';
+      var h = 240, h1 = m.querySelector('h1');
+      if (h1) h = Math.round(h1.getBoundingClientRect().bottom - m.getBoundingClientRect().top + 70);
+      h = Math.max(220, Math.min(h, 420));
+      if (fe.style.position !== 'absolute' || fe.style.height !== h + 'px') {
+        fe.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:' + h + 'px;border:0;z-index:0;pointer-events:none;opacity:.85;' + MASK;
+      }
+      var ec = fe.closest('[data-testid="stElementContainer"]') || fe.parentElement;
+      if (ec) { ec.style.height = '0'; ec.style.minHeight = '0'; ec.style.margin = '0'; }
+    } catch(e) {}
+  }
+  place(); setInterval(place, 400);
+  if (!window.THREE) return;
+  var cv = document.getElementById('cb');
+  var W = window.innerWidth || 380, H = window.innerHeight || 240;
+  if (H < 50) H = 240;
+  var r = new THREE.WebGLRenderer({canvas: cv, alpha: true, antialias: true});
+  r.setClearColor(0x000000, 0); r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); r.setSize(W, H, false);
+  cv.style.width = '100%'; cv.style.height = '100%';
+  var sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(42, W / H, 0.1, 300);
+  sc.add(new THREE.AmbientLight(0xffffff, 0.65));
+  var dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(10, 30, 25); sc.add(dl);
+  var N = 80, GAP = 1.3, g = new THREE.Group(); sc.add(g);
+  var gm = new THREE.MeshPhongMaterial({color: 0x22c55e, shininess: 80}), rm = new THREE.MeshPhongMaterial({color: 0xef4444, shininess: 80});
+  var cd = [], px = 100;
+  function gen(){ var o = px, c = o + (Math.random() - 0.48) * 3.2, h = Math.max(o, c) + Math.random() * 1.6, l = Math.min(o, c) - Math.random() * 1.6; px = c; return {o: o, h: h, l: l, c: c}; }
+  for (var i = 0; i < N; i++) cd.push(gen());
+  var bodies = [], wicks = [];
+  for (var i = 0; i < N; i++){
+    var b = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1, 0.85), gm), w = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.12), gm);
+    g.add(b); g.add(w); bodies.push(b); wicks.push(w);
+  }
+  function layout(){
+    var mn = 1e9, mx = -1e9; cd.forEach(function(k){ mn = Math.min(mn, k.l); mx = Math.max(mx, k.h); });
+    var s = 13 / Math.max(mx - mn, 1);
+    cd.forEach(function(k, i){
+      var up = k.c >= k.o, bh = Math.max(Math.abs(k.c - k.o) * s, 0.2), by = ((k.o + k.c) / 2 - mn) * s;
+      var b = bodies[i], w = wicks[i], x = (i - N / 2) * GAP;
+      b.material = up ? gm : rm; w.material = up ? gm : rm;
+      b.scale.y = bh; b.position.set(x, by, 0);
+      w.scale.y = Math.max((k.h - k.l) * s, 0.2); w.position.set(x, ((k.h + k.l) / 2 - mn) * s, 0);
+    });
+  }
+  layout();
+  var slide = 0, last = 0;
+  function loop(t){
+    t *= 0.001;
+    var nw = window.innerWidth, nh = window.innerHeight;       // size badli ho to canvas bhi badlo (resize event miss ho jaye tab bhi)
+    if (nw > 0 && nh > 50 && (nw !== W || nh !== H)) { W = nw; H = nh; r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); }
+    if (t - last > 1.4){ last = t; cd.shift(); cd.push(gen()); layout(); slide = GAP; }
+    slide *= 0.9; g.position.x = slide;
+    g.rotation.y = Math.sin(t * 0.25) * 0.28 - 0.35; g.rotation.x = 0.12;
+    cam.position.set(0, 8 + Math.sin(t * 0.3) * 1.0, 25); cam.lookAt(0, 6.5, 0);
+    r.render(sc, cam); requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>"""
+
+def title_css(theme_name, font_name):
+    d, g, o, e1, e2, e3, gl = TITLE_THEMES[theme_name]
+    fam, gf, size, wt = TITLE_FONTS[font_name]
+    imp = f"@import url('https://fonts.googleapis.com/css2?family={gf}&display=swap');" if gf else ""
+    font = (f"font-family:{fam};font-size:{size};" if fam else "") + f"font-weight:{wt};"
+    return (imp + ".stApp h1{width:fit-content;max-width:100%;letter-spacing:1px;" + font
+            + f"background-image:linear-gradient({d},{g});-webkit-background-clip:text;background-clip:text;"
+              f"-webkit-text-fill-color:transparent;color:transparent;"
+              f"filter:drop-shadow(1px 0 0 {o}) drop-shadow(-1px 0 0 {o}) drop-shadow(0 -1px 0 {o}) drop-shadow(0 2px 0 {e1}) "
+              f"drop-shadow(0 4px 0 {e2}) drop-shadow(0 6px 0 {e3}) drop-shadow(0 0 12px {gl}) drop-shadow(0 14px 10px rgba(0,0,0,.4));}}")
+
+
+STATIC_3D_CSS = """
+    .stApp h1 *{-webkit-text-fill-color:transparent;}
+    .stApp h1,.v3d,div[data-testid="stAlert"]{position:relative;z-index:1;}
+    div[data-testid="stAlert"]{border-radius:14px;margin-bottom:10px;
+        box-shadow:inset 0 2px 0 rgba(255,255,255,.55),inset 0 -3px 0 rgba(0,0,0,.12),0 5px 0 rgba(0,0,0,.14),0 9px 14px rgba(0,0,0,.20);}
+    .v3d{background-image:linear-gradient(180deg,rgba(255,255,255,.7),transparent 45%) !important;border-radius:14px !important;margin-bottom:10px !important;
+        box-shadow:inset 0 2px 0 rgba(255,255,255,.8),inset 0 -4px 0 rgba(0,0,0,.12),0 6px 0 #fdba74,0 10px 16px rgba(0,0,0,.25) !important;}
+    .v3d table{border-collapse:separate !important;border-spacing:0 4px !important;}
+    .v3d td,.v3d th{background:#fff;box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset 0 -2px 0 rgba(0,0,0,.12),0 2px 3px rgba(0,0,0,.15);}
+    .v3d th{background:#ffedd5;}
+    .v3d tr>*:first-child{border-radius:8px 0 0 8px;} .v3d tr>*:last-child{border-radius:0 8px 8px 0;}
+    """
+
+# ---- TITLE ka rang + upar 3D candle: st.title se PEHLE lagta hai, taaki app khulte hi (data aane se pehle) dikhe ----
+_k_chain = st.session_state.get("k_chain_3d", True)
+_k_candle = st.session_state.get("k_bg_candle", True)
+_k_theme = st.session_state.get("k_title_theme", next(iter(TITLE_THEMES)))
+_k_font = st.session_state.get("k_title_font", next(iter(TITLE_FONTS)))
+if _k_theme not in TITLE_THEMES: _k_theme = next(iter(TITLE_THEMES))
+if _k_font not in TITLE_FONTS: _k_font = next(iter(TITLE_FONTS))
+if _k_chain:
+    st.markdown("<style>" + title_css(_k_theme, _k_font) + STATIC_3D_CSS + "</style>", unsafe_allow_html=True)
+    if _k_candle:
+        components.html(CANDLE_BG_HTML, height=0)
+
 st.title(f"Veer Zone Pro · {inst_name}")
 st.caption("Live Option Chain & Zone Analytics")
 _top_l, _top_r = st.columns([1, 2.2], gap="small")
@@ -294,125 +425,13 @@ chart_gap_pct = st.sidebar.slider("📐 Chart ke upar/niche khali jagah (%)", 0,
 CHART_GAP = chart_gap_pct / 100.0
 fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minute)", value=False)
 pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
-chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True)
+chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True, key="k_chain_3d")
 oi3d_on = st.sidebar.checkbox("🧱 Live 3D khambe (OI / Volume)", value=True)
-bg_candle_on = st.sidebar.checkbox("🕯️ Upar header ke peeche 3D candle", value=True)
-TITLE_THEMES = {   # naam: (disha, gradient, kinara, parat1, parat2, parat3, glow)
-    "Sunehra (gold)":          ("180deg", "#fffbd0 0%,#fde047 24%,#f59e0b 48%,#b45309 52%,#f59e0b 72%,#fde68a 100%", "#451a03", "#92400e", "#78350f", "#451a03", "rgba(251,191,36,.55)"),
-    "Neela-baingani-gulabi":   ("90deg",  "#2563eb 0%,#7c3aed 50%,#db2777 100%", "#1e1b4b", "#1e1b4b", "#1e1b4b", "#1e1b4b", "rgba(124,58,237,.35)"),
-    "Chrome silver (chandi)":  ("180deg", "#ffffff 0%,#e5e7eb 24%,#9ca3af 48%,#4b5563 52%,#9ca3af 72%,#f3f4f6 100%", "#111827", "#374151", "#1f2937", "#111827", "rgba(203,213,225,.55)"),
-    "Neon cyan (aasmani)":     ("180deg", "#ecfeff 0%,#67e8f9 24%,#06b6d4 48%,#0e7490 52%,#06b6d4 72%,#a5f3fc 100%", "#082f49", "#155e75", "#164e63", "#083344", "rgba(34,211,238,.65)"),
-    "Fire red (aag jaisa)":    ("180deg", "#fee2e2 0%,#f87171 24%,#ef4444 48%,#991b1b 52%,#ef4444 72%,#fca5a5 100%", "#450a0a", "#991b1b", "#7f1d1d", "#450a0a", "rgba(248,113,113,.6)"),
-    "Emerald green (hara)":    ("180deg", "#d1fae5 0%,#6ee7b7 24%,#10b981 48%,#047857 52%,#10b981 72%,#a7f3d0 100%", "#022c22", "#065f46", "#064e3b", "#022c22", "rgba(52,211,153,.6)"),
-    "Royal purple (jaamuni)":  ("180deg", "#fae8ff 0%,#e879f9 24%,#a855f7 48%,#6b21a8 52%,#a855f7 72%,#f0abfc 100%", "#3b0764", "#7e22ce", "#581c87", "#3b0764", "rgba(192,132,252,.6)"),
-    "Rose gold (gulabi-sunehra)": ("180deg", "#fff1f2 0%,#fecdd3 24%,#fb7185 48%,#9f1239 52%,#fb7185 72%,#fda4af 100%", "#4c0519", "#9f1239", "#881337", "#4c0519", "rgba(251,113,133,.6)"),
-    "Electric blue (gehra neela)": ("180deg", "#dbeafe 0%,#60a5fa 24%,#2563eb 48%,#1e3a8a 52%,#2563eb 72%,#93c5fd 100%", "#172554", "#1d4ed8", "#1e3a8a", "#172554", "rgba(59,130,246,.65)"),
-    "Sunset (narangi se gulabi)": ("90deg", "#fde047 0%,#fb923c 35%,#f43f5e 70%,#c026d3 100%", "#450a0a", "#9a3412", "#7c2d12", "#431407", "rgba(251,146,60,.55)"),
-    "Neon lime (hara-peela)":  ("180deg", "#f7fee7 0%,#bef264 24%,#84cc16 48%,#3f6212 52%,#84cc16 72%,#d9f99d 100%", "#1a2e05", "#4d7c0f", "#365314", "#1a2e05", "rgba(163,230,53,.65)"),
-    "Rainbow (saat rang)":     ("90deg",  "#ef4444 0%,#f59e0b 20%,#eab308 35%,#22c55e 52%,#06b6d4 68%,#3b82f6 82%,#a855f7 100%", "#111827", "#374151", "#1f2937", "#111827", "rgba(255,255,255,.35)"),
-}
-TITLE_FONTS = {    # naam: (CSS font-family, Google Fonts naam, size, weight)
-    "Normal (Streamlit)":       (None, None, None, 900),
-    "Orbitron (techno)":        ("'Orbitron',sans-serif", "Orbitron:wght@900", "1.9rem", 900),
-    "Russo One (mazboot)":      ("'Russo One',sans-serif", "Russo+One", "2.4rem", 400),
-    "Bebas Neue (lamba)":       ("'Bebas Neue',sans-serif", "Bebas+Neue", "3.2rem", 400),
-    "Cinzel (shahi)":           ("'Cinzel',serif", "Cinzel:wght@900", "2.1rem", 900),
-    "Audiowide (modern)":       ("'Audiowide',sans-serif", "Audiowide", "2rem", 400),
-}
-title_theme = st.sidebar.selectbox("🎨 Title ka rang", list(TITLE_THEMES), index=0)
-title_font = st.sidebar.selectbox("🔤 Title ka font", list(TITLE_FONTS), index=0)
+bg_candle_on = st.sidebar.checkbox("🕯️ Upar header ke peeche 3D candle", value=True, key="k_bg_candle")
+title_theme = st.sidebar.selectbox("🎨 Title ka rang", list(TITLE_THEMES), index=0, key="k_title_theme")
+title_font = st.sidebar.selectbox("🔤 Title ka font", list(TITLE_FONTS), index=0, key="k_title_font")
 
 
-CANDLE_BG_HTML = """<style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block}</style>
-<canvas id="cb"></canvas>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script>
-(function(){
-  try {
-    var fe = window.frameElement, P = window.parent;
-    if (fe) {
-      var m = P.document.querySelector('[data-testid="stMainBlockContainer"]') || P.document.querySelector('.main .block-container');
-      if (m) m.style.position = 'relative';
-      fe.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:__H__px;border:0;z-index:0;pointer-events:none;opacity:.5;' +
-        '-webkit-mask-image:linear-gradient(180deg,#000 62%,transparent 100%);mask-image:linear-gradient(180deg,#000 62%,transparent 100%);';
-      var ec = fe.closest('[data-testid="stElementContainer"]') || fe.parentElement;
-      if (ec) { ec.style.height = '0'; ec.style.minHeight = '0'; ec.style.margin = '0'; }
-    }
-  } catch(e) {}
-  if (!window.THREE) return;
-  var cv = document.getElementById('cb'), W = window.innerWidth || 380, H = window.innerHeight || __H__;
-  var r = new THREE.WebGLRenderer({canvas: cv, alpha: true, antialias: true});
-  r.setClearColor(0x000000, 0); r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); r.setSize(W, H, false);
-  cv.style.width = '100%'; cv.style.height = '100%';
-  var sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(42, W / H, 0.1, 300);
-  sc.add(new THREE.AmbientLight(0xffffff, 0.65));
-  var dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(10, 30, 25); sc.add(dl);
-  var N = 46, GAP = 1.3, g = new THREE.Group(); sc.add(g);
-  var gm = new THREE.MeshPhongMaterial({color: 0x22c55e, shininess: 80}), rm = new THREE.MeshPhongMaterial({color: 0xef4444, shininess: 80});
-  var cd = [], px = 100;
-  function gen(){ var o = px, c = o + (Math.random() - 0.48) * 3.2, h = Math.max(o, c) + Math.random() * 1.6, l = Math.min(o, c) - Math.random() * 1.6; px = c; return {o: o, h: h, l: l, c: c}; }
-  for (var i = 0; i < N; i++) cd.push(gen());
-  var bodies = [], wicks = [];
-  for (var i = 0; i < N; i++){
-    var b = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1, 0.85), gm), w = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.12), gm);
-    g.add(b); g.add(w); bodies.push(b); wicks.push(w);
-  }
-  function layout(){
-    var mn = 1e9, mx = -1e9; cd.forEach(function(k){ mn = Math.min(mn, k.l); mx = Math.max(mx, k.h); });
-    var s = 13 / Math.max(mx - mn, 1);
-    cd.forEach(function(k, i){
-      var up = k.c >= k.o, bh = Math.max(Math.abs(k.c - k.o) * s, 0.2), by = ((k.o + k.c) / 2 - mn) * s;
-      var b = bodies[i], w = wicks[i], x = (i - N / 2) * GAP;
-      b.material = up ? gm : rm; w.material = up ? gm : rm;
-      b.scale.y = bh; b.position.set(x, by, 0);
-      w.scale.y = Math.max((k.h - k.l) * s, 0.2); w.position.set(x, ((k.h + k.l) / 2 - mn) * s, 0);
-    });
-  }
-  layout();
-  var slide = 0, last = 0;
-  function loop(t){
-    t *= 0.001;
-    if (t - last > 1.4){ last = t; cd.shift(); cd.push(gen()); layout(); slide = GAP; }
-    slide *= 0.9; g.position.x = slide;
-    g.rotation.y = Math.sin(t * 0.25) * 0.28 - 0.35; g.rotation.x = 0.12;
-    cam.position.set(0, 9 + Math.sin(t * 0.3) * 1.2, 36); cam.lookAt(0, 6, 0);
-    r.render(sc, cam); requestAnimationFrame(loop);
-  }
-  requestAnimationFrame(loop);
-  window.addEventListener('resize', function(){ W = window.innerWidth; H = window.innerHeight; r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); });
-})();
-</script>"""
-
-
-if chain_3d_on and bg_candle_on:
-    components.html(CANDLE_BG_HTML.replace("__H__", "420"), height=0)
-
-
-def title_css():
-    d, g, o, e1, e2, e3, gl = TITLE_THEMES[title_theme]
-    fam, gf, size, wt = TITLE_FONTS[title_font]
-    imp = f"@import url('https://fonts.googleapis.com/css2?family={gf}&display=swap');" if gf else ""
-    font = (f"font-family:{fam};font-size:{size};" if fam else "") + f"font-weight:{wt};"
-    return (imp + ".stApp h1{width:fit-content;max-width:100%;letter-spacing:1px;" + font
-            + f"background-image:linear-gradient({d},{g});-webkit-background-clip:text;background-clip:text;"
-              f"-webkit-text-fill-color:transparent;color:transparent;"
-              f"filter:drop-shadow(1px 0 0 {o}) drop-shadow(-1px 0 0 {o}) drop-shadow(0 -1px 0 {o}) drop-shadow(0 2px 0 {e1}) "
-              f"drop-shadow(0 4px 0 {e2}) drop-shadow(0 6px 0 {e3}) drop-shadow(0 0 12px {gl}) drop-shadow(0 14px 10px rgba(0,0,0,.4));}}")
-
-
-if chain_3d_on:
-    st.markdown("<style>" + title_css() + """
-    .stApp h1 *{-webkit-text-fill-color:transparent;}
-    .stApp h1,.v3d,div[data-testid="stAlert"]{position:relative;z-index:1;}
-    div[data-testid="stAlert"]{border-radius:14px;margin-bottom:10px;
-        box-shadow:inset 0 2px 0 rgba(255,255,255,.55),inset 0 -3px 0 rgba(0,0,0,.12),0 5px 0 rgba(0,0,0,.14),0 9px 14px rgba(0,0,0,.20);}
-    .v3d{background-image:linear-gradient(180deg,rgba(255,255,255,.7),transparent 45%) !important;border-radius:14px !important;margin-bottom:10px !important;
-        box-shadow:inset 0 2px 0 rgba(255,255,255,.8),inset 0 -4px 0 rgba(0,0,0,.12),0 6px 0 #fdba74,0 10px 16px rgba(0,0,0,.25) !important;}
-    .v3d table{border-collapse:separate !important;border-spacing:0 4px !important;}
-    .v3d td,.v3d th{background:#fff;box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset 0 -2px 0 rgba(0,0,0,.12),0 2px 3px rgba(0,0,0,.15);}
-    .v3d th{background:#ffedd5;}
-    .v3d tr>*:first-child{border-radius:8px 0 0 8px;} .v3d tr>*:last-child{border-radius:0 8px 8px 0;}
-    </style>""", unsafe_allow_html=True)
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
 chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
