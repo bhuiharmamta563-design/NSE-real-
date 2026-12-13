@@ -1406,7 +1406,7 @@ def plan_box_html(plans):
                f"border-radius:8px'>{num}</div>") if num else ""
         pill = (f"<div style='background:{tcol};color:#fff;font-weight:900;font-size:clamp(22px,3.4vw,30px);line-height:1.2;padding:12px 6px;border-radius:12px;"
                 f"min-width:clamp(92px,14vw,130px);flex:0 0 auto;white-space:nowrap;box-sizing:border-box;text-align:center'>{tag}{sub}</div>")
-        if p:
+        if p and not p.get("na"):
             chips = one("एंट्री", f0(p["ent"]), "ent") + one("एग्जिट", f0(p["sl"]), "ex") + one("टारगेट", f0(p["tg"][0]), "tg")
         else:
             chips = f"<div style='font-size:21px;font-weight:900;color:{'#fff' if dk else tcol}'>—</div>"
@@ -1421,7 +1421,10 @@ def plan_box_html(plans):
         return (row(tag, tcol, bg, bd, p, p.get("note") or "#1")
                 + (row(tag, tcol, bg, bd, alt, alt.get("note") or "#2") if alt else ""))
 
-    return (rows("▲ BUY", "#15803d", buy_bg, "#16a34a", plans.get("BUY"))
+    _sc = plans.get("_scn")
+    _head = (f"<div style='font-size:16px;font-weight:800;color:{_sc[2] if not dk else '#e5e7eb'};margin:4px 2px 0'>"
+             f"सिनेरियो {_sc[0]} · {_sc[1]}</div>") if _sc else ""
+    return (_head + rows("▲ BUY", "#15803d", buy_bg, "#16a34a", plans.get("BUY"))
             + rows("▼ SELL", "#b91c1c", sell_bg, "#dc2626", plans.get("SELL")))
 
 
@@ -1616,6 +1619,32 @@ def strike_extra_tags(strikes, ana):
             continue
         seen.add((k, cls))
         out.setdefault(k, []).append(f'<div class="cz {cls}">⭐{word} {z["n"]}/5</div>')
+    # Scenario plan (BUY / SELL card wala) : entry / exit / target ko nazdiki strike par tag
+    try:
+        _sc = (ana or {}).get("scen") or {}
+        _gap2 = min([b - a for a, b in zip(ks, ks[1:]) if b > a] or [0])
+        _grp = {}
+        for _sd, _arw in (("BUY", "▲"), ("SELL", "▼")):
+            _p0 = _sc.get(_sd)
+            if not _p0:
+                continue
+            for _i, _p in enumerate((_p0, _p0.get("alt"))):
+                if not _p or _p.get("na"):
+                    continue
+                _no = str(_p.get("tag") or (_i + 1))
+                for _kind, _lbl, _v in (("en", "एंट्री", _p.get("ent")), ("ex", "एग्जिट", _p.get("sl")),
+                                        ("tg", "टारगेट", (_p.get("tg") or [None])[0])):
+                    if _v is None or not ks:
+                        continue
+                    _k2 = min(ks, key=lambda x: abs(x - float(_v)))
+                    if _gap2 and abs(_k2 - float(_v)) > _gap2:
+                        continue
+                    _grp.setdefault((_k2, _arw, _kind, _lbl), []).append((_no, float(_v)))
+        for (_k2, _arw, _kind, _lbl), _it in _grp.items():
+            _txt = " · ".join(f"{_arw}{n_} {_lbl} {v_:,.0f}" for n_, v_ in _it)
+            out.setdefault(_k2, []).append(f'<div class="cz {_kind}">{_txt}</div>')
+    except Exception:
+        pass
     dol = (ana or {}).get("dol") or {}
     for q in (ana or {}).get("liq") or []:
         k = float(q["strike"])
@@ -2536,7 +2565,7 @@ TABLE_CSS = """
       .mxb{background:#166534;} .mxs{background:#991b1b;}
       .chip{display:inline-block;font-size:10px;font-weight:700;border-radius:10px;padding:1px 7px;margin:1px;}
       .cz{display:block;width:max-content;margin:2px auto 0 auto;font-size:10px;font-weight:800;border-radius:6px;padding:1px 6px;color:#fff;border:1px solid #fff;}
-      .cz.s{background:#be185d;} .cz.d{background:#0f766e;} .cz.w{background:#b45309;} .cz.l{background:#0891b2;}
+      .cz.s{background:#be185d;} .cz.d{background:#0f766e;} .cz.w{background:#b45309;} .cz.l{background:#0891b2;} .cz.en{background:#2563eb;} .cz.ex{background:#dc2626;} .cz.tg{background:#16a34a;}
       .chip.r{background:#ef4444;color:#fff;} .chip.s{background:#22c55e;color:#fff;} .chip.m{background:#8b5cf6;color:#fff;} .chip.l{background:#0891b2;color:#fff;} .chip.rv{background:#9f1239;color:#fff;} .chip.sv{background:#4d7c0f;color:#fff;}
     </style>"""
 
@@ -4614,6 +4643,95 @@ def erev_badge(chk):
     return "<br>" + "<br>".join(rows)
 
 
+def coa_scenario_plans(df, spot, sup, res):
+    """Chart of Accuracy (9 scenario) ki table se BUY / SELL plan: Safe Bottom, Risky Bottom, Safe Top, Risky Top.
+    Entry = scenario wala level (EOS / EOR / WTT / WTB, +-1 strike). Exit = agla strike wala level. Target = saamne ki line (EOR / EOS).
+    Table mein laal (khali) cell = us scenario mein us jagah trade nahi."""
+    if df is None or df.empty or sup is None or res is None:
+        return None
+    d = df.sort_values("Strike").reset_index(drop=True)
+    ks = sorted(d["Strike"].astype(float).unique())
+    step = float(pd.Series(ks).diff().dropna().min() or 50.0)
+    atm = float(d.loc[(d["Strike"] - spot).abs().idxmin(), "Strike"])
+    mx = {c: max(float(d[c].max()), 1.0) for c in ("Call Vol", "Call OI", "Put Vol", "Put OI")}
+
+    def pct(k, side):
+        r = d[d["Strike"] == k]
+        if r.empty:
+            return 0.0
+        r = r.iloc[0]
+        return max(float(r[f"{side} Vol"]) / mx[f"{side} Vol"], float(r[f"{side} OI"]) / mx[f"{side} OI"]) * 100
+
+    def state(level, side):
+        best = None
+        for k in ks:
+            if abs(k - atm) > TABLE_STRIKES * step:
+                continue
+            if k == level or (side == "Call" and k < atm) or (side == "Put" and k > atm):
+                continue
+            p = pct(k, side)
+            if p >= COA_TILT and (best is None or p > best[0]):
+                best = (p, k)
+        if best is None:
+            return "S", None
+        return ("T" if best[1] > level else "B"), best[1]
+
+    ss, sk = state(sup, "Put")
+    rs, rk = state(res, "Call")
+    n = COA_TABLE[(ss, rs)]
+
+    def ltp(k, col):
+        r = d[d["Strike"] == k]
+        try:
+            return float(r.iloc[0][col]) if not r.empty else 0.0
+        except Exception:
+            return 0.0
+
+    dp = lambda k: float(k) - ltp(k, "Put LTP")      # bottom (support) ka level
+    dc = lambda k: float(k) + ltp(k, "Call LTP")     # top (resistance) ka level
+    chart = {"SB": {1: "EOS-1", 2: "EOS", 3: None, 4: "EOS", 5: None, 6: "EOS", 7: None, 8: "WTT-1", 9: "WTB"},
+             "RB": {1: "EOS", 2: "EOS+1", 3: "EOS-1", 4: "EOS+1", 5: "WTB+1", 6: "EOS+1", 7: None, 8: "WTT", 9: "WTB+1"},
+             "RT": {1: "EOR", 2: "WTT-1", 3: "EOR-1", 4: "EOR+1", 5: "EOR-1", 6: None, 7: "EOR-1", 8: "WTB", 9: "WTT-1"},
+             "ST": {1: "EOR+1", 2: None, 3: "EOR", 4: None, 5: "EOR", 6: None, 7: "EOR", 8: "WTB+1", 9: "WTT"}}
+
+    def resolve(tok, bottom):
+        if not tok:
+            return None
+        off, core = 0, tok
+        if tok.endswith("+1"):
+            off, core = 1, tok[:-2]
+        elif tok.endswith("-1"):
+            off, core = -1, tok[:-2]
+        base = sup if core == "EOS" else res if core == "EOR" else (sk if bottom else rk)
+        if base is None:
+            return None
+        k = float(base) + off * step
+        return k, (dp(k) if bottom else dc(k))
+
+    def build(key, bottom, tag):
+        r = resolve(chart[key].get(n), bottom)
+        if r is None:
+            return {"na": True, "note": tag, "tag": tag}
+        k, ent = r
+        if bottom:
+            sl = min(dp(k - step), ent - 0.3 * step)
+            tg = dc(res)
+            if tg <= ent + 0.5 * step:
+                tg = ent + 2 * step
+        else:
+            sl = max(dc(k + step), ent + 0.3 * step)
+            tg = dp(sup)
+            if tg >= ent - 0.5 * step:
+                tg = ent - 2 * step
+        risk = max(abs(ent - sl), 1e-9)
+        return {"ent": ent, "sl": sl, "tg": [tg], "rr": abs(tg - ent) / risk, "wait": abs(spot - ent), "note": tag, "tag": tag}
+
+    buy_safe, buy_risky = build("SB", True, "सेफ"), build("RB", True, "रिस्की")
+    sell_safe, sell_risky = build("ST", False, "सेफ"), build("RT", False, "रिस्की")
+    nm, ncol = COA_NAMES[n]
+    return {"BUY": dict(buy_safe, alt=buy_risky), "SELL": dict(sell_safe, alt=sell_risky), "_scn": (n, nm, ncol)}
+
+
 def coa_panel(df, spot, lv, wkr=None):
     """Option chain ke abhi ke data se: support/resistance ki state, 9 scenarios mein se kaun sa, 4 magical lines, checklist, risk."""
     sup, res = lv.get("demand"), lv.get("supply")
@@ -4992,6 +5110,10 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     if _iv:
         vm_txt = " · ".join(x for x in [vm_txt, f"IV max {fs(_iv['strike'])} ({_iv['iv']:.1f}%)"] if x)
     _lv_out = {}
+    try:
+        ana["scen"] = st.session_state.get("scen_plan_show")
+    except Exception:
+        pass
     _marks = zone_marks(ana, df, spot, levels_out=_lv_out)
     _tbl = build_table_body(df, spot, n, ana, show_summary, label, current_shift(), _marks, vm_txt)
     st.session_state["oc_levels"] = {"inst": inst_name, "exp": expiry_date,
@@ -7524,7 +7646,25 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
         _conf = confluence_plans(_all_plans, spot) if len(_all_plans) >= 2 else {}
         if _conf:
             _htmls[_PM[0]] = plan_box_html(_conf)
-        _show = next((k for k in (_PM[3], _PM[0], _PM[5], _PM[1]) if k in _htmls), None)
+        _coa_pl = None
+        try:                           # Chart of Accuracy scenario ke hisaab se BUY / SELL
+            _ocl = st.session_state.get("oc_levels") or {}
+            if _ocl.get("sup") is not None and _ocl.get("res") is not None:
+                _coa_pl = coa_scenario_plans(df, float(spot), float(_ocl["sup"]), float(_ocl["res"]))
+        except Exception as _e5:
+            _coa_pl = None
+            st.caption(f"COA plan nahi bana: {_e5}")
+        if _coa_pl:
+            _htmls["🧭 COA"] = plan_box_html(_coa_pl)
+        _show = next((k for k in ("🧭 COA", _PM[3], _PM[0], _PM[5], _PM[1]) if k in _htmls), None)
+        try:                           # option chain ke strike par entry / exit / target tag ke liye wahi plan
+            _by = {"🧭 COA": _coa_pl, _PM[1]: _all_plans.get("Price"), _PM[3]: _all_plans.get("PROB"), _PM[5]: _all_plans.get("GEX"), _PM[0]: _conf}
+            if _show and _by.get(_show):
+                st.session_state["scen_plan_show"] = _by[_show]
+            else:
+                st.session_state.pop("scen_plan_show", None)
+        except Exception:
+            pass
         if _show:
             _plan_box.markdown(_htmls[_show], unsafe_allow_html=True)
             _plan_new = True
