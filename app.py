@@ -2367,7 +2367,7 @@ def table_view(d, spot):
 def pdf_cell(text, value, strike, col, side, itm_bg, call):
     """PDF bhag 2.5 ka rang code. col = pdf_sr_side ka {"top", "max", "yellow"}; % search wale max ke mukable."""
     pct = value / col["max"] * 100 if col["max"] > 0 else 0.0
-    pb = "pb q75" if 75 < pct < 99.95 else "pb"        # 75% se upar (sabse bade ko chhod kar): alag gol badge
+    pb = "pb q100" if pct >= 99.95 else "pb q75" if pct > 75 else "pb"        # 100% aur 75%+ ke alag gol badge
     if col["max"] > 0 and float(strike) == col["top"]:
         bg, fg = {"Vol": ("#1d4ed8", "#ffffff"), "Put OI": ("#15803d", "#ffffff"), "Call OI": ("#f9a8d4", "#111111")}[side]
     elif col["yellow"] is not None and float(strike) == col["yellow"]:
@@ -2599,7 +2599,7 @@ TABLE_CSS = """
       .mxb{background:#166534;} .mxs{background:#991b1b;}
       .chip{display:inline-block;font-size:10px;font-weight:700;border-radius:10px;padding:1px 7px;margin:1px;}
       .cz{display:block;width:max-content;margin:2px auto 0 auto;font-size:10px;font-weight:800;border-radius:6px;padding:1px 6px;color:#fff;border:1px solid #fff;}
-      .cz.s{background:#be185d;} .cz.d{background:#0f766e;} .cz.w{background:#b45309;} .cz.l{background:#0891b2;} .pb.q75{background:#7c3aed !important;color:#fff !important;border:2px solid #fff !important;border-radius:999px !important;font-weight:800;padding:1px 9px !important;box-shadow:0 0 0 2px #7c3aed;} .cz.rm{background:#b91c1c;} .cz.sm{background:#15803d;} .cz.en{background:#2563eb;} .cz.ex{background:#dc2626;} .cz.tg{background:#16a34a;}
+      .cz.s{background:#be185d;} .cz.d{background:#0f766e;} .cz.w{background:#b45309;} .cz.l{background:#0891b2;} .pb.q75{background:#7c3aed !important;color:#fff !important;border:2px solid #fff !important;border-radius:999px !important;font-weight:800;padding:1px 9px !important;box-shadow:0 0 0 2px #7c3aed;} .pb.q100{background:#111827 !important;color:#fde047 !important;border:2px solid #fde047 !important;border-radius:999px !important;font-weight:900;font-size:10px;padding:1px 9px !important;box-shadow:0 0 0 2px #111827;} .cz.rm{background:#b91c1c;} .cz.sm{background:#15803d;} .cz.en{background:#2563eb;} .cz.ex{background:#dc2626;} .cz.tg{background:#16a34a;}
       .chip.r{background:#ef4444;color:#fff;} .chip.s{background:#22c55e;color:#fff;} .chip.m{background:#8b5cf6;color:#fff;} .chip.l{background:#0891b2;color:#fff;} .chip.rv{background:#9f1239;color:#fff;} .chip.sv{background:#4d7c0f;color:#fff;}
     </style>"""
 
@@ -4575,7 +4575,7 @@ def zone_marks(ana, df, spot, levels_out=None):
     sr_tag = {}
     if pdf_sr_on:
         st.caption(f"📘 LTP Calculator tareeka · Imaginary Line = CMP {float(spot):,.2f} · "
-                   "🟦 sabse zyada Volume · 🟩 Put max OI · 🩷 Call max OI · 🟨 doosra (75%+) · 🟣 gol % = 75% se upar · gehra gulabi / hara = ITM")
+                   "🟦 sabse zyada Volume · 🟩 Put max OI · 🩷 Call max OI · 🟨 doosra (75%+) · ⚫ gol % = 100% · 🟣 gol % = 75% se upar · gehra gulabi / hara = ITM")
 
     def numbered(entries, letter, word, bg, extra_zone1, target):
         z1 = [e for e in entries if e[3]]
