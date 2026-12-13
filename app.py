@@ -2852,12 +2852,16 @@ BLEED_JS = r"""
 
 
 OI3D_SHELL = """<div id="o3" style="position:relative;width:100%;height:__H__px;background:#0b1220;border-radius:14px;overflow:hidden;touch-action:none">
+<style>body{margin:0}#o3:fullscreen{height:100vh!important;border-radius:0!important}#o3:-webkit-full-screen{height:100vh!important;border-radius:0!important}</style>
 <div id="o3bar" style="position:absolute;top:6px;left:6px;z-index:5;display:flex;gap:6px;font-family:Arial">
 <button id="o3oi" style="background:#fde047;color:#111827;border:0;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">OI</button>
 <button id="o3vol" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">Volume</button>
 <button id="o3chg" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">OI Chg</button>
-<button id="o3rst" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">↺</button></div>
+<button id="o3atm" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">ATM ±5</button>
+<button id="o3rst" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">↺</button>
+<button id="o3fs" style="background:#15803d;color:#fff;border:0;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">⛶ Full</button></div>
 <div id="o3info" style="position:absolute;bottom:6px;left:8px;right:8px;z-index:5;color:#cbd5e1;font:11px Arial;pointer-events:none"></div>
+<div id="o3tip" style="display:none;position:absolute;top:40px;right:8px;z-index:6;background:rgba(15,23,42,.95);color:#f1f5f9;border:1px solid #fde047;border-radius:10px;padding:8px 10px;font:12px/1.55 Arial;min-width:150px"></div>
 <canvas id="o3c" style="width:100%;height:100%;display:block"></canvas></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -2927,67 +2931,205 @@ window.__cid = 'oi3d';
     }
     hero.rotation.y = th;
   }
-  var th = 0.7, ph = 0.95, rad = 46, tgt = {th: 0.7, ph: 0.95, rad: 46};
-  function place(){ cam.position.set(rad * Math.sin(ph) * Math.sin(th), rad * Math.cos(ph), rad * Math.sin(ph) * Math.cos(th)); cam.lookAt(0, 4, 0); }
+  var th = 0.45, ph = 1.08, rad = 60, tgt = {th: 0.45, ph: 1.08, zoom: 1};
+  var ext = {x: 24, y: 31, z0: -4, z1: 6}, zoom = 1;
+  var probe = new THREE.PerspectiveCamera(45, W / H, 0.1, 500), pv = new THREE.Vector3();
+  function orbit(c, r){ c.position.set(r * Math.sin(ph) * Math.sin(th), 11 + r * Math.cos(ph), r * Math.sin(ph) * Math.cos(th)); c.lookAt(0, 11, 0); c.updateMatrixWorld(); }
+  function fitRad(){
+    var lo = 10, hi = 300;
+    for (var it = 0; it < 18; it++){
+      var mid = (lo + hi) / 2, ok = true; orbit(probe, mid);
+      for (var q = 0; q < 8 && ok; q++){
+        pv.set(q & 1 ? ext.x : -ext.x, q & 2 ? ext.y : 0, q & 4 ? ext.z1 : ext.z0).project(probe);
+        if (Math.abs(pv.x) > 0.95 || pv.y > 0.8 || pv.y < -0.8 || pv.z > 1) ok = false;
+      }
+      if (ok) hi = mid; else lo = mid;
+    }
+    return hi;
+  }
+  function place(){ orbit(cam, rad); }
   function label(txt, col){ var c = document.createElement('canvas'); c.width = 128; c.height = 48; var g = c.getContext('2d');
     g.fillStyle = col || '#e5e7eb'; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 64, 34);
     var t = new THREE.CanvasTexture(c); var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true})); sp.scale.set(5, 1.9, 1); return sp; }
   function box(x, z, h, col){ var m = new THREE.Mesh(new THREE.BoxGeometry(1.5, Math.max(h, 0.05), 1.5),
       new THREE.MeshPhongMaterial({color: col, shininess: 70})); m.position.set(x, Math.max(h, 0.05) / 2, z); return m; }
+  var picks = [], fresh = [], near = window.innerWidth < 600, sel = null;
+  function xAt(S, x0, span, k){
+    var n = S.length;
+    if (k <= S[0]) return x0;
+    for (var i = 1; i < n; i++) if (k <= S[i]) return x0 + (i - 1 + (k - S[i-1]) / (S[i] - S[i-1])) * span;
+    return x0 + (n - 1) * span;
+  }
+  function wide(txt, col){ var c = document.createElement('canvas'); c.width = 320; c.height = 48; var g = c.getContext('2d');
+    g.fillStyle = col; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 160, 34);
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthTest: false})); sp.scale.set(12, 1.8, 1); return sp; }
   function build(){
     if (!data) return;
     while (grp.children.length) { var o = grp.children.pop(); if (o.geometry) o.geometry.dispose(); }
-    var S = data.strikes, n = S.length, step = n > 1 ? (S[n-1] - S[0]) / (n - 1) : 50, span = 2.2;
-    var cS = null, pS = null, c, p;
-    if (mode === 'chg') { cS = data.cchg || data.coi.map(function(){ return 0; }); pS = data.pchg || data.poi.map(function(){ return 0; });
-      c = cS.map(Math.abs); p = pS.map(Math.abs); }
-    else { c = mode === 'oi' ? data.coi : data.cvol; p = mode === 'oi' ? data.poi : data.pvol; }
-    var mx = Math.max.apply(null, c.concat(p).concat([1])), sc = 22 / mx;
-    var x0 = -(n - 1) * span / 2, all = [];
+    picks = []; fresh = [];
+    var full = data.strikes, a0 = 0, a1 = full.length;
+    if (near) { var at = 0; full.forEach(function(k, i){ if (Math.abs(k - data.spot) < Math.abs(full[at] - data.spot)) at = i; });
+      a0 = Math.max(0, at - 5); a1 = Math.min(full.length, at + 6); }
+    var S = full.slice(a0, a1), n = S.length, span = 2.6;
+    function cut(a){ return (a || full.map(function(){ return 0; })).slice(a0, a1); }
+    var cc = cut(data.cchg), pc = cut(data.pchg), c, p;
+    if (mode === 'chg') { c = cc.map(Math.abs); p = pc.map(Math.abs); }
+    else { c = cut(mode === 'oi' ? data.coi : data.cvol); p = cut(mode === 'oi' ? data.poi : data.pvol); }
+    var tall = c.concat(p);
+    if (mode === 'oi') tall = tall.concat(c.map(function(v, i){ return v + Math.max(-cc[i], 0); }), p.map(function(v, i){ return v + Math.max(-pc[i], 0); }));
+    var mx = Math.max.apply(null, tall.concat([1])), sc = 20 / mx;
+    var x0 = -(n - 1) * span / 2, all = [], hc = [], hp = [];
     var floor = new THREE.Mesh(new THREE.BoxGeometry(n * span + 2, 0.3, 7), new THREE.MeshPhongMaterial({color: 0x1e293b})); floor.position.set(0, -0.15, 0); grp.add(floor);
+    function khamba(i, x, z, val, chg, col, naya, side){
+      var h = val * sc, up = mode === 'oi' ? Math.min(Math.max(chg, 0), val) * sc : 0, down = mode === 'oi' ? Math.max(-chg, 0) * sc : 0;
+      var base = box(x, z, h - up, col); base.userData = {i: a0 + i, side: side}; grp.add(base); picks.push(base);
+      if (up > 0.05) {                                   // aaj juda hua OI: chamakta hissa
+        var t = new THREE.Mesh(new THREE.BoxGeometry(1.56, up, 1.56), new THREE.MeshPhongMaterial({color: naya, emissive: naya, emissiveIntensity: 0.45}));
+        t.position.set(x, h - up / 2, z); t.userData = {i: a0 + i, side: side}; grp.add(t); picks.push(t); fresh.push(t);
+      }
+      if (down > 0.05) {                                 // ghata hua OI: khali frame
+        var eg = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.5, down, 1.5));
+        var fr = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({color: naya})); fr.position.set(x, h + down / 2, z); grp.add(fr);
+      }
+      return h + down;
+    }
     for (var i = 0; i < n; i++){
       var x = x0 + i * span, k = S[i];
       var isS = data.sup != null && Math.abs(k - data.sup) < 1e-6, isR = data.res != null && Math.abs(k - data.res) < 1e-6;
-      var cneg = cS && cS[i] < 0, pneg = pS && pS[i] < 0;
-      var cb = box(x, -1.4, c[i] * sc, cneg ? 0x7f1d1d : isR ? 0xfacc15 : 0xef4444), pb = box(x, 1.4, p[i] * sc, pneg ? 0x14532d : isS ? 0xfacc15 : 0x22c55e);
-      grp.add(cb); grp.add(pb);
-      all.push({x: x, z: -1.4, h: c[i] * sc, side: 'C'}); all.push({x: x, z: 1.4, h: p[i] * sc, side: 'P'});
-      if (i % 2 === 0 || n < 12){ var lb = label(String(Math.round(k)), isS ? '#86efac' : isR ? '#fca5a5' : '#cbd5e1'); lb.position.set(x, 0.2, 4.6); grp.add(lb); }
+      var cneg = mode === 'chg' && cc[i] < 0, pneg = mode === 'chg' && pc[i] < 0;
+      hc.push(khamba(i, x, -1.4, c[i], cc[i], cneg ? 0x7f1d1d : isR ? 0xfacc15 : 0xef4444, isR ? 0xfef9c3 : 0xfca5a5, 'C'));
+      hp.push(khamba(i, x, 1.4, p[i], pc[i], pneg ? 0x14532d : isS ? 0xfacc15 : 0x22c55e, isS ? 0xfef9c3 : 0xbbf7d0, 'P'));
+      all.push({x: x, z: -1.4, h: c[i] * sc, top: hc[i]}); all.push({x: x, z: 1.4, h: p[i] * sc, top: hp[i]});
+      var lb = label(String(Math.round(k)), isS ? '#86efac' : isR ? '#fca5a5' : '#cbd5e1'); lb.position.set(x, 0.2, i % 2 ? 6.6 : 4.6); grp.add(lb);
     }
     all.sort(function(a, b){ return b.h - a.h; });
     var top3 = all.slice(0, 3).filter(function(r){ return r.h > 0.05; }), rc = ['#fde047', '#e5e7eb', '#fdba74'];
     top3.forEach(function(r, q){
-      var bd = label(String(q + 1), rc[q]); bd.position.set(r.x, r.h + 6.4, r.z); bd.scale.set(4.2, 1.6, 1); grp.add(bd);
+      var bd = label(String(q + 1), rc[q]); bd.position.set(r.x, r.top + 5.6, r.z); bd.scale.set(4.2, 1.6, 1); grp.add(bd);
     });
     heroRanks(top3);
-    var sx = x0 + (data.spot - S[0]) / step * span;
+    var sx = xAt(S, x0, span, data.spot);
     var sl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 8), new THREE.MeshBasicMaterial({color: 0xfb923c})); sl.position.set(sx, 0.2, 0); grp.add(sl);
     var sw = new THREE.Mesh(new THREE.BoxGeometry(0.1, 25, 0.1), new THREE.MeshBasicMaterial({color: 0xfb923c, transparent: true, opacity: 0.35})); sw.position.set(sx, 12.5, 0); grp.add(sw);
-    var st = label('SPOT ' + Math.round(data.spot), '#fdba74'); st.position.set(sx, 26.5, 0); st.scale.set(8, 3, 1); grp.add(st);
-    document.getElementById('o3info').textContent = (mode === 'oi' ? 'Open Interest' : mode === 'chg' ? 'OI badlav (gehra = OI ghata)' : 'Volume') + ' · laal = Call · hara = Put · peela = Resistance/Support · ungli se ghumayein, do ungli se zoom';
+    var st = label('SPOT ' + Math.round(data.spot), '#fdba74'); st.position.set(sx, 29, 0); st.scale.set(8, 3, 1); grp.add(st);
+    // floor par level lines
+    var bahar = [], lane = 0;
+    (data.lv || []).forEach(function(L){
+      var nm = L[0] + ' ' + Math.round(L[1]);
+      if (L[1] < S[0] || L[1] > S[n-1]) { bahar.push(nm); return; }
+      var lx = xAt(S, x0, span, L[1]), z = 8.8 + lane * 1.9; lane++;
+      var ln = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, z + 3.5), new THREE.MeshBasicMaterial({color: new THREE.Color(L[2])})); ln.position.set(lx, 0.25, (z - 3.5) / 2); grp.add(ln);
+      var tx = wide(nm, L[2]); tx.position.set(lx, 0.3, z); grp.add(tx);
+    });
+    // WTT / WTB teer: peele khambe se doosre 75%+ wale khambe tak
+    (data.wt || []).forEach(function(w){
+      var z = w.side === 'res' ? -1.4 : 1.4, H_ = w.side === 'res' ? hc : hp;
+      var i1 = S.indexOf(w.k), i2 = S.indexOf(w.y);
+      var x1 = xAt(S, x0, span, w.k), x2 = xAt(S, x0, span, w.y);
+      if (Math.abs(x2 - x1) < 0.1) return;
+      var y1 = (i1 >= 0 ? H_[i1] : 10) + 1, y2 = (i2 >= 0 ? H_[i2] : 10) + 1, peak = Math.min(Math.max(y1, y2) + 6, 27);
+      var cur = new THREE.QuadraticBezierCurve3(new THREE.Vector3(x1, y1, z), new THREE.Vector3((x1 + x2) / 2, peak, z), new THREE.Vector3(x2, y2, z));
+      var col = w.dir === 'WTT' ? 0x38bdf8 : 0xe879f9, mt = new THREE.MeshBasicMaterial({color: col});
+      grp.add(new THREE.Mesh(new THREE.TubeGeometry(cur, 30, 0.18, 6, false), mt));
+      var cone = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.6, 12), mt); cone.position.copy(cur.getPoint(0.97));
+      cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), cur.getTangent(0.99).normalize()); grp.add(cone);
+      var t = wide(w.dir + ' ' + Math.round(w.pct) + '% → ' + Math.round(w.y), w.dir === 'WTT' ? '#7dd3fc' : '#f0abfc');
+      var mid = cur.getPoint(0.5); t.position.set(mid.x, mid.y + 1.4, z); grp.add(t);
+    });
+    ext = {x: (n - 1) * span / 2 + 2.2, y: 31, z0: -4, z1: lane ? 8.8 + (lane - 1) * 1.9 + 0.5 : 7};
+    document.getElementById('o3info').textContent = (mode === 'oi' ? 'OI · chamakta = aaj juda, khali frame = ghata' : mode === 'chg' ? 'OI badlav (gehra = OI ghata)' : 'Volume') + ' · laal = Call · hara = Put · khamba dabayein' + (bahar.length ? ' · range se bahar: ' + bahar.join(', ') : '');
+    document.getElementById('o3atm').textContent = near ? 'Sab strike' : 'ATM ±5';
+    tip();
   }
+  function num(v){ var a = Math.abs(v); return a >= 1e7 ? (v / 1e7).toFixed(2) + 'Cr' : a >= 1e5 ? (v / 1e5).toFixed(2) + 'L' : String(Math.round(v)); }
+  function tip(){
+    var el = document.getElementById('o3tip');
+    if (!sel || !data) { el.style.display = 'none'; return; }
+    var i = data.strikes.indexOf(sel.k); if (i < 0) { el.style.display = 'none'; return; }
+    var C = sel.side === 'C', v = function(a, b){ return ((C ? data[a] : data[b]) || [])[i] || 0; };
+    var chg = v('cchg', 'pchg'), iv = v('civ', 'piv');
+    el.innerHTML = '<b style="color:' + (C ? '#fca5a5' : '#86efac') + '">' + Math.round(sel.k) + ' ' + (C ? 'CALL' : 'PUT') + '</b><br>LTP <b>' + v('cltp', 'pltp').toFixed(2) + '</b><br>OI <b>' + num(v('coi', 'poi')) +
+      '</b><br>OI Chg <b>' + (chg > 0 ? '+' : '') + num(chg) + '</b><br>Volume <b>' + num(v('cvol', 'pvol')) + '</b><br>IV <b>' + (iv ? iv.toFixed(1) + '%' : '-') +
+      '</b><br>PCR <b>' + (data.coi[i] > 0 ? (data.poi[i] / data.coi[i]).toFixed(2) : '-') + '</b>';
+    el.style.display = 'block';
+  }
+  var ray = new THREE.Raycaster(), down = null;
+  function tap(e){
+    var r = cv.getBoundingClientRect();
+    ray.setFromCamera({x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1}, cam);
+    var hit = ray.intersectObjects(picks)[0];
+    sel = hit ? {k: data.strikes[hit.object.userData.i], side: hit.object.userData.side} : null; tip();
+  }
+  document.getElementById('o3atm').onclick = function(){ near = !near; tgt.zoom = 1; build(); };
   var drag = null, pin = null;
-  cv.addEventListener('pointerdown', function(e){ cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY}; });
+  cv.addEventListener('pointerdown', function(e){ cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY}; down = e.isPrimary ? {x: e.clientX, y: e.clientY} : null; });
   cv.addEventListener('pointermove', function(e){ if (!drag) return; tgt.th -= (e.clientX - drag.x) * 0.008; tgt.ph = Math.min(1.45, Math.max(0.25, tgt.ph - (e.clientY - drag.y) * 0.006)); drag = {x: e.clientX, y: e.clientY}; });
-  cv.addEventListener('pointerup', function(){ drag = null; }); cv.addEventListener('pointercancel', function(){ drag = null; });
-  cv.addEventListener('wheel', function(e){ e.preventDefault(); tgt.rad = Math.min(90, Math.max(18, tgt.rad + e.deltaY * 0.05)); }, {passive: false});
+  cv.addEventListener('pointerup', function(e){ drag = null; if (down && data && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8) tap(e); down = null; }); cv.addEventListener('pointercancel', function(){ drag = null; });
+  cv.addEventListener('wheel', function(e){ e.preventDefault(); tgt.zoom = Math.min(1.8, Math.max(0.4, tgt.zoom + e.deltaY * 0.001)); }, {passive: false});
   cv.addEventListener('touchmove', function(e){ if (e.touches.length === 2){ var d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-    if (pin) tgt.rad = Math.min(90, Math.max(18, tgt.rad - (d - pin) * 0.12)); pin = d; drag = null; } }, {passive: true});
+    if (pin) tgt.zoom = Math.min(1.8, Math.max(0.4, tgt.zoom - (d - pin) * 0.003)); pin = d; drag = null; down = null; } }, {passive: true});
   cv.addEventListener('touchend', function(){ pin = null; });
   var MB = {o3oi: 'oi', o3vol: 'vol', o3chg: 'chg'};
   function mb(id, m){ document.getElementById(id).onclick = function(){ mode = m;
     Object.keys(MB).forEach(function(k){ document.getElementById(k).style.cssText += MB[k] === m ? ';background:#fde047;color:#111827' : ';background:#1f2937;color:#fde047'; });
     build(); }; }
   mb('o3oi', 'oi'); mb('o3vol', 'vol'); mb('o3chg', 'chg');
-  document.getElementById('o3rst').onclick = function(){ tgt = {th: 0.7, ph: 0.95, rad: 46}; };
+  document.getElementById('o3rst').onclick = function(){ tgt = {th: 0.45, ph: 1.08, zoom: 1}; sel = null; tip(); };
+  var fsb = document.getElementById('o3fs');
+  function isFS(){ return document.fullscreenElement || document.webkitFullscreenElement; }
+  function noFS(){ document.getElementById('o3info').textContent = 'Is browser mein Full Screen support nahi. Sidebar ka Focus mode use karein.'; }
+  fsb.onclick = function(){
+    try {
+      if (isFS()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+      var pr = (host.requestFullscreen || host.webkitRequestFullscreen).call(host);
+      if (pr && pr.catch) pr.catch(noFS);
+    } catch(e) { noFS(); }
+  };
+  function fsUpd(){ fsb.textContent = isFS() ? '✖ Exit' : '⛶ Full'; tgt.zoom = 1; }
+  document.addEventListener('fullscreenchange', fsUpd);
+  document.addEventListener('webkitfullscreenchange', fsUpd);
   window.__update = function(p){ if (!p || p.v === lastV) return; lastV = p.v; data = p; build(); };
-  function loop(){ th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; rad += (tgt.rad - rad) * 0.15; stepHero(performance.now() / 1000); place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
+  function loop(){ var nw = host.clientWidth, nh = host.clientHeight; if (nw && nh && (nw !== W || nh !== H)) { W = nw; H = nh; renderer.setSize(W, H, false); cam.aspect = probe.aspect = W / H; cam.updateProjectionMatrix(); probe.updateProjectionMatrix(); } th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; zoom += (tgt.zoom - zoom) * 0.15; rad += (fitRad() * zoom - rad) * 0.15; fresh.forEach(function(m){ m.material.emissiveIntensity = 0.35 + 0.3 * Math.sin(performance.now() / 260); }); stepHero(performance.now() / 1000); place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
   place(); loop();
 })();
 </script>"""
 
 
-def render_oi3d(df, spot):
+def oi3d_levels(df, spot, expiry):
+    """3D floor ki level lines: [naam, strike, rang]. Max Pain poori chain se, Wall / Flip wahi jo GEX view mein hain."""
+    out = []
+    try:
+        k = df["Strike"].astype(float).values
+        c_oi, p_oi = df["Call OI"].astype(float).values, df["Put OI"].astype(float).values
+        pain = [(np.maximum(s - k, 0) * c_oi).sum() + (np.maximum(k - s, 0) * p_oi).sum() for s in k]
+        out.append(["Max Pain", float(k[int(np.argmin(pain))]), "#38bdf8"])
+    except Exception:
+        pass
+    try:
+        info = gex_map(df, spot, expiry)[2] if expiry else {}
+        for name, key, col in (("Call Wall", "cw", "#f87171"), ("Put Wall", "pw", "#4ade80")):
+            if info.get(key):
+                out.append([name, float(info[key][0]), col])
+        if info.get("flip") is not None:
+            out.append(["G-Flip", float(info["flip"]), "#c084fc"])
+    except Exception:
+        pass
+    return out
+
+
+def oi3d_arrows():
+    """WTT / WTB teer: LTP Calculator tareeka wale level (k) se doosre 75%+ strike (y) tak."""
+    p = st.session_state.get("pdf_sr") or {}
+    out = []
+    for key, side in (("supply", "res"), ("demand", "sup")):
+        r = p.get(key)
+        if r and r.get("status") in ("T", "B") and r.get("y") is not None:
+            out.append({"side": side, "k": float(r["k"]), "y": float(r["y"]), "pct": float(r["ypct"]),
+                        "dir": "WTT" if r["status"] == "T" else "WTB"})
+    return out
+
+
+def render_oi3d(df, spot, expiry=None):
     """Live 3D khambe: har strike par Call (laal) aur Put (hara) ka OI / Volume. Shell ek hi baar banta hai, data JS se push hota hai (camera nahi hilta)."""
     try:
         d = table_view(df, spot)
@@ -2998,7 +3140,11 @@ def render_oi3d(df, spot):
                "cchg": [float(x) for x in (d["Call OI Chg"] if "Call OI Chg" in d.columns else [0] * len(d))],
                "pchg": [float(x) for x in (d["Put OI Chg"] if "Put OI Chg" in d.columns else [0] * len(d))],
                "spot": float(spot), "sup": lv.get("sup"), "res": lv.get("res")}
-        components.html(OI3D_SHELL.replace("__H__", "380"), height=390)
+        for key, col in (("cltp", "Call LTP"), ("pltp", "Put LTP"), ("civ", "Call IV"), ("piv", "Put IV")):
+            vals = d[col] if col in d.columns else [0] * len(d)
+            pay[key] = [iv_pct(v) if "IV" in col else float(v or 0) for v in vals]
+        pay["lv"], pay["wt"] = oi3d_levels(df, spot, expiry), oi3d_arrows()
+        components.html(OI3D_SHELL.replace("__H__", "440"), height=450)
         components.html(push_html("oi3d", pay), height=0)
     except Exception as _e:
         st.caption(f"3D khambe nahi bane: {_e}")
@@ -5704,7 +5850,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     components.html(push_html("table", {"html": _tbl, 
                                         "wall": st.session_state.get("coa_badge", "")}), height=0)
     if oi3d_on:
-        render_oi3d(df, spot)
+        render_oi3d(df, spot, expiry_date)
     try:
         if _coa and SHOW_COA_BOX:      # COA box chhupa hai; scenario ka hisaab / rules aur upar ka badge chalte rahenge
             st.markdown("<div style='height:640px;overflow-y:auto;overflow-x:hidden'>" + _coa.replace("\n", " ") + "</div>", unsafe_allow_html=True)
