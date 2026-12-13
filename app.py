@@ -4504,14 +4504,13 @@ def pg_chart_zones(step):
 def pdf_sr_tag(r):
     """Support / Resistance wali strike par: [Vol/OI], aur level mazboot ho to Strong.
     WTT / WTB yahan nahi; wo pdf_move_tags se peele box wali strike par dikhta hai."""
-    if r["status"] == "S":
-        return f" [{r['basis']}] · Strong" + (f" (✖{'WTB' if r.get('vanish') == 'B' else 'WTT'})" if r.get("vanish") else "")
-    return f" [{r['basis']}]"
+    return ""      # [Vol] / [OI] aur "· Strong" ab strike par nahi dikhte
 
 
 def pdf_move_tags(pdf):
     """{peele box wali strike: [tag]} : WTT / WTB aur dusre sabse bade ka %."""
     out = {}
+    return out     # "रेजिस्टेंस ⬇ WTB 83%" wali patti ab strike ke neeche nahi dikhti
     for side, word, cls in (("supply", "रेजिस्टेंस", "rm"), ("demand", "सपोर्ट", "sm")):
         r = (pdf or {}).get(side)
         if not r or r["status"] == "S" or r.get("y") is None:
