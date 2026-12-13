@@ -475,7 +475,7 @@ NEAR_K = 10  # Zone 1 (Support/Resistance) spot ke sabse paas ke itne strikes me
 SHIFT_FRAC = 0.4      # zone pressure se kitna khisak sakta hai (chaudai ka 40%). 0 = band, 0.5 = zyada
 
 
-def analyze(df, spot, zone_pts=0.0, prev=None):
+def analyze(df, spot, zone_pts=0.0, prev=None, day_hi=None, day_lo=None):
     d = df.sort_values("Strike").reset_index(drop=True).copy()
     diffs = np.diff(d["Strike"].astype(float).values)
     diffs = diffs[diffs > 0]
@@ -517,6 +517,22 @@ def analyze(df, spot, zone_pts=0.0, prev=None):
         z["dist"] = (z["low"] - spot) if side == "supply" else (spot - z["high"])  # spot se kitne points door
         return z
 
+    # Aaj ke high/low ka niyam (day_hi, day_lo diye hon tabhi):
+    #   Resistance (call): spot ke upar ka pehla strike hamesha ginte. Usse upar ka strike tabhi jab aaj ka high use kam se kam 1 point paar kar chuka ho.
+    #   Support (put): spot ke neeche ka pehla strike hamesha ginte. Usse neeche ka strike tabhi jab aaj ka low use kam se kam 1 point paar kar chuka ho.
+    _gate = None
+    try:
+        if day_hi is not None and day_lo is not None:
+            _h, _l = float(day_hi), float(day_lo)
+            if 0.9 * spot <= _l <= _h <= 1.1 * spot:            # kisi doosre instrument ke purane high/low se bachav
+                _ks = d["Strike"].astype(float)
+                _up, _dn = _ks[_ks >= spot], _ks[_ks <= spot]
+                if len(_up) and len(_dn):
+                    _gate = {"supply": (float(_up.min()), max(_h, float(spot))),     # live spot candle ke high se aage nikal jaye to use bhi gino
+                             "demand": (float(_dn.max()), min(_l, float(spot)))}
+    except Exception as _hx:
+        _dbg("analyze_gate", _hx)
+
     zone_sets = {"vol": {"supply": [], "demand": []}, "oi": {"supply": [], "demand": []}}
     second_store = {}
     for basis in ("vol", "oi"):
@@ -524,6 +540,13 @@ def analyze(df, spot, zone_pts=0.0, prev=None):
             col = ("Call " if side == "supply" else "Put ") + ("Vol" if basis == "vol" else "OI")
             pool = d[d["Strike"] >= spot - step] if side == "supply" else d[d["Strike"] <= spot + step]   # ek step ka buffer: spot ke chhote hilne par zone gayab nahi hota
             pool = pool[pool[col] > 0]
+            if _gate:                                                # naya niyam: sirf wahi strike jahan tak aaj ka high/low ja chuka hai
+                _s0, _ext = _gate[side]
+                _kk = pool["Strike"].astype(float)
+                if side == "supply":
+                    pool = pool[(_kk == _s0) | ((_kk > _s0) & (_kk < _ext))]
+                else:
+                    pool = pool[(_kk == _s0) | ((_kk < _s0) & (_kk > _ext))]
             if pool.empty:
                 continue
             atm_k = float(d.loc[(d["Strike"] - spot).abs().idxmin(), "Strike"])   # ATM strike (spot ke sabse paas)
@@ -1834,7 +1857,9 @@ def background_step(reg):
     df, spot = fetch_option_chain(inst_key, expiry_date)
     if df.empty or not spot:
         return f"🔴 option chain nahi mila ({tag}). Token / expiry check karein."
-    ana = analyze(df, spot, zone_pts, None)
+    _ct = c[c["time"].dt.date == now.date()]
+    ana = analyze(df, spot, zone_pts, None,
+                  float(_ct["high"].max()) if not _ct.empty else None, float(_ct["low"].min()) if not _ct.empty else None)
     ana["vi"] = volume_iv_levels(df, spot, vi_mode.startswith("IV"))
     c5 = day_5m_candles(c, src)
     combo = build_combo(df, spot, ana, n_strikes, c5, hist=reg["hist"])
@@ -4503,19 +4528,19 @@ def zone_marks(ana, df, spot, levels_out=None):
 
 # ---------------- COA 1.0: 9 scenario + 4 Magical Lines + Golden Rules + Risk (LTP Calculator playbook) ----------------
 COA_TILT = 50      # dusre strike par itna % ho to dabav (WTT/WTB) maano; 75%+ = shift pakka
-COA_NAMES = {1: ("Range-Bound / Sideways", "#475569"), 2: ("Bearish Pressure", "#b45309"), 3: ("Bullish Pressure", "#0369a1"),
-             4: ("Bearish Pressure", "#b45309"), 5: ("Bullish Pressure", "#0369a1"), 6: ("Strong Bullish (Run-Up)", "#15803d"),
-             7: ("Strong Bearish (Bloodbath)", "#b91c1c"), 8: ("High Volatility / Expansion", "#7c3aed"), 9: ("Squeeze / Tight Range", "#475569")}
+COA_NAMES = {1: ("Range-Bound / Sideways", "#475569"), 2: ("Bullish Pressure", "#0369a1"), 3: ("Bearish Pressure", "#b45309"),
+             4: ("Bullish Pressure", "#0369a1"), 5: ("Bearish Pressure", "#b45309"), 6: ("Strong Bullish (Run-Up)", "#15803d"),
+             7: ("Strong Bearish (Bloodbath)", "#b91c1c"), 8: ("Squeeze / Tight Range", "#475569"), 9: ("High Volatility / Expansion", "#7c3aed")}
 COA_PLAN = {1: "Dono taraf safe reversal: Bottom (EOS) se Call (CE), Top (EOR) se Put (PE).",
-            2: "Top se Put (PE) best: EOR par Put. Bottom par Call lena risky.",
-            3: "Bottom se Call (CE) best: EOS par Call. Resistance par Put risky jab tak 75% se kam na ho.",
-            4: "Top se Put (PE) best: EOR par Put. Support ke EOS par Call avoid (khaas kar 75%+ WTB par).",
-            5: "Bottom se Call (CE) best: EOS par Call. Top par Put risky.",
+            2: "Bottom se Call (CE) best: EOS par Call. Resistance par Put risky jab tak 75% se kam na ho.",
+            3: "Top se Put (PE) best: EOR par Put. Bottom par Call lena risky.",
+            4: "Bottom se Call (CE) best: EOS par Call. Top par Put risky.",
+            5: "Top se Put (PE) best: EOR par Put. Support ke EOS par Call avoid (khaas kar 75%+ WTB par).",
             6: "Sirf Dips par Call (CE): EOS se. Put (PE) bilkul na lein.",
             7: "Sirf Rise par Put (PE): EOR se. Call (CE) bilkul na lein.",
-            8: "Extremes ka wait: sirf EOR+1 se Put aur EOS-1 se Call (ya trade avoid).",
-            9: "Chhoti range: sirf EOR se Put aur EOS se Call, ya breakout ka wait."}
-COA_TABLE = {("S", "S"): 1, ("S", "B"): 2, ("S", "T"): 3, ("B", "S"): 4, ("T", "S"): 5, ("T", "T"): 6, ("B", "B"): 7, ("B", "T"): 8, ("T", "B"): 9}
+            8: "Chhoti range: sirf EOR se Put aur EOS se Call, ya breakout ka wait.",
+            9: "Extremes ka wait: sirf EOR+1 se Put aur EOS-1 se Call (ya trade avoid)."}
+COA_TABLE = {("S", "S"): 1, ("S", "T"): 2, ("S", "B"): 3, ("T", "S"): 4, ("B", "S"): 5, ("T", "T"): 6, ("B", "B"): 7, ("T", "B"): 8, ("B", "T"): 9}   # Chart of Accuracy: WTT = dusra strike UPAR, WTB = dusra strike NEECHE
 # (support state, resistance state): S = Strong, T = WTT (upar ki taraf), B = WTB (neeche ki taraf)
 
 
@@ -4791,7 +4816,7 @@ def coa_panel(df, spot, lv, wkr=None):
              ("EOS-1", EOS1, f"{fs(sup - step)} ka diversion. WTB hone par yahin se strong bounce (Call)")]
     nxt_up = div_p(sup + step) if ltp(sup + step, "Put LTP") > 0 else EOS + step       # Call trade ka pehla target
     nxt_dn = div_c(res - step) if ltp(res - step, "Call LTP") > 0 else EOR - step      # Put trade ka pehla target
-    ent = {1: ("C", "P"), 2: ("P",), 3: ("C",), 4: ("P",), 5: ("C",), 6: ("C",), 7: ("P",), 8: ("P8", "C8"), 9: ("C", "P")}[n]
+    ent = {1: ("C", "P"), 2: ("C",), 3: ("P",), 4: ("C",), 5: ("P",), 6: ("C",), 7: ("P",), 8: ("C", "P"), 9: ("P8", "C8")}[n]
     trades = []
     for e_ in ent:
         if e_ == "C":
@@ -8689,7 +8714,8 @@ def render_page():
                 st.success(f"🟢 LIVE · {msg}")
             else:
                 st.warning(f"🟡 Jaanch ho rahi hai · {msg}")
-        ana = analyze(df, spot, zone_pts, prev_z)
+        ana = analyze(df, spot, zone_pts, prev_z,
+                      None if is_past else st.session_state.get("day_hi"), None if is_past else st.session_state.get("day_lo"))
         ana = liquidity_extras(df, spot, ana, None if is_past else veer_book(df, float(spot)),
                                None if is_past else st.session_state.get("day_hi"), None if is_past else st.session_state.get("day_lo"))
         ana["vi"] = volume_iv_levels(df, spot, vi_mode.startswith("IV")) if show_vi else None
