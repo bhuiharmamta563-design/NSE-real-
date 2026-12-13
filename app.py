@@ -250,6 +250,15 @@ STATIC_3D_CSS = """
     .v3d td,.v3d th{background:#fff;box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset 0 -2px 0 rgba(0,0,0,.12),0 2px 3px rgba(0,0,0,.15);}
     .v3d th{background:#ffedd5;}
     .v3d tr>*:first-child{border-radius:8px 0 0 8px;} .v3d tr>*:last-child{border-radius:0 8px 8px 0;}
+    [data-testid="stMarkdownContainer"] > div[style*="border-radius"],[data-testid="stMarkdownContainer"] > div > div[style*="border-radius"]{
+        box-shadow:inset 0 2px 0 rgba(255,255,255,.55),inset 0 -3px 0 rgba(0,0,0,.12),0 4px 0 rgba(0,0,0,.16),0 9px 14px rgba(0,0,0,.22) !important;}
+    [data-testid="stExpander"] details{border-radius:12px;box-shadow:inset 0 2px 0 rgba(255,255,255,.5),0 4px 0 rgba(0,0,0,.15),0 8px 12px rgba(0,0,0,.2);}
+    [data-testid="stButton"] button,[data-testid="stBaseButton-secondary"],[data-testid="stBaseButton-primary"]{
+        box-shadow:inset 0 2px 0 rgba(255,255,255,.55),inset 0 -2px 0 rgba(0,0,0,.18),0 3px 0 rgba(0,0,0,.35),0 6px 8px rgba(0,0,0,.22) !important;}
+    [data-testid="stButton"] button:active{transform:translateY(2px);}
+    [data-testid="stMetric"]{border-radius:12px;padding:6px 10px;box-shadow:inset 0 2px 0 rgba(255,255,255,.5),0 4px 0 rgba(0,0,0,.14),0 8px 12px rgba(0,0,0,.2);}
+    .stApp h2,.stApp h3{text-shadow:0 1px 0 rgba(255,255,255,.8),0 2px 0 rgba(0,0,0,.22),0 4px 4px rgba(0,0,0,.22);}
+    [data-testid="stCaptionContainer"]{text-shadow:0 1px 0 rgba(255,255,255,.7);}
     """
 
 # ---- TITLE ka rang + upar 3D candle: st.title se PEHLE lagta hai, taaki app khulte hi (data aane se pehle) dikhe ----
@@ -3532,6 +3541,7 @@ function drawPrice(){
   ZS.forEach(function(z){
     var y1 = Y(z.hi), y2 = Y(z.lo);
     cl.push('<rect x="' + L + '" y="' + f1(y1) + '" width="' + pw + '" height="' + f1(Math.max(y2 - y1, 2)) + '" fill="' + z.color + '" opacity="' + z.alpha + '"/>');
+    cl.push('<rect x="' + L + '" y="' + f1(y2 - 3) + '" width="' + pw + '" height="3" fill="#000" fill-opacity="0.22"/><rect x="' + L + '" y="' + f1(y1) + '" width="' + pw + '" height="2" fill="#fff" fill-opacity="0.55"/>');
     [y1, y2].forEach(function(yy){ cl.push('<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + f1(yy) + '" y2="' + f1(yy) + '" stroke="' + z.color + '" stroke-width="1" opacity="0.55"/>'); });
     zl.push([z, y1, y2]);
   });
@@ -3567,6 +3577,7 @@ function drawPrice(){
   });
   LN.forEach(function(l){
     var y = Y(l.val);
+    cl.push('<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + f1(y + 2) + '" y2="' + f1(y + 2) + '" stroke="#000" stroke-opacity="0.25" stroke-width="1.4" stroke-dasharray="' + l.dash + '"/>');
     cl.push('<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + f1(y) + '" y2="' + f1(y) + '" stroke="' + l.color + '" stroke-width="1.4" stroke-dasharray="' + l.dash + '"/>');
     if (l.wk) cl.push('<text x="' + (L + pw - 4) + '" y="' + f1(y - 4) + '" font-size="10" font-weight="700" fill="' + l.color + '" text-anchor="end" stroke="' + HALO + '" stroke-width="3" paint-order="stroke">' + l.lab + '</text>');
   });
@@ -3574,6 +3585,7 @@ function drawPrice(){
   if (showPoi) {
     var txt = function(x, y, s, col, anc){              // rangeen patti par safed likhawat
       var w = s.length * 5.7 + 10, bx = anc === 'end' ? x - w : x;
+      cl.push('<rect x="' + f1(bx) + '" y="' + f1(y - 6.5) + '" width="' + f1(w) + '" height="13" rx="4" fill="#000" fill-opacity="0.38"/>');
       cl.push('<rect x="' + f1(bx) + '" y="' + f1(y - 9.5) + '" width="' + f1(w) + '" height="13" rx="4" fill="' + col + '"/>' +
               '<text x="' + f1(bx + w / 2) + '" y="' + f1(y) + '" font-size="9.5" font-weight="700" fill="#fff" text-anchor="middle">' + s + '</text>');
     };
@@ -3617,8 +3629,10 @@ function drawPrice(){
   });
   tg.forEach(function(o, k){                    // sirf price likha rahega (SPOT / सपोर्ट / वीक R जैसा naam nahi)
     var tw = Math.max(50, o.t.length * 5.7 + 10);
+    out.push('<rect x="' + (L + pw - tw - 2) + '" y="' + f1(ys[k] - 4) + '" width="' + tw + '" height="15" rx="4" fill="#000" fill-opacity="0.4"/>');
     out.push('<rect x="' + (L + pw - tw - 2) + '" y="' + f1(ys[k] - 8) + '" width="' + tw + '" height="15" rx="4" fill="' + o.l.color + '" fill-opacity="0.92"/>' +
              '<text x="' + (L + pw - 2 - tw / 2) + '" y="' + f1(ys[k] + 3) + '" font-size="9.5" font-weight="700" fill="#fff" text-anchor="middle">' + o.t + '</text>');
+    out.push('<rect x="' + (L + pw - tw - 1) + '" y="' + f1(ys[k] - 7) + '" width="' + (tw - 2) + '" height="4" rx="2" fill="#fff" fill-opacity="0.22"/>');
   });
   for (var k = 0; k < 5; k++) {
     var idx = Math.round(a + span * k / 4 - 0.5);
@@ -4065,6 +4079,8 @@ def _zoom_shell_html_base(kind):
         ".ov{position:absolute}"
         "#zp{touch-action:pan-y;cursor:crosshair}#za,#zt{touch-action:none}#za{cursor:ns-resize}#zt{cursor:ew-resize}"
         "#oc{background:#fff}"
+        "#svg text{filter:drop-shadow(0 1px 0 rgba(0,0,0,.35)) drop-shadow(0 2px 1px rgba(0,0,0,.25))}"
+        "#svg text[font-weight='700']{filter:drop-shadow(0 1px 0 rgba(0,0,0,.6)) drop-shadow(0 2px 0 rgba(0,0,0,.45)) drop-shadow(0 3px 0 rgba(0,0,0,.3)) drop-shadow(0 5px 3px rgba(0,0,0,.35))}"
         "#oc:fullscreen{overflow:auto;padding:6px}#oc:-webkit-full-screen{overflow:auto;padding:6px}"
         "#oc:fullscreen .inner,#oc:-webkit-full-screen .inner{max-width:none!important;width:100%!important;min-width:0!important}"
         "#oc:fullscreen #info,#oc:-webkit-full-screen #info,#oc:fullscreen .top>div:first-child,#oc:-webkit-full-screen .top>div:first-child{display:none!important}"
