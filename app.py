@@ -2392,6 +2392,8 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
 
     bsm = {} if compact else buy_sell_map(view)
     extra = strike_extra_tags(view["Strike"], ana)
+    for k_, t_ in pdf_move_tags(pdf).items():          # WTT / WTB sabse upar, usi strike par jahan peela box hai
+        extra[k_] = t_ + extra.get(k_, [])
 
     # zone tags per strike
     tags = {}
@@ -2589,7 +2591,7 @@ TABLE_CSS = """
       .mxb{background:#166534;} .mxs{background:#991b1b;}
       .chip{display:inline-block;font-size:10px;font-weight:700;border-radius:10px;padding:1px 7px;margin:1px;}
       .cz{display:block;width:max-content;margin:2px auto 0 auto;font-size:10px;font-weight:800;border-radius:6px;padding:1px 6px;color:#fff;border:1px solid #fff;}
-      .cz.s{background:#be185d;} .cz.d{background:#0f766e;} .cz.w{background:#b45309;} .cz.l{background:#0891b2;} .cz.en{background:#2563eb;} .cz.ex{background:#dc2626;} .cz.tg{background:#16a34a;}
+      .cz.s{background:#be185d;} .cz.d{background:#0f766e;} .cz.w{background:#b45309;} .cz.l{background:#0891b2;} .cz.rm{background:#b91c1c;} .cz.sm{background:#15803d;} .cz.en{background:#2563eb;} .cz.ex{background:#dc2626;} .cz.tg{background:#16a34a;}
       .chip.r{background:#ef4444;color:#fff;} .chip.s{background:#22c55e;color:#fff;} .chip.m{background:#8b5cf6;color:#fff;} .chip.l{background:#0891b2;color:#fff;} .chip.rv{background:#9f1239;color:#fff;} .chip.sv{background:#4d7c0f;color:#fff;}
     </style>"""
 
@@ -4492,11 +4494,24 @@ def pg_chart_zones(step):
 
 
 def pdf_sr_tag(r):
-    """Option chain ki strike par chhota label: [Vol/OI] + Strong / WTT / WTB (+ dusre mann ka %)."""
-    ar = {"up": " ▲", "down": " ▼"}.get(r.get("trend"), "")
+    """Support / Resistance wali strike par: [Vol/OI], aur level mazboot ho to Strong.
+    WTT / WTB yahan nahi; wo pdf_move_tags se peele box wali strike par dikhta hai."""
     if r["status"] == "S":
         return f" [{r['basis']}] · Strong" + (f" (✖{'WTB' if r.get('vanish') == 'B' else 'WTT'})" if r.get("vanish") else "")
-    return f" [{r['basis']}] {'⬆ WTT' if r['status'] == 'T' else '⬇ WTB'} {r['ypct']:.0f}%{ar}"
+    return f" [{r['basis']}]"
+
+
+def pdf_move_tags(pdf):
+    """{peele box wali strike: [tag]} : WTT / WTB aur dusre sabse bade ka %."""
+    out = {}
+    for side, word, cls in (("supply", "रेजिस्टेंस", "rm"), ("demand", "सपोर्ट", "sm")):
+        r = (pdf or {}).get(side)
+        if not r or r["status"] == "S" or r.get("y") is None:
+            continue
+        ar = {"up": " ▲", "down": " ▼"}.get(r.get("trend"), "")
+        st_ = "⬆ WTT" if r["status"] == "T" else "⬇ WTB"
+        out.setdefault(float(r["y"]), []).append(f'<div class="cz {cls}">{word} {st_} {r["ypct"]:.0f}%{ar}</div>')
+    return out
 
 
 def pdf_line_txt():
