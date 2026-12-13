@@ -1422,9 +1422,9 @@ def plan_box_html(plans):
         # 100% badge (.pb.q100) wala look: gehra fill + peela text + peela border + gol pill + bahar gehra ring
         return (f"<div style='{chip};background:linear-gradient(180deg,#4b5563 0%,#1f2937 45%,#0b1220 100%);border:3px solid #fde047;color:#fde047;"
                 f"box-shadow:inset 0 3px 0 rgba(255,255,255,.28),inset 0 -4px 6px rgba(0,0,0,.55),0 6px 0 #a16207,0 10px 14px rgba(0,0,0,.40);"
-                f"text-shadow:0 2px 3px rgba(0,0,0,.7);margin-bottom:6px'>"
-                f"<span style='font-size:15px;font-weight:800;letter-spacing:.3px'>{lbl}</span>"
-                f"<span style='font-size:36px;font-weight:900'>{val}</span></div>")
+                f"margin-bottom:6px'>"
+                f"<span style='font-size:15px;font-weight:800;letter-spacing:.3px;color:#fef08a !important;-webkit-text-fill-color:#fef08a;text-shadow:none'>{lbl}</span>"
+                f"<span style='font-size:36px;font-weight:900;color:#fde047 !important;-webkit-text-fill-color:#fde047;text-shadow:0 2px 0 #000'>{val}</span></div>")
 
     def row(tag, tcol, row_bg, row_bd, p, num=""):
         sub = (f"<div style='background:linear-gradient(180deg,#fef08a,#facc15);color:#111827;font-size:clamp(16px,2.4vw,20px);font-weight:900;margin-top:6px;padding:2px 10px;"
