@@ -296,6 +296,18 @@ fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minut
 pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
 chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True)
 oi3d_on = st.sidebar.checkbox("🧱 Live 3D khambe (OI / Volume)", value=True)
+if chain_3d_on:
+    st.markdown("""<style>
+    .stApp h1{text-shadow:0 1px 0 rgba(0,0,0,.25),0 2px 0 rgba(0,0,0,.22),0 3px 0 rgba(0,0,0,.20),0 4px 0 rgba(0,0,0,.18),0 9px 10px rgba(0,0,0,.35);letter-spacing:.5px;}
+    div[data-testid="stAlert"]{border-radius:14px;margin-bottom:10px;
+        box-shadow:inset 0 2px 0 rgba(255,255,255,.55),inset 0 -3px 0 rgba(0,0,0,.12),0 5px 0 rgba(0,0,0,.14),0 9px 14px rgba(0,0,0,.20);}
+    .v3d{background-image:linear-gradient(180deg,rgba(255,255,255,.7),transparent 45%) !important;border-radius:14px !important;margin-bottom:10px !important;
+        box-shadow:inset 0 2px 0 rgba(255,255,255,.8),inset 0 -4px 0 rgba(0,0,0,.12),0 6px 0 #fdba74,0 10px 16px rgba(0,0,0,.25) !important;}
+    .v3d table{border-collapse:separate !important;border-spacing:0 4px !important;}
+    .v3d td,.v3d th{background:#fff;box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset 0 -2px 0 rgba(0,0,0,.12),0 2px 3px rgba(0,0,0,.15);}
+    .v3d th{background:#ffedd5;}
+    .v3d tr>*:first-child{border-radius:8px 0 0 8px;} .v3d tr>*:last-child{border-radius:0 8px 8px 0;}
+    </style>""", unsafe_allow_html=True)
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
 chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
@@ -2876,6 +2888,11 @@ TABLE_3D_CSS = """<style>
   #oc .pb.q75{background:linear-gradient(180deg,#a78bfa,#7c3aed 55%,#5b21b6) !important;
               box-shadow:inset 0 2px 0 rgba(255,255,255,.4),0 3px 0 #4c1d95,0 5px 6px rgba(0,0,0,.4) !important;}
   #oc .chip,#oc .cz,#oc .bt,#oc .sp{box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 2px 0 rgba(0,0,0,.28);}
+  #oc .zb,#oc #fsbtn{background-image:linear-gradient(180deg,rgba(255,255,255,.38),rgba(0,0,0,.18));border-radius:999px;margin-bottom:6px;
+        text-shadow:0 1px 0 rgba(0,0,0,.4);box-shadow:inset 0 2px 0 rgba(255,255,255,.5),0 4px 0 rgba(0,0,0,.38),0 8px 9px rgba(0,0,0,.28);}
+  #oc .zb:active,#oc #fsbtn:active{transform:translateY(3px);box-shadow:inset 0 2px 0 rgba(255,255,255,.4),0 1px 0 rgba(0,0,0,.38);}
+  #oc #shtime{box-shadow:inset 0 3px 4px rgba(0,0,0,.22),0 2px 0 rgba(255,255,255,.9);margin-bottom:6px;}
+  #oc #wallbar>*{border-radius:10px;box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 4px 0 rgba(0,0,0,.38),0 8px 9px rgba(0,0,0,.28);margin-bottom:6px;}
 </style>"""
 
 
@@ -5387,7 +5404,7 @@ def vix_range_html(base, vix, base_name):
         for name, mv, lo, hi in vix_ranges(base, vix))
     head = "".join(f"<th style='padding:3px 6px;text-align:{a};font-weight:600;opacity:.7'>{t}</th>"
                    for t, a in (("Range", "left"), ("Move", "right"), ("Bottom", "right"), ("Top", "right")))
-    return ("<div style='background:#fff7ed;color:#111827;border:1px solid #fdba74;border-radius:8px;padding:7px 8px;font-size:13px;margin:4px 0'>"
+    return ("<div class='v3d' style='background:#fff7ed;color:#111827;border:1px solid #fdba74;border-radius:8px;padding:7px 8px;font-size:13px;margin:4px 0'>"
             f"<b>📅 India VIX {vix:.2f}</b> · base {base_name} <b>{base:,.0f}</b>"
             f"<table style='width:100%;max-width:430px;border-collapse:collapse;margin-top:3px'><tr>{head}</tr>{rows}</table></div>")
 
@@ -8292,9 +8309,10 @@ def render_live_nifty_banner():
             pc = ("#4ade80" if pct >= 0 else "#f87171") if dk else ("#15803d" if pct >= 0 else "#b91c1c")
             pct_txt = f"{pct:+.2f}%"
         st.markdown(
-            f"<div style='display:inline-block;min-width:230px;font-variant-numeric:tabular-nums;padding:8px 14px;border-radius:10px;border:1px solid {bd};background:{bg};color:{fg}'>"
+            f"<div style='display:inline-block;min-width:230px;font-variant-numeric:tabular-nums;padding:8px 14px;border-radius:14px;border:1px solid {bd};background:{bg};color:{fg}"
+            + (f";background-image:linear-gradient(180deg,rgba(255,255,255,.35),transparent 45%);margin:0 0 12px;box-shadow:inset 0 2px 0 rgba(255,255,255,.55),inset 0 -4px 0 rgba(0,0,0,.14),0 6px 0 {bd},0 11px 16px rgba(0,0,0,.28)" if chain_3d_on else "") + "'>"
             f"<div style='font-size:14px;font-weight:600;opacity:.85'>🔴 Nifty LIVE</div>"
-            f"<div style='font-size:44px;font-weight:800;line-height:1.1'>{d['ltp']:,.2f}</div>"
+            f"<div style='font-size:44px;font-weight:800;line-height:1.1" + (";text-shadow:0 2px 0 rgba(0,0,0,.18),0 5px 6px rgba(0,0,0,.25)" if chain_3d_on else "") + f"'>{d['ltp']:,.2f}</div>"
             f"<div style='font-size:18px;font-weight:700;color:{pc}'>{pct_txt}</div></div>",
             unsafe_allow_html=True)
     else:
