@@ -4503,19 +4503,19 @@ def zone_marks(ana, df, spot, levels_out=None):
 
 # ---------------- COA 1.0: 9 scenario + 4 Magical Lines + Golden Rules + Risk (LTP Calculator playbook) ----------------
 COA_TILT = 50      # dusre strike par itna % ho to dabav (WTT/WTB) maano; 75%+ = shift pakka
-COA_NAMES = {1: ("Range-Bound / Sideways", "#475569"), 2: ("Bearish Pressure", "#b45309"), 3: ("Bullish Pressure", "#0369a1"),
-             4: ("Bearish Pressure", "#b45309"), 5: ("Bullish Pressure", "#0369a1"), 6: ("Strong Bullish (Run-Up)", "#15803d"),
-             7: ("Strong Bearish (Bloodbath)", "#b91c1c"), 8: ("High Volatility / Expansion", "#7c3aed"), 9: ("Squeeze / Tight Range", "#475569")}
+COA_NAMES = {1: ("Range-Bound / Sideways", "#475569"), 2: ("Bullish Pressure", "#0369a1"), 3: ("Bearish Pressure", "#b45309"),
+             4: ("Bullish Pressure", "#0369a1"), 5: ("Bearish Pressure", "#b45309"), 6: ("Strong Bullish (Run-Up)", "#15803d"),
+             7: ("Strong Bearish (Bloodbath)", "#b91c1c"), 8: ("Squeeze / Tight Range", "#475569"), 9: ("High Volatility / Expansion", "#7c3aed")}
 COA_PLAN = {1: "Dono taraf safe reversal: Bottom (EOS) se Call (CE), Top (EOR) se Put (PE).",
-            2: "Top se Put (PE) best: EOR par Put. Bottom par Call lena risky.",
-            3: "Bottom se Call (CE) best: EOS par Call. Resistance par Put risky jab tak 75% se kam na ho.",
-            4: "Top se Put (PE) best: EOR par Put. Support ke EOS par Call avoid (khaas kar 75%+ WTB par).",
-            5: "Bottom se Call (CE) best: EOS par Call. Top par Put risky.",
+            2: "Bottom se Call (CE) best: EOS par Call. Resistance par Put risky jab tak 75% se kam na ho.",
+            3: "Top se Put (PE) best: EOR par Put. Bottom par Call lena risky.",
+            4: "Bottom se Call (CE) best: EOS par Call. Top par Put risky.",
+            5: "Top se Put (PE) best: EOR par Put. Support ke EOS par Call avoid (khaas kar 75%+ WTB par).",
             6: "Sirf Dips par Call (CE): EOS se. Put (PE) bilkul na lein.",
             7: "Sirf Rise par Put (PE): EOR se. Call (CE) bilkul na lein.",
-            8: "Extremes ka wait: sirf EOR+1 se Put aur EOS-1 se Call (ya trade avoid).",
-            9: "Chhoti range: sirf EOR se Put aur EOS se Call, ya breakout ka wait."}
-COA_TABLE = {("S", "S"): 1, ("S", "B"): 2, ("S", "T"): 3, ("B", "S"): 4, ("T", "S"): 5, ("T", "T"): 6, ("B", "B"): 7, ("B", "T"): 8, ("T", "B"): 9}
+            8: "Chhoti range: sirf EOR se Put aur EOS se Call, ya breakout ka wait.",
+            9: "Extremes ka wait: sirf EOR+1 se Put aur EOS-1 se Call (ya trade avoid)."}
+COA_TABLE = {("S", "S"): 1, ("S", "T"): 2, ("S", "B"): 3, ("T", "S"): 4, ("B", "S"): 5, ("T", "T"): 6, ("B", "B"): 7, ("T", "B"): 8, ("B", "T"): 9}   # Chart of Accuracy: WTT = dusra strike UPAR, WTB = dusra strike NEECHE
 # (support state, resistance state): S = Strong, T = WTT (upar ki taraf), B = WTB (neeche ki taraf)
 
 
@@ -4791,7 +4791,7 @@ def coa_panel(df, spot, lv, wkr=None):
              ("EOS-1", EOS1, f"{fs(sup - step)} ka diversion. WTB hone par yahin se strong bounce (Call)")]
     nxt_up = div_p(sup + step) if ltp(sup + step, "Put LTP") > 0 else EOS + step       # Call trade ka pehla target
     nxt_dn = div_c(res - step) if ltp(res - step, "Call LTP") > 0 else EOR - step      # Put trade ka pehla target
-    ent = {1: ("C", "P"), 2: ("P",), 3: ("C",), 4: ("P",), 5: ("C",), 6: ("C",), 7: ("P",), 8: ("P8", "C8"), 9: ("C", "P")}[n]
+    ent = {1: ("C", "P"), 2: ("C",), 3: ("P",), 4: ("C",), 5: ("P",), 6: ("C",), 7: ("P",), 8: ("C", "P"), 9: ("P8", "C8")}[n]
     trades = []
     for e_ in ent:
         if e_ == "C":
