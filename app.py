@@ -8493,8 +8493,6 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             st.session_state["_plan_cache"] = (_plan_key, {_pm: _htmls[_show]})
     except Exception as _e3:
         st.caption(f"Plan box nahi bana: {_e3}")
-    if _pv_info:                       # 🧭 Value Migration Pro (POC Master Guide)
-        st.markdown(pv_panel_html(_pv_info, spot), unsafe_allow_html=True)
     if not _plan_new:                  # is baar plan nahi bana to purana box hata do (pehle jaisa hi)
         _plan_box.empty()
         st.session_state.pop("_plan_cache", None)
