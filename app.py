@@ -296,9 +296,47 @@ fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minut
 pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
 chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True)
 oi3d_on = st.sidebar.checkbox("🧱 Live 3D khambe (OI / Volume)", value=True)
+TITLE_THEMES = {   # naam: (disha, gradient, kinara, parat1, parat2, parat3, glow)
+    "Sunehra (gold)":          ("180deg", "#fffbd0 0%,#fde047 24%,#f59e0b 48%,#b45309 52%,#f59e0b 72%,#fde68a 100%", "#451a03", "#92400e", "#78350f", "#451a03", "rgba(251,191,36,.55)"),
+    "Neela-baingani-gulabi":   ("90deg",  "#2563eb 0%,#7c3aed 50%,#db2777 100%", "#1e1b4b", "#1e1b4b", "#1e1b4b", "#1e1b4b", "rgba(124,58,237,.35)"),
+    "Chrome silver (chandi)":  ("180deg", "#ffffff 0%,#e5e7eb 24%,#9ca3af 48%,#4b5563 52%,#9ca3af 72%,#f3f4f6 100%", "#111827", "#374151", "#1f2937", "#111827", "rgba(203,213,225,.55)"),
+    "Neon cyan (aasmani)":     ("180deg", "#ecfeff 0%,#67e8f9 24%,#06b6d4 48%,#0e7490 52%,#06b6d4 72%,#a5f3fc 100%", "#082f49", "#155e75", "#164e63", "#083344", "rgba(34,211,238,.65)"),
+    "Fire red (aag jaisa)":    ("180deg", "#fee2e2 0%,#f87171 24%,#ef4444 48%,#991b1b 52%,#ef4444 72%,#fca5a5 100%", "#450a0a", "#991b1b", "#7f1d1d", "#450a0a", "rgba(248,113,113,.6)"),
+    "Emerald green (hara)":    ("180deg", "#d1fae5 0%,#6ee7b7 24%,#10b981 48%,#047857 52%,#10b981 72%,#a7f3d0 100%", "#022c22", "#065f46", "#064e3b", "#022c22", "rgba(52,211,153,.6)"),
+    "Royal purple (jaamuni)":  ("180deg", "#fae8ff 0%,#e879f9 24%,#a855f7 48%,#6b21a8 52%,#a855f7 72%,#f0abfc 100%", "#3b0764", "#7e22ce", "#581c87", "#3b0764", "rgba(192,132,252,.6)"),
+    "Rose gold (gulabi-sunehra)": ("180deg", "#fff1f2 0%,#fecdd3 24%,#fb7185 48%,#9f1239 52%,#fb7185 72%,#fda4af 100%", "#4c0519", "#9f1239", "#881337", "#4c0519", "rgba(251,113,133,.6)"),
+    "Electric blue (gehra neela)": ("180deg", "#dbeafe 0%,#60a5fa 24%,#2563eb 48%,#1e3a8a 52%,#2563eb 72%,#93c5fd 100%", "#172554", "#1d4ed8", "#1e3a8a", "#172554", "rgba(59,130,246,.65)"),
+    "Sunset (narangi se gulabi)": ("90deg", "#fde047 0%,#fb923c 35%,#f43f5e 70%,#c026d3 100%", "#450a0a", "#9a3412", "#7c2d12", "#431407", "rgba(251,146,60,.55)"),
+    "Neon lime (hara-peela)":  ("180deg", "#f7fee7 0%,#bef264 24%,#84cc16 48%,#3f6212 52%,#84cc16 72%,#d9f99d 100%", "#1a2e05", "#4d7c0f", "#365314", "#1a2e05", "rgba(163,230,53,.65)"),
+    "Rainbow (saat rang)":     ("90deg",  "#ef4444 0%,#f59e0b 20%,#eab308 35%,#22c55e 52%,#06b6d4 68%,#3b82f6 82%,#a855f7 100%", "#111827", "#374151", "#1f2937", "#111827", "rgba(255,255,255,.35)"),
+}
+TITLE_FONTS = {    # naam: (CSS font-family, Google Fonts naam, size, weight)
+    "Normal (Streamlit)":       (None, None, None, 900),
+    "Orbitron (techno)":        ("'Orbitron',sans-serif", "Orbitron:wght@900", "1.9rem", 900),
+    "Russo One (mazboot)":      ("'Russo One',sans-serif", "Russo+One", "2.4rem", 400),
+    "Bebas Neue (lamba)":       ("'Bebas Neue',sans-serif", "Bebas+Neue", "3.2rem", 400),
+    "Cinzel (shahi)":           ("'Cinzel',serif", "Cinzel:wght@900", "2.1rem", 900),
+    "Audiowide (modern)":       ("'Audiowide',sans-serif", "Audiowide", "2rem", 400),
+}
+title_theme = st.sidebar.selectbox("🎨 Title ka rang", list(TITLE_THEMES), index=0)
+title_font = st.sidebar.selectbox("🔤 Title ka font", list(TITLE_FONTS), index=0)
+
+
+def title_css():
+    d, g, o, e1, e2, e3, gl = TITLE_THEMES[title_theme]
+    fam, gf, size, wt = TITLE_FONTS[title_font]
+    imp = f"@import url('https://fonts.googleapis.com/css2?family={gf}&display=swap');" if gf else ""
+    font = (f"font-family:{fam};font-size:{size};" if fam else "") + f"font-weight:{wt};"
+    return (imp + ".stApp h1{width:fit-content;max-width:100%;letter-spacing:1px;" + font
+            + f"background-image:linear-gradient({d},{g});-webkit-background-clip:text;background-clip:text;"
+              f"-webkit-text-fill-color:transparent;color:transparent;"
+              f"filter:drop-shadow(1px 0 0 {o}) drop-shadow(-1px 0 0 {o}) drop-shadow(0 -1px 0 {o}) drop-shadow(0 2px 0 {e1}) "
+              f"drop-shadow(0 4px 0 {e2}) drop-shadow(0 6px 0 {e3}) drop-shadow(0 0 12px {gl}) drop-shadow(0 14px 10px rgba(0,0,0,.4));}}")
+
+
 if chain_3d_on:
-    st.markdown("""<style>
-    .stApp h1{text-shadow:0 1px 0 rgba(0,0,0,.25),0 2px 0 rgba(0,0,0,.22),0 3px 0 rgba(0,0,0,.20),0 4px 0 rgba(0,0,0,.18),0 9px 10px rgba(0,0,0,.35);letter-spacing:.5px;}
+    st.markdown("<style>" + title_css() + """
+    .stApp h1 *{-webkit-text-fill-color:transparent;}
     div[data-testid="stAlert"]{border-radius:14px;margin-bottom:10px;
         box-shadow:inset 0 2px 0 rgba(255,255,255,.55),inset 0 -3px 0 rgba(0,0,0,.12),0 5px 0 rgba(0,0,0,.14),0 9px 14px rgba(0,0,0,.20);}
     .v3d{background-image:linear-gradient(180deg,rgba(255,255,255,.7),transparent 45%) !important;border-radius:14px !important;margin-bottom:10px !important;
