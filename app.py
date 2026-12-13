@@ -205,7 +205,7 @@ else:
         st.stop()
     inst_name = sym
 
-st.title(f"📊 Veer Zone Pro · {inst_name}")
+st.title(f"Veer Zone Pro · {inst_name}")
 st.caption("Live Option Chain & Zone Analytics")
 _top_l, _top_r = st.columns([1, 2.2], gap="small")
 _banner_slot = _top_l.container()   # Nifty LIVE banner yahin dikhega (fragment niche define hone ke baad bharta hai)
@@ -296,6 +296,7 @@ fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minut
 pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
 chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True)
 oi3d_on = st.sidebar.checkbox("🧱 Live 3D khambe (OI / Volume)", value=True)
+bg_candle_on = st.sidebar.checkbox("🕯️ Upar header ke peeche 3D candle", value=True)
 TITLE_THEMES = {   # naam: (disha, gradient, kinara, parat1, parat2, parat3, glow)
     "Sunehra (gold)":          ("180deg", "#fffbd0 0%,#fde047 24%,#f59e0b 48%,#b45309 52%,#f59e0b 72%,#fde68a 100%", "#451a03", "#92400e", "#78350f", "#451a03", "rgba(251,191,36,.55)"),
     "Neela-baingani-gulabi":   ("90deg",  "#2563eb 0%,#7c3aed 50%,#db2777 100%", "#1e1b4b", "#1e1b4b", "#1e1b4b", "#1e1b4b", "rgba(124,58,237,.35)"),
@@ -322,6 +323,71 @@ title_theme = st.sidebar.selectbox("🎨 Title ka rang", list(TITLE_THEMES), ind
 title_font = st.sidebar.selectbox("🔤 Title ka font", list(TITLE_FONTS), index=0)
 
 
+CANDLE_BG_HTML = """<style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block}</style>
+<canvas id="cb"></canvas>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+  try {
+    var fe = window.frameElement, P = window.parent;
+    if (fe) {
+      var m = P.document.querySelector('[data-testid="stMainBlockContainer"]') || P.document.querySelector('.main .block-container');
+      if (m) m.style.position = 'relative';
+      fe.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:__H__px;border:0;z-index:0;pointer-events:none;opacity:.5;' +
+        '-webkit-mask-image:linear-gradient(180deg,#000 62%,transparent 100%);mask-image:linear-gradient(180deg,#000 62%,transparent 100%);';
+      var ec = fe.closest('[data-testid="stElementContainer"]') || fe.parentElement;
+      if (ec) { ec.style.height = '0'; ec.style.minHeight = '0'; ec.style.margin = '0'; }
+    }
+  } catch(e) {}
+  if (!window.THREE) return;
+  var cv = document.getElementById('cb'), W = window.innerWidth || 380, H = window.innerHeight || __H__;
+  var r = new THREE.WebGLRenderer({canvas: cv, alpha: true, antialias: true});
+  r.setClearColor(0x000000, 0); r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); r.setSize(W, H, false);
+  cv.style.width = '100%'; cv.style.height = '100%';
+  var sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(42, W / H, 0.1, 300);
+  sc.add(new THREE.AmbientLight(0xffffff, 0.65));
+  var dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(10, 30, 25); sc.add(dl);
+  var N = 46, GAP = 1.3, g = new THREE.Group(); sc.add(g);
+  var gm = new THREE.MeshPhongMaterial({color: 0x22c55e, shininess: 80}), rm = new THREE.MeshPhongMaterial({color: 0xef4444, shininess: 80});
+  var cd = [], px = 100;
+  function gen(){ var o = px, c = o + (Math.random() - 0.48) * 3.2, h = Math.max(o, c) + Math.random() * 1.6, l = Math.min(o, c) - Math.random() * 1.6; px = c; return {o: o, h: h, l: l, c: c}; }
+  for (var i = 0; i < N; i++) cd.push(gen());
+  var bodies = [], wicks = [];
+  for (var i = 0; i < N; i++){
+    var b = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1, 0.85), gm), w = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.12), gm);
+    g.add(b); g.add(w); bodies.push(b); wicks.push(w);
+  }
+  function layout(){
+    var mn = 1e9, mx = -1e9; cd.forEach(function(k){ mn = Math.min(mn, k.l); mx = Math.max(mx, k.h); });
+    var s = 13 / Math.max(mx - mn, 1);
+    cd.forEach(function(k, i){
+      var up = k.c >= k.o, bh = Math.max(Math.abs(k.c - k.o) * s, 0.2), by = ((k.o + k.c) / 2 - mn) * s;
+      var b = bodies[i], w = wicks[i], x = (i - N / 2) * GAP;
+      b.material = up ? gm : rm; w.material = up ? gm : rm;
+      b.scale.y = bh; b.position.set(x, by, 0);
+      w.scale.y = Math.max((k.h - k.l) * s, 0.2); w.position.set(x, ((k.h + k.l) / 2 - mn) * s, 0);
+    });
+  }
+  layout();
+  var slide = 0, last = 0;
+  function loop(t){
+    t *= 0.001;
+    if (t - last > 1.4){ last = t; cd.shift(); cd.push(gen()); layout(); slide = GAP; }
+    slide *= 0.9; g.position.x = slide;
+    g.rotation.y = Math.sin(t * 0.25) * 0.28 - 0.35; g.rotation.x = 0.12;
+    cam.position.set(0, 9 + Math.sin(t * 0.3) * 1.2, 36); cam.lookAt(0, 6, 0);
+    r.render(sc, cam); requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  window.addEventListener('resize', function(){ W = window.innerWidth; H = window.innerHeight; r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); });
+})();
+</script>"""
+
+
+if chain_3d_on and bg_candle_on:
+    components.html(CANDLE_BG_HTML.replace("__H__", "420"), height=0)
+
+
 def title_css():
     d, g, o, e1, e2, e3, gl = TITLE_THEMES[title_theme]
     fam, gf, size, wt = TITLE_FONTS[title_font]
@@ -337,6 +403,7 @@ def title_css():
 if chain_3d_on:
     st.markdown("<style>" + title_css() + """
     .stApp h1 *{-webkit-text-fill-color:transparent;}
+    .stApp h1,.v3d,div[data-testid="stAlert"]{position:relative;z-index:1;}
     div[data-testid="stAlert"]{border-radius:14px;margin-bottom:10px;
         box-shadow:inset 0 2px 0 rgba(255,255,255,.55),inset 0 -3px 0 rgba(0,0,0,.12),0 5px 0 rgba(0,0,0,.14),0 9px 14px rgba(0,0,0,.20);}
     .v3d{background-image:linear-gradient(180deg,rgba(255,255,255,.7),transparent 45%) !important;border-radius:14px !important;margin-bottom:10px !important;
@@ -2907,6 +2974,9 @@ def render_oi3d(df, spot):
         components.html(push_html("oi3d", pay), height=0)
     except Exception as _e:
         st.caption(f"3D khambe nahi bane: {_e}")
+
+
+
 
 
 
@@ -8347,7 +8417,7 @@ def render_live_nifty_banner():
             pc = ("#4ade80" if pct >= 0 else "#f87171") if dk else ("#15803d" if pct >= 0 else "#b91c1c")
             pct_txt = f"{pct:+.2f}%"
         st.markdown(
-            f"<div style='display:inline-block;min-width:230px;font-variant-numeric:tabular-nums;padding:8px 14px;border-radius:14px;border:1px solid {bd};background:{bg};color:{fg}"
+            f"<div style='position:relative;z-index:1;display:inline-block;min-width:230px;font-variant-numeric:tabular-nums;padding:8px 14px;border-radius:14px;border:1px solid {bd};background:{bg};color:{fg}"
             + (f";background-image:linear-gradient(180deg,rgba(255,255,255,.35),transparent 45%);margin:0 0 12px;box-shadow:inset 0 2px 0 rgba(255,255,255,.55),inset 0 -4px 0 rgba(0,0,0,.14),0 6px 0 {bd},0 11px 16px rgba(0,0,0,.28)" if chain_3d_on else "") + "'>"
             f"<div style='font-size:14px;font-weight:600;opacity:.85'>🔴 Nifty LIVE</div>"
             f"<div style='font-size:44px;font-weight:800;line-height:1.1" + (";text-shadow:0 2px 0 rgba(0,0,0,.18),0 5px 6px rgba(0,0,0,.25)" if chain_3d_on else "") + f"'>{d['ltp']:,.2f}</div>"
