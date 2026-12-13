@@ -4079,8 +4079,6 @@ def _zoom_shell_html_base(kind):
         ".ov{position:absolute}"
         "#zp{touch-action:pan-y;cursor:crosshair}#za,#zt{touch-action:none}#za{cursor:ns-resize}#zt{cursor:ew-resize}"
         "#oc{background:#fff}"
-        "#svg text{filter:drop-shadow(0 1px 0 rgba(0,0,0,.35)) drop-shadow(0 2px 1px rgba(0,0,0,.25))}"
-        "#svg text[font-weight='700']{filter:drop-shadow(0 1px 0 rgba(0,0,0,.6)) drop-shadow(0 2px 0 rgba(0,0,0,.45)) drop-shadow(0 3px 0 rgba(0,0,0,.3)) drop-shadow(0 5px 3px rgba(0,0,0,.35))}"
         "#oc:fullscreen{overflow:auto;padding:6px}#oc:-webkit-full-screen{overflow:auto;padding:6px}"
         "#oc:fullscreen .inner,#oc:-webkit-full-screen .inner{max-width:none!important;width:100%!important;min-width:0!important}"
         "#oc:fullscreen #info,#oc:-webkit-full-screen #info,#oc:fullscreen .top>div:first-child,#oc:-webkit-full-screen .top>div:first-child{display:none!important}"
