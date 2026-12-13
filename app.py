@@ -2696,6 +2696,7 @@ var zs = 1, fitMode = false, pinch = null, pts = {};
 function natW(t){ t.style.zoom = 1; return t.scrollWidth; }
 var colMax = [], rowMax = [], colN = 0, barMax = 0, lockW = 0;
 function lockSize(t){                        // har refresh par column / row ki chaudai-uunchai sirf badhe, ghate nahi => table nahi hilti
+  t.style.height = '';                       // Full Screen wali khinchi uunchai naap me na aaye
   var w = wrapEl.clientWidth;
   if (w !== lockW) { lockW = w; colMax = []; rowMax = []; barMax = 0; }
   var bar = document.querySelector('.bar');
@@ -2708,7 +2709,7 @@ function lockSize(t){                        // har refresh par column / row ki 
     if (cw > (colMax[j] || 0)) colMax[j] = cw; c.style.minWidth = colMax[j] + 'px';
   }
   for (i = 0; i < rows.length; i++) {
-    var r = rows[i]; r.style.height = ''; var rh = r.offsetHeight;
+    var r = rows[i]; r.style.height = ''; if (r.cells[0] && r.cells[0].tagName === 'TH') continue; var rh = r.offsetHeight;
     if (rh > (rowMax[i] || 0)) rowMax[i] = rh; r.style.height = rowMax[i] + 'px';
   }
 }
@@ -2943,19 +2944,21 @@ window.__cid = 'oi3d';
   var ext = {x: 24, y: 31, z0: -4, z1: 6}, zoom = 1;
   var probe = new THREE.PerspectiveCamera(45, W / H, 0.1, 500), pv = new THREE.Vector3();
   function orbit(c, r){ c.position.set(r * Math.sin(ph) * Math.sin(th), 11 + r * Math.cos(ph), r * Math.sin(ph) * Math.cos(th)); c.lookAt(0, 11, 0); c.updateMatrixWorld(); }
+  var off = {x: 0, y: 0};
   function fitRad(){
-    var lo = 10, hi = 300;
+    var lo = 15, hi = 300, top = 0.76, bot = hist.length > 1 ? -0.64 : -0.82;
     for (var it = 0; it < 18; it++){
-      var mid = (lo + hi) / 2, ok = true; orbit(probe, mid);
-      for (var q = 0; q < 8 && ok; q++){
+      var mid = (lo + hi) / 2, x0 = 9, x1 = -9, y0 = 9, y1 = -9, bad = false; orbit(probe, mid);
+      for (var q = 0; q < 8; q++){
         pv.set(q & 1 ? ext.x : -ext.x, q & 2 ? ext.y : 0, q & 4 ? ext.z1 : ext.z0).project(probe);
-        if (Math.abs(pv.x) > 0.95 || pv.y > 0.78 || pv.y < (hist.length > 1 ? -0.64 : -0.8) || pv.z > 1) ok = false;
+        if (pv.z > 1) bad = true;
+        x0 = Math.min(x0, pv.x); x1 = Math.max(x1, pv.x); y0 = Math.min(y0, pv.y); y1 = Math.max(y1, pv.y);
       }
-      if (ok) hi = mid; else lo = mid;
+      if (!bad && x1 - x0 <= 1.9 && y1 - y0 <= top - bot) { hi = mid; off.x = (x0 + x1) / 2; off.y = (top + bot) / 2 - (y0 + y1) / 2; } else lo = mid;
     }
     return hi;
   }
-  function place(){ orbit(cam, rad); }
+  function place(){ orbit(cam, rad); cam.setViewOffset(W, H, off.x * W / 2, off.y * H / 2, W, H); }
   function label(txt, col){ var c = document.createElement('canvas'); c.width = 128; c.height = 48; var g = c.getContext('2d');
     g.fillStyle = col || '#e5e7eb'; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 64, 34);
     var t = new THREE.CanvasTexture(c); var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true})); sp.scale.set(5, 1.9, 1); return sp; }
@@ -2971,7 +2974,7 @@ window.__cid = 'oi3d';
   document.getElementById('o3soft').onclick = function(){ soft = !soft; try { localStorage.setItem('o3soft', soft ? '1' : '0'); } catch(e) {} softUi(); build(); };
   function box(x, z, h, col){ var m = new THREE.Mesh(new THREE.BoxGeometry(1.5, Math.max(h, 0.05), 1.5),
       new THREE.MeshPhongMaterial({color: K(col), shininess: soft ? 12 : 70})); m.position.set(x, Math.max(h, 0.05) / 2, z); return m; }
-  var hist = [], picks = [], fresh = [], near = window.innerWidth < 600, sel = null;
+  var hist = [], picks = [], fresh = [], near = null, sel = null;
   function xAt(S, x0, span, k){
     var n = S.length;
     if (k <= S[0]) return x0;
@@ -2986,6 +2989,7 @@ window.__cid = 'oi3d';
     while (grp.children.length) { var o = grp.children.pop(); if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }
     picks = []; fresh = [];
     var full = data.strikes, a0 = 0, a1 = full.length;
+    if (near === null) near = (host.clientWidth || window.innerWidth) < 600;
     if (near) { var at = 0; full.forEach(function(k, i){ if (Math.abs(k - data.spot) < Math.abs(full[at] - data.spot)) at = i; });
       a0 = Math.max(0, at - 5); a1 = Math.min(full.length, at + 6); }
     var S = full.slice(a0, a1), n = S.length, span = 2.6;
@@ -3047,7 +3051,7 @@ window.__cid = 'oi3d';
     (data.lv || []).forEach(function(L){
       var nm = L[0] + ' ' + Math.round(L[1]);
       if (L[1] < S[0] || L[1] > S[n-1]) { bahar.push(nm); return; }
-      var lx = xAt(S, x0, span, L[1]), z = 8.8 + lane * 1.9; lane++;
+      var lx = xAt(S, x0, span, L[1]), z = 8.6 + (lane % 2) * 1.9; lane++;
       var ln = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, z + 3.5), new THREE.MeshBasicMaterial({color: new THREE.Color(L[2])})); ln.position.set(lx, 0.25, (z - 3.5) / 2); grp.add(ln);
       var tx = wide(nm, L[2]); tx.position.set(lx, 0.3, z); grp.add(tx);
     });
@@ -3066,7 +3070,7 @@ window.__cid = 'oi3d';
       var t = wide(w.dir + ' ' + Math.round(w.pct) + '% → ' + Math.round(w.y), w.dir === 'WTT' ? '#7dd3fc' : '#f0abfc');
       var mid = cur.getPoint(0.5); t.position.set(mid.x, mid.y + 1.4, z); grp.add(t);
     });
-    ext = {x: (n - 1) * span / 2 + 2.2, y: 31, z0: -4, z1: lane ? 8.8 + (lane - 1) * 1.9 + 0.5 : 7};
+    ext = {x: (n - 1) * span / 2 + 3, y: 31, z0: -4, z1: lane > 1 ? 11 : lane ? 9 : 7};
     document.getElementById('o3info').textContent = (mode === 'gex' ? 'GEX (Gamma × OI) · ooncha = bhaav rukne ka zor' : mode === 'oi' ? 'OI · chamakta = aaj juda, khali frame = ghata' : mode === 'chg' ? 'OI badlav (gehra = OI ghata)' : 'Volume') + ' · laal = Call · hara = Put · S = Support · R = Resistance · khamba dabayein' + (bahar.length ? ' · range se bahar: ' + bahar.join(', ') : '');
     document.getElementById('o3atm').textContent = near ? 'Sab strike' : 'ATM ±5';
     tip();
@@ -3093,7 +3097,7 @@ window.__cid = 'oi3d';
   document.getElementById('o3atm').onclick = function(){ near = !near; tgt.zoom = 1; build(); };
   var drag = null, pin = null;
   cv.addEventListener('pointerdown', function(e){ cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY}; down = e.isPrimary ? {x: e.clientX, y: e.clientY} : null; });
-  cv.addEventListener('pointermove', function(e){ if (!drag) return; tgt.th -= (e.clientX - drag.x) * 0.008; tgt.ph = Math.min(1.45, Math.max(0.25, tgt.ph - (e.clientY - drag.y) * 0.006)); drag = {x: e.clientX, y: e.clientY}; });
+  cv.addEventListener('pointermove', function(e){ if (!drag) return; tgt.th = Math.min(1, Math.max(-1, tgt.th - (e.clientX - drag.x) * 0.006)); tgt.ph = Math.min(1.45, Math.max(0.25, tgt.ph - (e.clientY - drag.y) * 0.006)); drag = {x: e.clientX, y: e.clientY}; });
   cv.addEventListener('pointerup', function(e){ drag = null; if (down && data && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8) tap(e); down = null; }); cv.addEventListener('pointercancel', function(){ drag = null; });
   cv.addEventListener('wheel', function(e){ e.preventDefault(); tgt.zoom = Math.min(1.8, Math.max(0.4, tgt.zoom + e.deltaY * 0.001)); }, {passive: false});
   cv.addEventListener('touchmove', function(e){ if (e.touches.length === 2){ var d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
