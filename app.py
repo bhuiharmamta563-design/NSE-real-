@@ -2873,6 +2873,49 @@ window.__cid = 'oi3d';
   scene.add(new THREE.AmbientLight(0xffffff, 0.55));
   var dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(20, 40, 30); scene.add(dl);
   var grp = new THREE.Group(); scene.add(grp);
+  function makeHero(){
+    var g = new THREE.Group(), M = function(c){ return new THREE.MeshPhongMaterial({color: c, shininess: 60}); };
+    var body = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.1, 0.7), M(0xf97316)); body.position.y = 1.35; g.add(body);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), M(0xfde68a)); head.position.y = 2.4; g.add(head);
+    var cap = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.22, 1.0), M(0xdc2626)); cap.position.y = 2.88; g.add(cap);
+    [-0.2, 0.2].forEach(function(ex){ var e = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshBasicMaterial({color: 0x111827})); e.position.set(ex, 2.45, 0.5); g.add(e); });
+    function limb(x, y, w, h, col, pivotY){ var p = new THREE.Group(); p.position.set(x, y, 0);
+      var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), M(col)); m.position.y = -h / 2; p.add(m); g.add(p); return p; }
+    g.userData.armL = limb(-0.68, 1.8, 0.26, 0.9, 0xfde68a);
+    g.userData.armR = limb(0.68, 1.8, 0.26, 0.9, 0xfde68a);
+    g.userData.legL = limb(-0.25, 0.85, 0.32, 0.85, 0x1e3a8a);
+    g.userData.legR = limb(0.25, 0.85, 0.32, 0.85, 0x1e3a8a);
+    g.scale.set(1.25, 1.25, 1.25); g.visible = false; return g;
+  }
+  var hero = makeHero(); scene.add(hero);
+  var hs = {has: false, mode: 'idle', tx: 0, ty: 0, tz: 0, cy: 0, sx: 0, sy: 0, sz: 0, t0: 0, dur: 1, arc: 6, t1: 0};
+  function heroGo(x, y, z){
+    var now = performance.now() / 1000;
+    if (!hs.has) { hs.has = true; hero.visible = true; hero.position.set(x - 9, 0, z + 6); hs.cy = 0; }
+    else if (Math.abs(x - hs.tx) < 0.01 && Math.abs(z - hs.tz) < 0.01) { hs.ty = y; return; }
+    hs.sx = hero.position.x; hs.sy = hero.position.y; hs.sz = hero.position.z;
+    hs.tx = x; hs.ty = y; hs.tz = z;
+    var d = Math.hypot(x - hs.sx, z - hs.sz);
+    hs.dur = 0.8 + Math.min(d * 0.045, 1.1); hs.arc = 5 + Math.min(d * 0.3, 9); hs.t0 = now; hs.mode = 'jump';
+  }
+  function stepHero(now){
+    if (!hs.has) return;
+    var u = hero.userData, pi = Math.PI;
+    if (hs.mode === 'jump') {
+      var k = (now - hs.t0) / hs.dur; if (k >= 1) { k = 1; hs.mode = 'idle'; hs.t1 = now; hs.cy = hs.ty; }
+      hero.position.x = hs.sx + (hs.tx - hs.sx) * k; hero.position.z = hs.sz + (hs.tz - hs.sz) * k;
+      hero.position.y = hs.sy + (hs.ty - hs.sy) * k + hs.arc * 4 * k * (1 - k);
+      var w = Math.sin(pi * k); u.armL.rotation.z = -2.5 * w; u.armR.rotation.z = 2.5 * w; u.legL.rotation.x = -0.7 * w; u.legR.rotation.x = 0.7 * w;
+      hero.scale.set(1.25 - 0.1 * w, 1.25 + 0.2 * w, 1.25 - 0.1 * w);
+    } else {
+      hs.cy += (hs.ty - hs.cy) * 0.12;
+      var ph = ((now - hs.t1) % 2.6) / 2.6, hop = ph < 0.18 ? Math.abs(Math.sin(ph / 0.18 * pi)) * 1.1 : 0;
+      hero.position.set(hs.tx, hs.cy + hop, hs.tz);
+      var sw = Math.sin(now * 3) * 0.25; u.armL.rotation.z = -0.35 - sw * 0.3 - (hop ? 1.6 : 0); u.armR.rotation.z = 0.35 + sw * 0.3 + (hop ? 1.6 : 0);
+      u.legL.rotation.x = 0; u.legR.rotation.x = 0; hero.scale.set(1.25, 1.25, 1.25);
+    }
+    hero.rotation.y = th;
+  }
   var th = 0.7, ph = 0.95, rad = 46, tgt = {th: 0.7, ph: 0.95, rad: 46};
   function place(){ cam.position.set(rad * Math.sin(ph) * Math.sin(th), rad * Math.cos(ph), rad * Math.sin(ph) * Math.cos(th)); cam.lookAt(0, 4, 0); }
   function label(txt, col){ var c = document.createElement('canvas'); c.width = 128; c.height = 48; var g = c.getContext('2d');
@@ -2886,16 +2929,22 @@ window.__cid = 'oi3d';
     var S = data.strikes, n = S.length, step = n > 1 ? (S[n-1] - S[0]) / (n - 1) : 50, span = 2.2;
     var c = mode === 'oi' ? data.coi : data.cvol, p = mode === 'oi' ? data.poi : data.pvol;
     var mx = Math.max.apply(null, c.concat(p).concat([1])), sc = 22 / mx;
-    var x0 = -(n - 1) * span / 2;
+    var x0 = -(n - 1) * span / 2, best = null;
     var floor = new THREE.Mesh(new THREE.BoxGeometry(n * span + 2, 0.3, 7), new THREE.MeshPhongMaterial({color: 0x1e293b})); floor.position.set(0, -0.15, 0); grp.add(floor);
     for (var i = 0; i < n; i++){
       var x = x0 + i * span, k = S[i];
       var isS = data.sup != null && Math.abs(k - data.sup) < 1e-6, isR = data.res != null && Math.abs(k - data.res) < 1e-6;
       var cb = box(x, -1.4, c[i] * sc, isR ? 0xfacc15 : 0xef4444), pb = box(x, 1.4, p[i] * sc, isS ? 0xfacc15 : 0x22c55e);
       grp.add(cb); grp.add(pb);
+      var hc = c[i] * sc, hp = p[i] * sc;
+      if (!best || hc > best.h) best = {x: x, z: -1.4, h: hc, side: 'C'};
+      if (hp > best.h) best = {x: x, z: 1.4, h: hp, side: 'P'};
       if (i % 2 === 0 || n < 12){ var lb = label(String(Math.round(k)), isS ? '#86efac' : isR ? '#fca5a5' : '#cbd5e1'); lb.position.set(x, 0.2, 4.6); grp.add(lb); }
-      if (c[i] === Math.max.apply(null, c)){ var t1 = label('C', '#fecaca'); t1.position.set(x, c[i] * sc + 1.6, -1.4); grp.add(t1); }
-      if (p[i] === Math.max.apply(null, p)){ var t2 = label('P', '#bbf7d0'); t2.position.set(x, p[i] * sc + 1.6, 1.4); grp.add(t2); }
+    }
+    if (best) {
+      var topY = Math.max(best.h, 0.05);
+      heroGo(best.x, topY, best.z);
+      var mt = label('MAX', best.side === 'C' ? '#fecaca' : '#bbf7d0'); mt.position.set(best.x, topY + 6.4, best.z); grp.add(mt);
     }
     var sx = x0 + (data.spot - S[0]) / step * span;
     var sl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 8), new THREE.MeshBasicMaterial({color: 0xfb923c})); sl.position.set(sx, 0.2, 0); grp.add(sl);
@@ -2917,7 +2966,7 @@ window.__cid = 'oi3d';
   mb('o3oi', 'oi'); mb('o3vol', 'vol');
   document.getElementById('o3rst').onclick = function(){ tgt = {th: 0.7, ph: 0.95, rad: 46}; };
   window.__update = function(p){ if (!p || p.v === lastV) return; lastV = p.v; data = p; build(); };
-  function loop(){ th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; rad += (tgt.rad - rad) * 0.15; place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
+  function loop(){ th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; rad += (tgt.rad - rad) * 0.15; stepHero(performance.now() / 1000); place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
   place(); loop();
 })();
 </script>"""
