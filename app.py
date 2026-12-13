@@ -2364,7 +2364,7 @@ def table_view(d, spot):
     return pd.concat([lo_.tail(nb), hi_.head(na)]).sort_values("Strike").reset_index(drop=True)
 
 
-def pdf_cell(text, value, strike, col, side, itm_bg):
+def pdf_cell(text, value, strike, col, side, itm_bg, call):
     """PDF bhag 2.5 ka rang code. col = pdf_sr_side ka {"top", "max", "yellow"}; % search wale max ke mukable."""
     pct = value / col["max"] * 100 if col["max"] > 0 else 0.0
     if col["max"] > 0 and float(strike) == col["top"]:
@@ -2372,7 +2372,11 @@ def pdf_cell(text, value, strike, col, side, itm_bg):
     elif col["yellow"] is not None and float(strike) == col["yellow"]:
         bg, fg = "#fde047", "#111111"
     else:
-        return f'<td style="background-color:{itm_bg}"><div class="v">{text}</div><div class="pb">{pct_s(pct)}</div></td>'
+        # halki patti: maan jitna bada, patti utni lambi (Call laal, Put hari)
+        bar, way = ("rgba(248,113,113,.40)", "to left") if call else ("rgba(74,222,128,.50)", "to right")
+        w = max(0.0, min(pct, 100.0))
+        return (f'<td style="background:linear-gradient({way}, {bar} {w:.0f}%, transparent {w:.0f}%), {itm_bg}">'
+                f'<div class="v">{text}</div><div class="pb">{pct_s(pct)}</div></td>')
     return f'<td style="background-color:{bg};color:{fg} !important"><div class="v">{text}</div><div class="pb">{pct_s(pct)}</div></td>'
 
 
@@ -2414,7 +2418,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
                 f'<span class="chip l" title="{_tip}">💧 LIQ {lq["score"]:.0f}% · {lq["side"]}</span>')
         tags.setdefault(ana["max_pain"], []).append('<span class="chip m">🎯 MAX PAIN</span>')
 
-    ITM, NORM = ("#e5e7eb" if pdf else "#fff7cc"), "#ffffff"        # PDF: ITM slete, OTM safed
+    ITM, NORM = "#fff7cc", "#ffffff"
     ncols = 7 if compact else (12 if show_summary else 11)
     rows, spot_done = [], False
     pcr_tags = []
@@ -2428,6 +2432,9 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             spot_done = True
         cbg = ITM if s < spot else NORM
         pbg = ITM if s > spot else NORM
+        if pdf:                                  # Call side gulabi, Put side hara; ITM thoda gehra
+            cbg = "#ffe0e3" if s < spot else "#fff5f6"
+            pbg = "#d9f8e3" if s > spot else "#f3fdf6"
         is_atm = s == atm_strike
         mk = marks.get(fs(s))
         strike_bg = mk["bg"] if (mk and mk.get("bg")) else "#c7d2fe"          # support/resistance strike ka rang, baaki ek hi color
@@ -2451,9 +2458,9 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             + ("" if compact else plain_cell(_iv_txt(r["Call IV"]), cbg))
             + ("" if compact else into_cell(ltp_cell(r["Call LTP"], cbg, True, s, spot, r.get("Call Delta", 0), r.get("Call Gamma", 0)), bs_html(bsm.get((s, "Call")))))
             + into_cell(chg_cell(r["Call OI Chg"], cbg), buildup_tag(r, "Call"))
-            + (pdf_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"], s, pdf_c["cols"]["OI"], "Call OI", cbg) if pdf_c else
+            + (pdf_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"], s, pdf_c["cols"]["OI"], "Call OI", cbg, True) if pdf_c else
                bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red"))
-            + (pdf_cell(fmt_vol(r["Call Vol"]), r["Call Vol"], s, pdf_c["cols"]["Vol"], "Vol", cbg) if pdf_c else
+            + (pdf_cell(fmt_vol(r["Call Vol"]), r["Call Vol"], s, pdf_c["cols"]["Vol"], "Vol", cbg, True) if pdf_c else
                bar_cell(fmt_vol(r["Call Vol"]), r["Call Vol"] / mx["Call Vol"] * 100, cbg, "rgba(251,146,60,.35)", "to left", "red"))
             + into_cell((f'<td style="background:linear-gradient(to bottom,#b91c1c 0 48%,#15803d 52% 100%);font-weight:800;font-size:14px;color:#ffffff">'
                f'<div style="font-size:9px;font-weight:700;color:#fecaca">{mk["top"]}</div>{fs(s)}'
@@ -2461,9 +2468,9 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
                (f'<td style="{bg_css};font-weight:800;font-size:14px;color:#ffffff">' + f'<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][0][0]}</div>{fs(s)}<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][1][0]}</div></td>' if (mk and mk.get("dual")) else f'<td style="{bg_css};font-weight:800;font-size:14px{(";color:" + mk["numfg"]) if mk else ""}">{fs(s)}' + (f'<div style="font-size:9px;font-weight:700;color:{mk["fg"]}">{mk["txt"]}</div>' if mk else '') + '</td>')), rv_html)
             + "<!--/strike-->"
             # PUTS: Volume | OI | OI Chg | LTP | IV | Zone  (PCR column hata diya)
-            + (pdf_cell(fmt_vol(r["Put Vol"]), r["Put Vol"], s, pdf_p["cols"]["Vol"], "Vol", pbg) if pdf_p else
+            + (pdf_cell(fmt_vol(r["Put Vol"]), r["Put Vol"], s, pdf_p["cols"]["Vol"], "Vol", pbg, False) if pdf_p else
                bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green"))
-            + (pdf_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"], s, pdf_p["cols"]["OI"], "Put OI", pbg) if pdf_p else
+            + (pdf_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"], s, pdf_p["cols"]["OI"], "Put OI", pbg, False) if pdf_p else
                bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green"))
             + into_cell(chg_cell(r["Put OI Chg"], pbg), buildup_tag(r, "Put"))
             + ("" if compact else into_cell(ltp_cell(r["Put LTP"], pbg, False, s, spot, r.get("Put Delta", 0), r.get("Put Gamma", 0)), bs_html(bsm.get((s, "Put")))))
@@ -4567,7 +4574,7 @@ def zone_marks(ana, df, spot, levels_out=None):
     sr_tag = {}
     if pdf_sr_on:
         st.caption(f"📘 LTP Calculator tareeka · Imaginary Line = CMP {float(spot):,.2f} · "
-                   "🟦 sabse zyada Volume · 🟩 Put max OI · 🩷 Call max OI · 🟨 doosra (75%+) · slete = ITM")
+                   "🟦 sabse zyada Volume · 🟩 Put max OI · 🩷 Call max OI · 🟨 doosra (75%+) · gehra gulabi / hara = ITM")
 
     def numbered(entries, letter, word, bg, extra_zone1, target):
         z1 = [e for e in entries if e[3]]
