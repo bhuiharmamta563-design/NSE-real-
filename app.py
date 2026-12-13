@@ -1642,32 +1642,6 @@ def strike_extra_tags(strikes, ana):
             continue
         seen.add((k, cls))
         out.setdefault(k, []).append(f'<div class="cz {cls}">⭐{word} {z["n"]}/5</div>')
-    # Scenario plan (BUY / SELL card wala) : entry / exit / target ko nazdiki strike par tag
-    try:
-        _sc = (ana or {}).get("scen") or {}
-        _gap2 = min([b - a for a, b in zip(ks, ks[1:]) if b > a] or [0])
-        _grp = {}
-        for _sd, _arw in (("BUY", "▲"), ("SELL", "▼")):
-            _p0 = _sc.get(_sd)
-            if not _p0:
-                continue
-            for _i, _p in enumerate((_p0, _p0.get("alt"))):
-                if not _p or _p.get("na"):
-                    continue
-                _no = str(_p.get("tag") or (_i + 1))
-                for _kind, _lbl, _v in (("en", "एंट्री", _p.get("ent")), ("ex", "एग्जिट", _p.get("sl")),
-                                        ("tg", "टारगेट", (_p.get("tg") or [None])[0])):
-                    if _v is None or not ks:
-                        continue
-                    _k2 = min(ks, key=lambda x: abs(x - float(_v)))
-                    if _gap2 and abs(_k2 - float(_v)) > _gap2:
-                        continue
-                    _grp.setdefault((_k2, _arw, _kind, _lbl), []).append((_no, float(_v)))
-        for (_k2, _arw, _kind, _lbl), _it in _grp.items():
-            _txt = " · ".join(f"{_arw}{n_} {_lbl} {v_:,.0f}" for n_, v_ in _it)
-            out.setdefault(_k2, []).append(f'<div class="cz {_kind}">{_txt}</div>')
-    except Exception:
-        pass
     dol = (ana or {}).get("dol") or {}
     for q in (ana or {}).get("liq") or []:
         k = float(q["strike"])
@@ -2380,7 +2354,30 @@ TABLE_STRIKES = 10   # option chain table mein spot ke HAR TARAF kitne strike (1
 TABLE_H = 1100       # table iframe ki fix uunchai (har refresh par same)
 
 
-def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT", shift=None, marks=None, vm_txt=None, compact=False):
+def table_view(d, spot):
+    """Table mein dikhne wale strike: spot ke neeche / upar TABLE_STRIKES (kul 20)."""
+    d = d.sort_values("Strike").reset_index(drop=True)
+    lo_, hi_ = d[d["Strike"] <= spot], d[d["Strike"] > spot]
+    tot = 2 * TABLE_STRIKES
+    nb = min(len(lo_), max(TABLE_STRIKES, tot - len(hi_)))
+    na = min(len(hi_), tot - nb)
+    return pd.concat([lo_.tail(nb), hi_.head(na)]).sort_values("Strike").reset_index(drop=True)
+
+
+def pdf_cell(text, value, strike, col, side, itm_bg):
+    """PDF bhag 2.5 ka rang code. col = pdf_sr_side ka {"top", "max", "yellow"}; % search wale max ke mukable."""
+    pct = value / col["max"] * 100 if col["max"] > 0 else 0.0
+    if col["max"] > 0 and float(strike) == col["top"]:
+        bg, fg = {"Vol": ("#1d4ed8", "#ffffff"), "Put OI": ("#15803d", "#ffffff"), "Call OI": ("#f9a8d4", "#111111")}[side]
+    elif col["yellow"] is not None and float(strike) == col["yellow"]:
+        bg, fg = "#fde047", "#111111"
+    else:
+        return f'<td style="background-color:{itm_bg}"><div class="v">{text}</div><div class="pb">{pct_s(pct)}</div></td>'
+    return f'<td style="background-color:{bg};color:{fg} !important"><div class="v">{text}</div><div class="pb">{pct_s(pct)}</div></td>'
+
+
+def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT", shift=None, marks=None, vm_txt=None, compact=False,
+                     pdf=None):
     marks = marks or {}
     if compact:                       # sirf OI / Volume / OI Chg: summary (zone, PCR) bhi band
         show_summary = False
@@ -2389,11 +2386,9 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
     atm_idx = int((d["Strike"] - spot).abs().idxmin())
     atm_strike = d.loc[atm_idx, "Strike"]
     # Spot ke neeche 10 aur upar 10 strike (kul 20). Rows ki ginti fix => table upar-niche nahi hilti
-    _lo, _hi = d[d["Strike"] <= spot], d[d["Strike"] > spot]
-    _tot = 2 * TABLE_STRIKES
-    _nb = min(len(_lo), max(TABLE_STRIKES, _tot - len(_hi)))
-    _na = min(len(_hi), _tot - _nb)
-    view = pd.concat([_lo.tail(_nb), _hi.head(_na)]).sort_values("Strike").reset_index(drop=True)
+    view = table_view(d, spot)
+    pdf_c = (pdf or {}).get("supply") or {}            # Call side (Resistance)
+    pdf_p = (pdf or {}).get("demand") or {}            # Put side (Support)
 
     bsm = {} if compact else buy_sell_map(view)
     extra = strike_extra_tags(view["Strike"], ana)
@@ -2417,7 +2412,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
                 f'<span class="chip l" title="{_tip}">💧 LIQ {lq["score"]:.0f}% · {lq["side"]}</span>')
         tags.setdefault(ana["max_pain"], []).append('<span class="chip m">🎯 MAX PAIN</span>')
 
-    ITM, NORM = "#fff7cc", "#ffffff"
+    ITM, NORM = ("#e5e7eb" if pdf else "#fff7cc"), "#ffffff"        # PDF: ITM slete, OTM safed
     ncols = 7 if compact else (12 if show_summary else 11)
     rows, spot_done = [], False
     pcr_tags = []
@@ -2454,16 +2449,20 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             + ("" if compact else plain_cell(_iv_txt(r["Call IV"]), cbg))
             + ("" if compact else into_cell(ltp_cell(r["Call LTP"], cbg, True, s, spot, r.get("Call Delta", 0), r.get("Call Gamma", 0)), bs_html(bsm.get((s, "Call")))))
             + into_cell(chg_cell(r["Call OI Chg"], cbg), buildup_tag(r, "Call"))
-            + bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red")
-            + bar_cell(fmt_vol(r["Call Vol"]), r["Call Vol"] / mx["Call Vol"] * 100, cbg, "rgba(251,146,60,.35)", "to left", "red")
+            + (pdf_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"], s, pdf_c["cols"]["OI"], "Call OI", cbg) if pdf_c else
+               bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red"))
+            + (pdf_cell(fmt_vol(r["Call Vol"]), r["Call Vol"], s, pdf_c["cols"]["Vol"], "Vol", cbg) if pdf_c else
+               bar_cell(fmt_vol(r["Call Vol"]), r["Call Vol"] / mx["Call Vol"] * 100, cbg, "rgba(251,146,60,.35)", "to left", "red"))
             + into_cell((f'<td style="background:linear-gradient(to bottom,#b91c1c 0 48%,#15803d 52% 100%);font-weight:800;font-size:14px;color:#ffffff">'
                f'<div style="font-size:9px;font-weight:700;color:#fecaca">{mk["top"]}</div>{fs(s)}'
                f'<div style="font-size:9px;font-weight:700;color:#bbf7d0">{mk["bot"]}</div></td>' if (mk and mk.get("both")) else
                (f'<td style="{bg_css};font-weight:800;font-size:14px;color:#ffffff">' + f'<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][0][0]}</div>{fs(s)}<div style="font-size:9px;font-weight:700;color:#ffffff">{mk["dual"][1][0]}</div></td>' if (mk and mk.get("dual")) else f'<td style="{bg_css};font-weight:800;font-size:14px{(";color:" + mk["numfg"]) if mk else ""}">{fs(s)}' + (f'<div style="font-size:9px;font-weight:700;color:{mk["fg"]}">{mk["txt"]}</div>' if mk else '') + '</td>')), rv_html)
             + "<!--/strike-->"
             # PUTS: Volume | OI | OI Chg | LTP | IV | Zone  (PCR column hata diya)
-            + bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green")
-            + bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green")
+            + (pdf_cell(fmt_vol(r["Put Vol"]), r["Put Vol"], s, pdf_p["cols"]["Vol"], "Vol", pbg) if pdf_p else
+               bar_cell(fmt_vol(r["Put Vol"]), r["Put Vol"] / mx["Put Vol"] * 100, pbg, "rgba(96,165,250,.35)", "to right", "green"))
+            + (pdf_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"], s, pdf_p["cols"]["OI"], "Put OI", pbg) if pdf_p else
+               bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green"))
             + into_cell(chg_cell(r["Put OI Chg"], pbg), buildup_tag(r, "Put"))
             + ("" if compact else into_cell(ltp_cell(r["Put LTP"], pbg, False, s, spot, r.get("Put Delta", 0), r.get("Put Gamma", 0)), bs_html(bsm.get((s, "Put")))))
             + ("" if compact else plain_cell(_iv_txt(r["Put IV"]), pbg))
@@ -4345,28 +4344,6 @@ def current_shift():
     return None
 
 
-def day_open():
-    """Us din ka pehla (9:15 wala) bhav. Weekend / market se pehle: pichhle trading din ka. Na mile to None."""
-    key = f"day_open_{inst_name}_{chart_day}"
-    if st.session_state.get(key):
-        return st.session_state[key]
-    try:
-        if chart_day == today_ist():
-            c_, src_, _ = fetch_candles(inst_key)
-            c = day_5m_candles(c_, src_)
-            keep = src_ == "intraday"
-        else:
-            c, keep = fetch_candles_for_day(inst_key, chart_day)[0], True
-        if c is None or c.empty:
-            return None
-        o = float(c.iloc[0]["open"])
-        if keep:                       # aaj ka asli open mil gaya, din bhar wahi rahe
-            st.session_state[key] = o
-        return o
-    except Exception:
-        return None
-
-
 def pdf_sr_side(d, ref, atm, win, side):
     """LTP Calculator PDF ke niyam (bhag 3, 4, 6, 7):
     - Imaginary Line ka joda (ref ke neeche / upar wali strike) se OTM ki taraf chalo (Call: upar, Put: neeche).
@@ -4398,10 +4375,12 @@ def pdf_sr_side(d, ref, atm, win, side):
                 best = (k_, v_)
         return best
 
-    def yellow(items, top):
+    def yellow(items, top, name):
         if top[1] <= 0:
             return None, 0.0
-        rest = [x for x in items if x[0] != top[0]]
+        # PDF: column ka doosra sabse bada (ITM strike bhi ginte). Sabse bade se upar wali ITM value search ke bahar hai.
+        rest = [(k_, float(rows[k_][f"{pre} {name}"])) for k_ in ks if k_ != top[0] and k_ in rows]
+        rest = [x for x in rest if x[1] <= top[1]]
         if not rest:
             return None, 0.0
         k2, v2 = max(rest, key=lambda x: x[1])
@@ -4413,8 +4392,8 @@ def pdf_sr_side(d, ref, atm, win, side):
         return None
     k = next(x for x in seq if x == tv[0] or x == to[0])
     hit_v, hit_o = (k == tv[0]), (k == to[0])
-    yv, pv = yellow(vi, tv)
-    yo, po = yellow(oi, to)
+    yv, pv = yellow(vi, tv, "Vol")
+    yo, po = yellow(oi, to, "OI")
     toward = (lambda y: y < k) if res else (lambda y: y > k)      # line ki taraf = Resistance ke liye neeche, Support ke liye upar
     wt, wa = ("B", "T") if res else ("T", "B")                    # line ki taraf: Resistance WTB / Support WTT
     st_of = lambda y: "S" if y is None else (wt if toward(y) else wa)
@@ -4437,43 +4416,38 @@ def pdf_sr_side(d, ref, atm, win, side):
         else:
             status, y, p = sd, dy, dp_
         basis = "Vol" if hit_v else "OI"
-    return {"k": k, "status": status, "y": y, "ypct": float(p), "basis": basis, "hit_v": hit_v, "hit_o": hit_o}
+    return {"k": k, "status": status, "y": y, "ypct": float(p), "basis": basis, "hit_v": hit_v, "hit_o": hit_o,
+            "cols": {"Vol": {"top": tv[0], "max": tv[1], "yellow": yv}, "OI": {"top": to[0], "max": to[1], "yellow": yo}}}
 
 
 def pdf_track(side, r):
     """Prtishat ka khel (Game of Percentage): pichhle refresh se tulna karke chalan batata hai.
     - Pila box wala % badh raha / ghat raha / box ghayab.
-    - Level shift hone par purane strike ka pila box anedekha (jab tak wo pehle ghayab hokar dobara na aaye)."""
+    - Status hamesha PDF bhag 7 se aata hai; yahan use badla nahi jata."""
     key = f"pg_{inst_name}_{expiry_date}_{side}"
     s0 = st.session_state.get(key) or {}
-    k, y, pct, raw_status = r["k"], r["y"], r["ypct"], r["status"]
-    ign, trend, last, vanish, shift = s0.get("ign"), s0.get("trend"), s0.get("pct"), s0.get("vanish"), s0.get("shift")
+    k, y, pct, status = r["k"], r["y"], r["ypct"], r["status"]
+    trend, last, vanish, shift = s0.get("trend"), s0.get("pct"), s0.get("vanish"), s0.get("shift")
     if s0 and not st.session_state.get("_is_past"):
         if float(s0["k"]) != float(k):                           # level khisak gaya
-            ign, trend, last, vanish = float(s0["k"]), None, None, None
+            trend, last, vanish = None, (pct if y is not None else None), None
             shift = f"{fs(s0['k'])} → {fs(k)}"
         else:
-            if ign is not None and (y is None or float(y) != float(ign)):
-                ign = None                                       # purana box hat gaya: ab dobara aaye to gino
             same_box = y is not None and s0.get("y") is not None and float(y) == float(s0["y"])
             if same_box and last is not None:
                 if pct > last + 0.05:
                     trend, last = "up", pct
                 elif pct < last - 0.05:
                     trend, last = "down", pct
-            elif y is None and s0.get("y") is not None and not s0.get("ignored"):
-                trend, vanish = None, s0.get("status")           # box ghayab: Strong + dabav
+            elif y is None and s0.get("y") is not None:
+                trend, vanish = None, s0.get("status")           # box ghayab
             elif y is not None:
-                trend, vanish, last = None, None, pct            # naya / wapas aaya box
+                trend, vanish, last = None, None, pct            # naya box
     elif y is not None:
         last = pct
-    ignored = ign is not None and y is not None and float(y) == float(ign)
-    st.session_state[key] = {"k": k, "y": y, "pct": last, "status": raw_status, "ign": ign, "trend": trend,
-                             "vanish": vanish, "shift": shift, "ignored": ignored}
-    out = dict(r, trend=trend, vanish=(vanish if (y is None or ignored) else None), shift=shift)
-    if ignored:
-        out.update(status="S", y=None, ignored=ign)
-    return out
+    st.session_state[key] = {"k": k, "y": y, "pct": last, "status": status, "trend": trend,
+                             "vanish": vanish, "shift": shift}
+    return dict(r, trend=trend, vanish=(vanish if y is None else None), shift=shift)
 
 
 def pg_read(r):
@@ -4507,7 +4481,7 @@ def pg_chart_zones(step):
             continue
         txt, _dr = pg_read(r)
         word = "सपोर्ट" if sup else "रेजिस्टेंस"
-        lab = f"{word} {fs(r['k'])} [{r['basis']}] · {txt}" + (f" · पुराना बॉक्स {fs(r['ignored'])} अनदेखा" if r.get("ignored") is not None else "")
+        lab = f"{word} {fs(r['k'])} [{r['basis']}] · {txt}"
         if r.get("shift"):
             lab += f" · शिफ्ट {r['shift']}"
         zs.append({"sup": sup, "full": (r["k"] - h, r["k"] + h), "name": word, "lab": lab, "color": "#15803d" if sup else "#b91c1c"})
@@ -4576,10 +4550,9 @@ def zone_marks(ana, df, spot, levels_out=None):
 
     sup_map, res_map = {}, {}                                    # strike -> (label, bg)
     sr_tag = {}
-    d_open = day_open() if pdf_sr_on else None
     if pdf_sr_on:
-        st.caption(f"📘 Support / Resistance: din ke open {d_open:,.2f} ke hisaab se" if d_open
-                   else "📘 Support / Resistance: open bhav nahi mila, abhi ke bhav ke hisaab se")
+        st.caption(f"📘 LTP Calculator tareeka · Imaginary Line = CMP {float(spot):,.2f} · "
+                   "🟦 sabse zyada Volume · 🟩 Put max OI · 🩷 Call max OI · 🟨 doosra (75%+) · slete = ITM")
 
     def numbered(entries, letter, word, bg, extra_zone1, target):
         z1 = [e for e in entries if e[3]]
@@ -4598,8 +4571,7 @@ def zone_marks(ana, df, spot, levels_out=None):
         """Zone 1 = Volume wala ya OI wala zone, jo bhi samne (strike par) zyada % ka ho."""
         cols = "Put" if side == "demand" else "Call"
         if pdf_sr_on:      # LTP Calculator PDF ke niyam: line se OTM ki taraf, Vol / OI ka pehla max (pdf_sr_side)
-            _stp = float(pd.Series(sorted(d["Strike"].astype(float).unique())).diff().dropna().min() or 50.0)
-            r_ = pdf_sr_side(d, d_open if d_open else float(spot), atm, TABLE_STRIKES * _stp, side)
+            r_ = pdf_sr_side(table_view(d, spot), float(spot), atm, float("inf"), side)
             if r_ is None:
                 return _rec_lv(side, None)
             r_ = pdf_track(side, r_)
@@ -5392,7 +5364,8 @@ def render_table(df, spot, n, ana, show_summary, label, height):
             vm_txt = " · ".join(x for x in [vm_txt, _pl] if x)
     except Exception:
         pass
-    _tbl = build_table_body(df, spot, n, ana, show_summary, label, current_shift(), _marks, vm_txt)
+    _tbl = build_table_body(df, spot, n, ana, show_summary, label, current_shift(), _marks, vm_txt,
+                            pdf=st.session_state.get("pdf_sr") if pdf_sr_on else None)
     st.session_state["oc_levels"] = {"inst": inst_name, "exp": expiry_date,
                                      "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
                                      "res": float(_lv_out["supply"]) if _lv_out.get("supply") is not None else None}
