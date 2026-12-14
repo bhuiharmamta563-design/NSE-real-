@@ -345,9 +345,9 @@ chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True, key="
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
 chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
-refresh_secs = 0.8
+refresh_secs = 0.5
 if auto_refresh:
-    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=3)
+    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.5, 0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=0)
 break_step = 3.0                             # break ke baad OI/Volume % itna badhe to bole
 
 
@@ -8023,6 +8023,23 @@ def poi_levels(df, spot, ana, n=None):
 #         st.fragment(run_every=0.5)(render_live_nifty_banner)()
 #     else:
 #         render_live_nifty_banner()
+
+
+# Feed reset: WebSocket atak jaye to ek button se naya connection (Reboot ki zaroorat nahi)
+if st.sidebar.button("🔌 Live feed reset", key="feed_reset_btn"):
+    try:
+        _old = get_nifty_feed_v2()
+        for _m in ("close", "stop", "disconnect"):
+            if hasattr(_old, _m):
+                try:
+                    getattr(_old, _m)()
+                except Exception as _hx:
+                    _dbg("feed_reset", _hx)
+                break
+    except Exception as _hx:
+        _dbg("feed_reset", _hx)
+    get_nifty_feed_v2.clear()
+    st.rerun()
 
 
 # Background jaanch: browser band ho tab bhi (app jaagti rahe to) Telegram par zone alert
