@@ -2433,7 +2433,7 @@ TABLE_CSS = """
       th.shmid{white-space:normal;font-size:12px;color:#6b7280;font-weight:700;}
 
       tr.spotrow td{background:linear-gradient(90deg,#f97316,#ef4444,#f97316);color:#fff;font-weight:800;
-                    padding:5px 4px;font-size:13px;letter-spacing:.5px;border:none;}
+                    padding:1px 4px;font-size:11px;line-height:1.2;letter-spacing:0;border:none;}
       .sp{display:block;width:max-content;margin:2px auto 0;font-size:12px;font-weight:700;background:#fff;color:#1d4ed8;border-radius:4px;padding:0 4px;}
       .bt{display:block;width:max-content;margin:2px auto 0;font-size:12px;font-weight:700;border-radius:4px;padding:0 4px;color:#fff;}
       .bt.bg{background:#15803d;} .bt.br{background:#b91c1c;} .bt.bc{background:#0e7490;} .bt.bu{background:#a16207;}
