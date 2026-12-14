@@ -372,7 +372,7 @@ CHART_GAP = chart_gap_pct / 100.0
 fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minute)", value=False)
 pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
 chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True, key="k_chain_3d")
-oi3d_on = st.sidebar.checkbox("🧱 Live 3D khambe (OI / Volume)", value=True)
+oi3d_on = False                              # 3D khambe hata diye gaye
 
 
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
@@ -6324,8 +6324,6 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     # Call/put wall ki jagah sirf Scenario wala laal/rangeen box
     components.html(push_html("table", {"html": _tbl, 
                                         "wall": st.session_state.get("coa_badge", "")}), height=0)
-    if oi3d_on:
-        render_oi3d(df, spot, expiry_date)
     try:
         if _coa and SHOW_COA_BOX:      # COA box chhupa hai; scenario ka hisaab / rules aur upar ka badge chalte rahenge
             st.markdown("<div style='height:640px;overflow-y:auto;overflow-x:hidden'>" + _coa.replace("\n", " ") + "</div>", unsafe_allow_html=True)
