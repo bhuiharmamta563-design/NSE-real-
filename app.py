@@ -2734,6 +2734,18 @@ function applyZoom(){
   var fsNow = document.fullscreenElement || document.webkitFullscreenElement;
   if (fsNow) fillRows(t);
   var lab = document.getElementById('tfit'); if (lab) lab.textContent = fitMode ? '⤢ Fit ✓' : '⤢ Fit';
+  fitFrame();
+}
+function fitFrame(){                         // iframe ki fix 1100px uunchai ki jagah table jitni hi jagah lo (khali jagah nahi)
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) return;
+    var fe = window.frameElement, oc = document.getElementById('oc'); if (!fe || !oc) return;
+    var h = Math.max(300, Math.ceil(oc.getBoundingClientRect().height) + 8);
+    if (Math.abs(fe.offsetHeight - h) <= 2) return;
+    fe.style.height = h + 'px'; fe.setAttribute('height', h);
+    var c = fe.closest ? fe.closest('[data-testid="stElementContainer"]') : null;
+    if (c) { c.style.minHeight = h + 'px'; c.__mh = h; }
+  } catch (e) {}
 }
 function fillRows(t){                        // bachi jagah sirf data rows me bante (header kabhi lamba nahi), har row max 35% badhe
   var rows = Array.prototype.filter.call(t.rows, function(r){ return r.cells[0] && r.cells[0].tagName === 'TD'; });
@@ -2817,6 +2829,8 @@ ANTI_SHAKE_JS = r"""
     if (w !== lockW) { lockW = w; resetLock(); }
     boxes().forEach(function(e){
       if (e.querySelector('[data-testid="stExpander"],[data-testid="stVerticalBlock"],details')) return;
+      var tt = e.querySelector('[data-testid]'), sg = tt ? tt.getAttribute('data-testid') : '';
+      if (e.__sg !== sg) { e.__sg = sg; e.__mh = 0; e.style.minHeight = ''; }   /* slot mein ab alag cheez hai: purani uunchai chhodo */
       var h = e.offsetHeight;
       if (h > (e.__mh || 0)) { e.__mh = h; e.style.minHeight = h + 'px'; }
     });
