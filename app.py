@@ -2952,6 +2952,12 @@ window.__cid = 'oi3d';
   function wide(txt, col){ var c = document.createElement('canvas'); c.width = 320; c.height = 48; var g = c.getContext('2d');
     g.fillStyle = col; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 160, 34);
     var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthTest: false})); sp.scale.set(12, 1.8, 1); return sp; }
+  // khambe ki deewar par seedha (khadi) chhoti likhawat: neeche se upar padhi jaati hai
+  function vlabel(txt, col){
+    var c = document.createElement('canvas'); c.width = 48; c.height = 160; var g = c.getContext('2d');
+    g.translate(24, 80); g.rotate(-Math.PI / 2); g.font = 'bold 34px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.strokeText(txt, 0, 0); g.fillStyle = col; g.fillText(txt, 0, 0);
+    return new THREE.Mesh(new THREE.PlaneGeometry(0.95, 3.17), new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2})); }
   // ⚔️ Yodha: Support aur Resistance par ek-ek pehredar. Price level tod na paaye to yodha bhala maar kar use gira deta hai.
   // ===== Realistic characters: procedural PBR models, environment reflections, IK arms =====
   var HS = 1.75, YV = new THREE.Vector3(0, 1, 0), envTex = null;
@@ -3315,6 +3321,12 @@ window.__cid = 'oi3d';
       hp.push(khamba(i, x, 1.4, p[i], pc[i], pneg ? 0x14532d : isS ? 0xfacc15 : 0x22c55e, isS ? 0xfef9c3 : 0xbbf7d0, 'P'));
       all.push({x: x, z: -1.4, h: c[i] * sc, top: hc[i]}); all.push({x: x, z: 1.4, h: p[i] * sc, top: hp[i]});
       var lb = label(String(Math.round(k)), isS ? '#86efac' : isR ? '#fca5a5' : '#cbd5e1'); lb.position.set(x, 0.2, i % 2 ? 6.6 : 4.6); grp.add(lb);
+      // strike khambe ke andar: Put (aage) neeche se, Call (peeche) upar se; chhota khamba ho to uske thik upar
+      [[c[i] * sc, -1.4, 0, isR], [p[i] * sc, 1.4, 1, isS]].forEach(function(m){
+        var hh = m[0], vt = vlabel(String(Math.round(k)), m[3] ? '#fde047' : '#ffffff');
+        var inside = hh >= 3.5, yc = !inside ? hh + 0.15 + 1.585 : m[2] ? 0.15 + 1.585 : hh - 0.15 - 1.585;
+        vt.position.set(x, yc, m[1] + (inside ? 0.76 : 0)); vt.renderOrder = 4; grp.add(vt);
+      });
     }
     all.sort(function(a, b){ return b.h - a.h; });
     var top3 = all.slice(0, 3).filter(function(r){ return r.h > 0.05; }), rc = ['#fde047', '#e5e7eb', '#fdba74'];
