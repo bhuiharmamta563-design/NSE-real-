@@ -345,9 +345,9 @@ chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True, key="
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
 chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
-refresh_secs = 0.5
+refresh_secs = 1
 if auto_refresh:
-    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.5, 0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=0)
+    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.5, 0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=2)
 break_step = 3.0                             # break ke baad OI/Volume % itna badhe to bole
 
 
@@ -2405,19 +2405,9 @@ TABLE_CSS = """
       #oc:fullscreen .bar{flex:none;padding:2px 4px;}
       #oc:fullscreen .wrap{flex:1 1 auto;min-height:0;overflow:auto;}
       #oc:fullscreen table{width:100%;}
-      #oc:fullscreen .mv,#oc:fullscreen .bs,#oc:fullscreen .mx,#oc:fullscreen .cz{display:none !important;}   /* full screen saaf: LTP ke neeche wali line aur tags chhupe */
-      #oc:fullscreen #wallbar{font-size:10px;line-height:1.3;}
-      #oc:fullscreen #wallbar>*{margin-bottom:4px;}
-      #oc:fullscreen .zb,#oc:fullscreen #fsbtn{padding:5px 9px;font-size:12px;margin:0 4px 5px 0;}
-      #oc:fullscreen #shtime{font-size:12px;padding:3px 4px;margin:0 4px 5px 0;}
       #oc:-webkit-full-screen{overflow:hidden;padding:6px;box-sizing:border-box;display:flex;flex-direction:column;}
       #oc:-webkit-full-screen .bar{flex:none;padding:2px 4px;}
-      #oc:-webkit-full-screen .mv,#oc:-webkit-full-screen .bs,#oc:-webkit-full-screen .mx,#oc:-webkit-full-screen .cz{display:none !important;}   /* full screen saaf: LTP ke neeche wali line aur tags chhupe */
       #oc:-webkit-full-screen .wrap{flex:1 1 auto;min-height:0;overflow:auto;}
-      #oc:-webkit-full-screen #wallbar{font-size:10px;line-height:1.3;}
-      #oc:-webkit-full-screen #wallbar>*{margin-bottom:4px;}
-      #oc:-webkit-full-screen .zb,#oc:-webkit-full-screen #fsbtn{padding:5px 9px;font-size:12px;margin:0 4px 5px 0;}
-      #oc:-webkit-full-screen #shtime{font-size:12px;padding:3px 4px;margin:0 4px 5px 0;}
       table{width:100%;border-collapse:collapse;font-size:18px;text-align:center;}
       th{position:sticky;top:0;z-index:2;font-size:15px;padding:8px 3px;color:#374151;background:#f9fafb;border-bottom:2px solid #e5e7eb;white-space:nowrap;}
       th.calls{background:#fee2e2;color:#b91c1c;letter-spacing:1px;}
@@ -2480,7 +2470,6 @@ function applyZoom(){
   zs = Math.min(3, Math.max(0.35, zs));
   t.style.zoom = zs;
   var fsNow = document.fullscreenElement || document.webkitFullscreenElement;
-  if (fsNow) fillRows(t);
   var lab = document.getElementById('tfit'); if (lab) lab.textContent = fitMode ? '⤢ Fit ✓' : '⤢ Fit';
   fitFrame();
 }
