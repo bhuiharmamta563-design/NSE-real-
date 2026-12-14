@@ -3325,11 +3325,11 @@ window.__cid = 'oi3d';
       hc.push(khamba(i, x, -1.4, c[i], cc[i], cneg ? 0x7f1d1d : isR ? 0xfacc15 : 0xef4444, isR ? 0xfef9c3 : 0xfca5a5, 'C'));
       hp.push(khamba(i, x, 1.4, p[i], pc[i], pneg ? 0x14532d : isS ? 0xfacc15 : 0x22c55e, isS ? 0xfef9c3 : 0xbbf7d0, 'P'));
       all.push({x: x, z: -1.4, h: c[i] * sc, top: hc[i]}); all.push({x: x, z: 1.4, h: p[i] * sc, top: hp[i]});
-      // strike khambe ke andar: Put (aage) neeche se, Call (peeche) upar se; chhota khamba ho to uske thik upar
-      if (mode === 'gex') [[c[i] * sc, -1.4, 0, isR], [p[i] * sc, 1.4, 1, isS]].forEach(function(m){   // sirf GEX button dabane par
-        var hh = m[0], vt = vlabel(String(Math.round(k)), m[3] ? '#fde047' : '#ffffff');
-        var inside = hh >= 3.5, yc = !inside ? hh + 0.15 + 1.585 : m[2] ? 0.15 + 1.585 : hh - 0.15 - 1.585;
-        vt.position.set(x, yc, m[1] + (inside ? 0.76 : 0)); vt.renderOrder = 4; grp.add(vt);
+      // strike khambe ke andar (khadi likhawat), har mode mein: sirf bade khambon par; chhote khambon par nahi
+      [[c[i] * sc, -1.4, 0, isR], [p[i] * sc, 1.4, 1, isS]].forEach(function(m){
+        var hh = m[0]; if (hh < 3.5) return;
+        var vt = vlabel(String(Math.round(k)), m[3] ? '#fde047' : '#ffffff');
+        vt.position.set(x, m[2] ? 0.15 + 1.585 : hh - 0.15 - 1.585, m[1] + 0.76); vt.renderOrder = 4; grp.add(vt);
       });
     }
     all.sort(function(a, b){ return b.h - a.h; });
