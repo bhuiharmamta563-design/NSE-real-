@@ -2952,57 +2952,223 @@ window.__cid = 'oi3d';
     g.fillStyle = col; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 160, 34);
     var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthTest: false})); sp.scale.set(12, 1.8, 1); return sp; }
   // ⚔️ Yodha: Support aur Resistance par ek-ek pehredar. Price level tod na paaye to yodha bhala maar kar use gira deta hai.
-  function M(c){ return new THREE.MeshPhongMaterial({color: c, shininess: 60}); }
-  function part(g, geo, col, x, y, z){ var m = new THREE.Mesh(geo, M(col)); m.position.set(x, y, z); g.add(m); return m; }
-  function spear(){ var g = new THREE.Group();
-    part(g, new THREE.CylinderGeometry(0.07, 0.07, 3.2, 8), 0xa16207, 0, 0, 0);
-    part(g, new THREE.ConeGeometry(0.22, 0.6, 8), 0xe5e7eb, 0, 1.9, 0); return g; }
+  // ===== Realistic characters: procedural PBR models, environment reflections, IK arms =====
+  var HS = 1.75, YV = new THREE.Vector3(0, 1, 0), envTex = null;
+  try {
+    var pmg = new THREE.PMREMGenerator(renderer), es = new THREE.Scene();
+    var gcv = document.createElement('canvas'); gcv.width = 4; gcv.height = 256;
+    var gx = gcv.getContext('2d'), gr0 = gx.createLinearGradient(0, 0, 0, 256);
+    gr0.addColorStop(0, '#a9bff0'); gr0.addColorStop(0.45, '#46506f'); gr0.addColorStop(1, '#171b2c');
+    gx.fillStyle = gr0; gx.fillRect(0, 0, 4, 256);
+    es.add(new THREE.Mesh(new THREE.SphereGeometry(40, 16, 12), new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(gcv), side: THREE.BackSide})));
+    [[0xffe9c8, 6, [18, 22, 20], 16, 12], [0x9cc8ff, 3, [-26, 10, -14], 12, 10], [0xffffff, 4, [0, 34, 0], 22, 22], [0xffc27a, 2, [0, 4, 30], 20, 6]].forEach(function(s){
+      var m = new THREE.Mesh(new THREE.PlaneGeometry(s[3], s[4]), new THREE.MeshBasicMaterial({color: new THREE.Color(s[0]).multiplyScalar(s[1]), side: THREE.DoubleSide}));
+      m.position.set(s[2][0], s[2][1], s[2][2]); m.lookAt(0, 0, 0); es.add(m); });
+    envTex = pmg.fromScene(es, 0.03).texture;
+  } catch (e) { envTex = null; }
+  function SM(c, r, m, o){ var p = {color: c, roughness: r, metalness: m, envMap: envTex, envMapIntensity: 1.15}; if (o) for (var q in o) p[q] = o[q]; return new THREE.MeshStandardMaterial(p); }
+  function scaleTex(base, hi, line, rx, ry){
+    var c = document.createElement('canvas'); c.width = c.height = 128; var g = c.getContext('2d'); g.fillStyle = base; g.fillRect(0, 0, 128, 128);
+    for (var j = -1; j < 9; j++) for (var i = -1; i < 9; i++){
+      var x = i * 16 + (j & 1 ? 8 : 0), y = j * 16, gr = g.createRadialGradient(x, y - 3, 1, x, y, 10);
+      gr.addColorStop(0, hi); gr.addColorStop(1, base); g.fillStyle = gr; g.strokeStyle = line; g.lineWidth = 1.6;
+      g.beginPath(); g.ellipse(x, y, 8.5, 8.5, 0, 0, 6.2832); g.fill(); g.stroke(); }
+    var t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx || 3, ry || 2); t.anisotropy = 4; return t; }
+  // chhote helpers: stick (tapered), ball, ellipsoid, cone, chain
+  function seg(par, mat, a, b, r0, r1, k, n){
+    var va = new THREE.Vector3(a[0] * k, a[1] * k, a[2] * k), vb = new THREE.Vector3(b[0] * k, b[1] * k, b[2] * k), d = vb.clone().sub(va), L = d.length();
+    var m = new THREE.Mesh(new THREE.CylinderGeometry(r1 * k, r0 * k, L, n || 12, 1), mat);
+    m.position.copy(va).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(YV, d.multiplyScalar(1 / (L || 1))); par.add(m); return m; }
+  function ball(par, mat, p, r, k, sx, sy, sz){ var m = new THREE.Mesh(new THREE.SphereGeometry(r * k, 16, 12), mat); m.position.set(p[0] * k, p[1] * k, p[2] * k); if (sx) m.scale.set(sx, sy, sz); par.add(m); return m; }
+  function ell(par, mat, r, p, k, ws){ var m = new THREE.Mesh(new THREE.SphereGeometry(1, ws || 18, ws ? Math.round(ws * 0.75) : 14), mat); m.scale.set(r[0] * k, r[1] * k, r[2] * k); m.position.set(p[0] * k, p[1] * k, p[2] * k); par.add(m); return m; }
+  function cone(par, mat, p, rad, h, k, rot){ var m = new THREE.Mesh(new THREE.ConeGeometry(rad * k, h * k, 8), mat); m.position.set(p[0] * k, p[1] * k, p[2] * k); if (rot) m.rotation.set(rot[0], rot[1], rot[2]); par.add(m); return m; }
+  function chain(par, mat, pts, rad, k){ for (var i = 0; i < pts.length; i++){ ball(par, mat, pts[i], rad[i], k); if (i) seg(par, mat, pts[i - 1], pts[i], rad[i - 1], rad[i], k, 14); } }
+  // do-haddi wala haath (IK): kandha -> kohni -> haath
+  var _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3(), _f = new THREE.Vector3();
+  function ik(P0, T, l1, l2, pole, E, H){
+    var d = _a.copy(T).sub(P0), L = d.length() || 0.001, mx = l1 + l2 - 0.002;
+    if (L > mx) { d.multiplyScalar(mx / L); L = mx; }
+    var u = _b.copy(d).multiplyScalar(1 / L), x = (L * L + l1 * l1 - l2 * l2) / (2 * L), h = Math.sqrt(Math.max(l1 * l1 - x * x, 0));
+    var n = _c.copy(pole).addScaledVector(u, -pole.dot(u)); if (n.lengthSq() < 1e-6) n.set(0, -1, 0); n.normalize();
+    E.copy(P0).addScaledVector(u, x).addScaledVector(n, h); H.copy(P0).add(d); }
+  function putSeg(m, a, b){ var d = _d.copy(b).sub(a), L = d.length() || 0.0001; m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(YV, d.multiplyScalar(1 / L)); m.scale.set(1, L, 1); }
+  var POLE_R = new THREE.Vector3(0.5, -1, -0.7), POLE_L = new THREE.Vector3(-0.5, -1, -0.45);
+
+  // Bhala: lakdi ka danda, chamda lipta grip (haath yahin), loha-pheta, patti jaisa phal, laal jhabba. Origin = grip.
+  function spear(){
+    var g = new THREE.Group(), wood = SM(0x7b4a22, 0.68, 0), wrap = SM(0x3b2414, 0.85, 0), steel = SM(0xdde2ea, 0.22, 1), gold = SM(0xd9a93a, 0.3, 0.95), red = SM(0xb91c1c, 0.8, 0, {side: THREE.DoubleSide});
+    function cyl(rb, rt, h, y, mat){ var m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 12), mat); m.position.y = y; g.add(m); return m; }
+    cyl(0.06, 0.045, 3.3, -0.35, wood); cyl(0.078, 0.078, 0.8, 0, wrap); cyl(0.085, 0.085, 0.05, 0.42, gold); cyl(0.085, 0.085, 0.05, -0.42, gold);
+    cyl(0.05, 0.075, 0.22, -2.0, steel); cyl(0.075, 0.075, 0.14, 1.28, gold); cyl(0.09, 0.05, 0.3, 1.45, steel);
+    var tas = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.5, 12, 1, true), red); tas.position.y = 1.1; g.add(tas);
+    var pr = [[0.0, 0], [0.045, 0.02], [0.14, 0.22], [0.16, 0.38], [0.12, 0.58], [0.05, 0.74], [0, 0.82]].map(function(p){ return new THREE.Vector2(p[0], p[1]); });
+    var bl = new THREE.Mesh(new THREE.LatheGeometry(pr, 14), steel); bl.scale.z = 0.22; bl.position.y = 1.55; g.add(bl);
+    return g; }
+  // Dhaal: gol, ubhri hui, sone ka kinara, rang ki chhalle, beech mein boss
+  function makeShield(col, gold, steel){
+    var w = new THREE.Group(), sg = new THREE.Group(), R = HS;
+    var prof = [[0, 0.07], [0.05, 0.068], [0.07, 0.05], [0.085, 0.022], [0.12, 0.012], [0.24, 0.0], [0.285, -0.01], [0.3, -0.02]].map(function(p){ return new THREE.Vector2(p[0] * R, p[1] * R); });
+    sg.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 40), SM(col, 0.45, 0.35, {side: THREE.DoubleSide})));
+    [[0.298, 0.012, gold, -0.02], [0.215, 0.008, gold, -0.002], [0.15, 0.006, steel, 0.006]].forEach(function(r){
+      var t = new THREE.Mesh(new THREE.TorusGeometry(r[0] * R, r[1] * R, 8, 48), r[2]); t.rotation.x = Math.PI / 2; t.position.y = r[3] * R; sg.add(t); });
+    var bs = new THREE.Mesh(new THREE.SphereGeometry(0.055 * R, 16, 10), gold); bs.scale.set(1, 0.55, 1); bs.position.y = 0.068 * R; sg.add(bs);
+    var hb = new THREE.Mesh(new THREE.BoxGeometry(0.2 * R, 0.02 * R, 0.03 * R), SM(0x3b2414, 0.85, 0)); hb.position.y = -0.04 * R; sg.add(hb);
+    sg.rotation.x = Math.PI / 2; w.add(sg); w.rotation.y = -0.25; return w; }
+
   function makeMan(col, warrior){
-    var g = new THREE.Group(), B = function(w, h, d){ return new THREE.BoxGeometry(w, h, d); };
-    part(g, B(1.0, 1.1, 0.7), col, 0, 1.35, 0);
-    part(g, new THREE.SphereGeometry(0.52, 16, 12), 0xfde68a, 0, 2.38, 0);
-    [-0.19, 0.19].forEach(function(ex){ part(g, new THREE.SphereGeometry(0.09, 8, 8), 0x111827, ex, 2.42, 0.47); });
-    [-0.25, 0.25].forEach(function(lx){ part(g, B(0.32, 0.85, 0.32), 0x1f2937, lx, 0.42, 0); });
-    [-0.66, 0.66].forEach(function(ax){ part(g, B(0.26, 0.9, 0.26), 0xfde68a, ax, 1.38, 0); });
-    if (warrior) {
-      part(g, new THREE.SphereGeometry(0.6, 16, 8, 0, 2 * Math.PI, 0, Math.PI / 2.3), 0xfacc15, 0, 2.5, 0);   // topi (helmet)
-      part(g, B(0.14, 0.6, 0.7), col, 0, 3.3, 0);                                                           // kalgi
-      var sh = part(g, new THREE.CylinderGeometry(0.62, 0.62, 0.16, 20), 0xfacc15, -0.8, 1.35, 0.42); sh.rotation.x = Math.PI / 2;
-      var sh2 = part(g, new THREE.CylinderGeometry(0.34, 0.34, 0.2, 16), col, -0.8, 1.35, 0.45); sh2.rotation.x = Math.PI / 2;
-      var sp = spear(); sp.position.set(0.95, 1.75, 0.15); g.add(sp); g.userData.spear = sp;
-    }
+    var g = new THREE.Group(), u = g.userData = {}, k = HS;
+    var skin = SM(0xc08a62, 0.6, 0, {emissive: 0x1c0d05}), steel = SM(0xaab3c2, 0.3, 0.92), steelD = SM(0xaab3c2, 0.3, 0.92, {side: THREE.DoubleSide}), gold = SM(0xd9a93a, 0.28, 0.95),
+        leather = SM(0x4a2d19, 0.8, 0.05), trou = SM(0x262a35, 0.85, 0), cloth = SM(col, 0.82, 0, {side: THREE.DoubleSide, emissive: col, emissiveIntensity: 0.08}),
+        hairM = SM(0x14100d, 0.9, 0), white = SM(0xf2efe6, 0.35, 0), dk = SM(0x0b0b0e, 0.4, 0);
+    var up = new THREE.Group(); g.add(up);
+    // pair, shin-kavach, jute
+    [-1, 1].forEach(function(s){
+      var x = s * 0.1;
+      seg(g, trou, [x, 0.95, 0], [x * 1.1, 0.5, 0.015], 0.098, 0.068, k, 14); ball(g, trou, [x * 1.1, 0.5, 0.015], 0.068, k);
+      seg(g, trou, [x * 1.1, 0.5, 0.015], [x * 1.05, 0.12, 0], 0.064, 0.05, k, 14);
+      seg(g, steel, [x * 1.1, 0.47, 0.04], [x * 1.05, 0.15, 0.03], 0.072, 0.056, k, 14); ball(g, steel, [x * 1.1, 0.5, 0.045], 0.062, k, 1, 1, 0.8);
+      seg(g, leather, [x * 1.05, 0.2, 0], [x * 1.05, 0.04, 0], 0.062, 0.072, k, 12); ell(g, leather, [0.07, 0.045, 0.13], [x * 1.05, 0.04, 0.06], k, 14);
+    });
+    ell(g, trou, [0.17, 0.11, 0.115], [0, 0.97, 0], k);
+    for (var i = 0; i < 12; i++){ var an = i / 12 * Math.PI * 2, st = new THREE.Mesh(new THREE.BoxGeometry(0.075 * k, 0.27 * k, 0.014 * k), i % 2 ? leather : cloth);
+      st.position.set(Math.sin(an) * 0.175 * k, 0.86 * k, Math.cos(an) * 0.125 * k); st.rotation.order = 'YXZ'; st.rotation.set(-0.16, an, 0); g.add(st); }
+    // dhad: kurta, chhati ka kavach (cuirass), peti, gala-patti
+    var wa = seg(up, cloth, [0, 1.0, 0], [0, 1.16, 0], 0.15, 0.17, k, 20); wa.scale.z = 0.75;
+    ell(up, cloth, [0.2, 0.27, 0.125], [0, 1.28, 0], k, 22); ell(up, steel, [0.212, 0.265, 0.136], [0, 1.3, 0.008], k, 24);
+    [-1, 1].forEach(function(s){ ell(up, gold, [0.07, 0.05, 0.022], [s * 0.085, 1.37, 0.123], k, 12); });
+    ell(up, gold, [0.012, 0.19, 0.02], [0, 1.28, 0.135], k, 8);
+    var belt = new THREE.Mesh(new THREE.CylinderGeometry(0.178 * k, 0.178 * k, 0.07 * k, 28), leather); belt.position.set(0, 1.04 * k, 0); belt.scale.z = 0.72; up.add(belt);
+    var bk = new THREE.Mesh(new THREE.BoxGeometry(0.07 * k, 0.06 * k, 0.02 * k), gold); bk.position.set(0, 1.04 * k, 0.13 * k); up.add(bk);
+    var gor = new THREE.Mesh(new THREE.TorusGeometry(0.09 * k, 0.02 * k, 8, 28), gold); gor.rotation.x = Math.PI / 2; gor.position.set(0, 1.52 * k, 0); up.add(gor);
+    seg(up, skin, [0, 1.5, 0], [0, 1.63, 0.01], 0.053, 0.048, k, 12);
+    [-1, 1].forEach(function(s){ ell(up, steel, [0.105, 0.07, 0.105], [s * 0.255, 1.5, 0], k, 16); ell(up, gold, [0.11, 0.02, 0.11], [s * 0.255, 1.455, 0], k, 16); });
+    // cape (hawa mein lehrata)
+    var cg = new THREE.PlaneGeometry(0.5 * k, 0.95 * k, 8, 14); cg.translate(0, -0.475 * k, 0);
+    var cape = new THREE.Mesh(cg, cloth); cape.position.set(0, 1.58 * k, -0.15 * k); up.add(cape); u.cape = cape; u.capeBase = cg.attributes.position.array.slice();
+    // sir: chehra, moochh-daadhi, topi (helmet), kalgi
+    var head = new THREE.Group(); head.position.set(0, 1.69 * k, 0.01 * k); up.add(head); u.head = head;
+    ell(head, skin, [0.092, 0.108, 0.1], [0, 0.03, 0], k, 24); ell(head, skin, [0.078, 0.072, 0.088], [0, -0.04, 0.018], k, 20);
+    ell(head, skin, [0.019, 0.034, 0.03], [0, 0.0, 0.098], k, 10); ball(head, skin, [0, -0.02, 0.122], 0.017, k, 1.1, 0.8, 0.9);
+    [-1, 1].forEach(function(s){
+      ell(head, white, [0.017, 0.011, 0.008], [s * 0.037, 0.032, 0.089], k, 10); ball(head, dk, [s * 0.037, 0.032, 0.096], 0.0075, k);
+      ell(head, hairM, [0.03, 0.006, 0.01], [s * 0.038, 0.056, 0.089], k, 8).rotation.z = -s * 0.2;
+      ell(head, skin, [0.012, 0.03, 0.018], [s * 0.094, 0.01, 0], k, 8); ell(head, steel, [0.011, 0.062, 0.05], [s * 0.098, -0.01, 0.03], k, 10);
+      ell(head, hairM, [0.018, 0.02, 0.012], [s * 0.04, -0.04, 0.09], k, 8); });
+    ell(head, hairM, [0.052, 0.013, 0.016], [0, -0.028, 0.098], k, 10); ell(head, hairM, [0.07, 0.055, 0.06], [0, -0.085, 0.04], k, 14);
+    var dome = new THREE.Mesh(new THREE.SphereGeometry(0.108 * k, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), steelD); dome.position.set(0, 0.06 * k, 0); head.add(dome);
+    var rim = new THREE.Mesh(new THREE.TorusGeometry(0.108 * k, 0.009 * k, 8, 32), gold); rim.rotation.x = Math.PI / 2; rim.position.set(0, 0.043 * k, 0); head.add(rim);
+    var ng = new THREE.Mesh(new THREE.CylinderGeometry(0.11 * k, 0.125 * k, 0.075 * k, 24, 1, true, Math.PI * 0.5, Math.PI), steelD); ng.position.set(0, 0.008 * k, 0); head.add(ng);
+    ell(head, gold, [0.012, 0.02, 0.1], [0, 0.167, 0], k, 8);
+    var pg = new THREE.BoxGeometry(0.024 * k, 0.1 * k, 0.34 * k, 1, 3, 14), pa = pg.attributes.position.array;
+    for (var q = 0; q < pa.length; q += 3){ var zn = pa[q + 2] / (0.17 * k); pa[q + 1] += 0.06 * k * (1 - zn * zn) - 0.05 * k * Math.max(0, zn); }
+    pg.attributes.position.needsUpdate = true;
+    var plume = new THREE.Mesh(pg, cloth); plume.position.set(0, 0.17 * k, -0.01 * k); head.add(plume); u.plume = plume; u.plumeBase = pa.slice();
+    // haath: kandhe se IK
+    function mkArm(s){
+      var a = {s: s, sh: new THREE.Vector3(s * 0.255 * k, 1.48 * k, 0), L1: 0.30 * k, L2: 0.29 * k, E: new THREE.Vector3(), H: new THREE.Vector3(), T: new THREE.Vector3(), P: new THREE.Vector3()};
+      a.ua = new THREE.Mesh(new THREE.CylinderGeometry(0.044 * k, 0.056 * k, 1, 14), skin); a.fa = new THREE.Mesh(new THREE.CylinderGeometry(0.034 * k, 0.045 * k, 1, 14), skin);
+      a.br = new THREE.Mesh(new THREE.CylinderGeometry(0.046 * k, 0.05 * k, 1, 14), steel); a.el = new THREE.Mesh(new THREE.SphereGeometry(0.047 * k, 12, 10), skin);
+      a.hd = new THREE.Mesh(new THREE.SphereGeometry(0.046 * k, 14, 10), skin);
+      [a.ua, a.fa, a.br, a.el, a.hd].forEach(function(m){ g.add(m); }); return a; }
+    var arms = [mkArm(1), mkArm(-1)], shield = makeShield(col, gold, steel); g.add(shield);
+    var sp = spear(); sp.position.set(0.62, 2.05, 0.28); g.add(sp); u.spear = sp;
+    // zameen par chamakta ghera (team ke rang ka)
+    var ringM = new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide});
+    var ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.05, 48), ringM); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; g.add(ring);
+    var disc = new THREE.Mesh(new THREE.CircleGeometry(0.75, 40), new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide})); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.035; g.add(disc);
+    u.pose = function(bob){
+      var i, a, p;
+      arms[0].T.copy(sp.position); arms[1].T.set(-0.56, 2.0, 0.2);
+      for (i = 0; i < 2; i++){
+        a = arms[i]; p = a.P.set(a.sh.x, a.sh.y + bob, a.sh.z); ik(p, a.T, a.L1, a.L2, a.s > 0 ? POLE_R : POLE_L, a.E, a.H);
+        putSeg(a.ua, p, a.E); putSeg(a.fa, a.E, a.H); putSeg(a.br, _e.copy(a.E).lerp(a.H, 0.25), _f.copy(a.E).lerp(a.H, 0.92));
+        a.el.position.copy(a.E); a.hd.position.copy(a.H); }
+      shield.position.copy(arms[1].H).add(_e.set(-0.06, 0.1, 0.17)); };
+    u.tick = function(now, q){
+      var bob = Math.sin(now * 1.8 + q) * 0.006 * k, j, x, y, dd, ca = cape.geometry.attributes.position.array, cb = u.capeBase, pa2 = plume.geometry.attributes.position.array, pb = u.plumeBase;
+      up.position.y = bob; head.rotation.y += ((u.look || 0) * 0.45 - head.rotation.y) * 0.08; head.rotation.x = Math.sin(now * 0.9 + q) * 0.02;
+      for (j = 0; j < ca.length; j += 3){ x = cb[j]; y = cb[j + 1]; dd = Math.min(1, -y / (0.95 * k));
+        ca[j + 2] = cb[j + 2] - dd * 0.06 * k - dd * dd * Math.sin(now * 2.2 + y * 5 / k + x * 3 / k + q) * 0.05 * k + Math.sin(x * 20 / k) * 0.01 * k * dd; ca[j] = x * (1 + dd * 0.12); }
+      cape.geometry.attributes.position.needsUpdate = true; cape.geometry.computeVertexNormals();
+      for (j = 0; j < pa2.length; j += 3) pa2[j] = pb[j] + Math.sin(now * 3.1 + pb[j + 2] * 9 / k + q) * 0.014 * k * (pb[j + 1] + 0.05 * k) / (0.15 * k);
+      plume.geometry.attributes.position.needsUpdate = true;
+      ringM.opacity = 0.45 + 0.15 * Math.sin(now * 3 + q); u.pose(bob); };
+    u.tick(0, 0);
     g.visible = false; scene.add(g); return g;
   }
-  // 🐉 Market price = udta dragon (+x ki taraf munh)
+
+  // Dragon (+x ki taraf munh): chhilke wali khaal, seeng, daant, jhilli jaise par, hilti hui poonch
   function makeDragon(){
-    var g = new THREE.Group(), skin = 0xf97316, dark = 0xc2410c;
-    var body = part(g, new THREE.SphereGeometry(0.8, 18, 14), skin, 0, 0, 0); body.scale.set(1.5, 0.9, 0.9);
-    var belly = part(g, new THREE.SphereGeometry(0.65, 14, 10), 0xfde047, 0.1, -0.22, 0); belly.scale.set(1.5, 0.75, 0.9);
-    [[1.15, 0.45, 0.42], [1.5, 0.85, 0.36]].forEach(function(n){ part(g, new THREE.SphereGeometry(n[2], 12, 10), skin, n[0], n[1], 0); });   // gardan
-    var head = part(g, new THREE.SphereGeometry(0.48, 14, 12), skin, 1.95, 1.15, 0); head.scale.set(1.15, 0.9, 0.9);
-    part(g, new THREE.BoxGeometry(0.62, 0.26, 0.44), dark, 2.48, 1.06, 0);                                    // thoothni
-    [-0.22, 0.22].forEach(function(z){
-      part(g, new THREE.SphereGeometry(0.11, 8, 8), 0xffffff, 2.2, 1.34, z * 1.6); part(g, new THREE.SphereGeometry(0.06, 8, 8), 0x111827, 2.27, 1.34, z * 1.95);
-      part(g, new THREE.ConeGeometry(0.11, 0.62, 8), 0xfef3c7, 1.7, 1.66, z).rotation.z = 0.6;                 // seeng
-      part(g, new THREE.ConeGeometry(0.14, 0.6, 8), dark, 0.1, -0.85, z * 1.8).rotation.z = 2.7;               // pair
-    });
-    [[-0.5, 0.82], [0.1, 0.9], [0.7, 0.82]].forEach(function(n){ part(g, new THREE.ConeGeometry(0.16, 0.42, 6), 0xdc2626, n[0], n[1], 0); });  // peeth ke kaante
-    var tail = [], tx = -1.25;
-    [0.42, 0.33, 0.25, 0.18].forEach(function(r){ tail.push(part(g, new THREE.SphereGeometry(r, 10, 8), skin, tx, 0, 0)); tx -= r * 1.55; });
-    var tip = part(g, new THREE.ConeGeometry(0.28, 0.6, 4), 0xdc2626, tx - 0.1, 0, 0); tip.rotation.z = Math.PI / 2; tail.push(tip);
-    var sh = new THREE.Shape(); sh.moveTo(0.6, 0); sh.lineTo(0.35, 2.7); sh.lineTo(-0.15, 1.75); sh.lineTo(-0.6, 2.25); sh.lineTo(-0.75, 1.15); sh.lineTo(-1.25, 1.35); sh.lineTo(-0.7, 0);
-    var wings = [1, -1].map(function(side){
-      var w = new THREE.Group(); w.position.set(0.15, 0.4, side * 0.45);
-      var m = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshPhongMaterial({color: 0xdc2626, side: THREE.DoubleSide, transparent: true, opacity: 0.92}));
-      m.rotation.x = side * Math.PI / 2; w.add(m); g.add(w); return w; });
-    g.userData = {wings: wings, tail: tail}; g.visible = false; scene.add(g); return g;
+    var outer = new THREE.Group(), g = new THREE.Group(), u = {}, i, DS = 0.5; g.scale.set(DS, DS, DS); outer.add(g);
+    var sT = scaleTex('#6b2210', '#d2551d', '#260a03', 4, 2), sB = scaleTex('#303030', '#ffffff', '#000000', 4, 2), bT = scaleTex('#9c7236', '#f2d18a', '#5e4216', 3, 4), bB = scaleTex('#303030', '#ffffff', '#000000', 3, 4);
+    var skin = SM(0xffffff, 0.48, 0.2, {map: sT, bumpMap: sB, bumpScale: 1.4, emissive: 0x240800}), belly = SM(0xffffff, 0.5, 0.08, {map: bT, bumpMap: bB, bumpScale: 1.0}),
+        horn = SM(0xe9dcc0, 0.4, 0.15), claw = SM(0x211a16, 0.35, 0.4), eyeM = new THREE.MeshBasicMaterial({color: 0xffb000}), mouthM = SM(0x7a1414, 0.6, 0, {emissive: 0x6a1000, emissiveIntensity: 0.8}),
+        tooth = SM(0xf4ecd8, 0.3, 0.1), spineM = SM(0x401508, 0.5, 0.3), boneM = SM(0x4a1a10, 0.55, 0.25), dark = SM(0x120808, 0.5, 0.3),
+        membrane = SM(0x8a2418, 0.7, 0, {side: THREE.DoubleSide, transparent: true, opacity: 0.93, emissive: 0x3a0800, emissiveIntensity: 0.6});
+    ell(g, skin, [1.95, 0.85, 0.82], [0, 0, 0], 1, 28); ell(g, belly, [1.8, 0.6, 0.7], [0.1, -0.3, 0], 1, 24); ell(g, skin, [0.9, 0.88, 0.86], [0.95, 0.08, 0], 1, 22); ell(g, skin, [0.8, 0.8, 0.8], [-1.0, 0.05, 0], 1, 20);
+    var N = [[1.5, 0.35, 0], [1.95, 0.8, 0], [2.3, 1.3, 0], [2.7, 1.65, 0], [3.1, 1.75, 0]], NR = [0.55, 0.46, 0.38, 0.33, 0.3];
+    chain(g, skin, N, NR, 1);
+    chain(g, belly, N.map(function(p){ return [p[0] + 0.07, p[1] - 0.1, 0]; }), NR.map(function(r){ return r * 0.78; }), 1);
+    for (i = 0; i < 9; i++){ var bx = 1.3 - i * 0.37, by = 0.85 * Math.sqrt(Math.max(0, 1 - Math.pow(bx / 1.95, 2))) + 0.02, hh = 0.32 - i * 0.012; cone(g, spineM, [bx, by + hh * 0.4, 0], 0.07, hh, 1, [0, 0, 0.35]); }
+    for (i = 1; i < N.length; i++) cone(g, spineM, [N[i][0] - 0.06, N[i][1] + NR[i] * 0.95 + 0.08, 0], 0.06, 0.24, 1, [0, 0, 0.45]);
+    // sir
+    var head = new THREE.Group(); head.position.set(3.1, 1.75, 0); head.rotation.z = -0.25; g.add(head); u.head = head;
+    ell(head, skin, [0.52, 0.36, 0.38], [0.1, 0, 0], 1, 22); ell(head, skin, [0.7, 0.2, 0.25], [0.85, -0.02, 0], 1, 20); ell(head, mouthM, [0.65, 0.1, 0.2], [0.8, -0.1, 0], 1, 14);
+    cone(head, horn, [1.3, 0.2, 0], 0.05, 0.16, 1, [0, 0, -0.3]);
+    [-1, 1].forEach(function(s){
+      ball(head, dark, [1.45, 0.09, s * 0.1], 0.03, 1); ell(head, skin, [0.2, 0.06, 0.1], [0.5, 0.28, s * 0.27], 1, 10).rotation.x = -s * 0.4;
+      ball(head, eyeM, [0.62, 0.17, s * 0.3], 0.075, 1, 1, 1, 0.8); ell(head, dark, [0.012, 0.07, 0.03], [0.69, 0.17, s * 0.315], 1, 8);
+      cone(head, horn, [0.1, -0.05, s * 0.38], 0.06, 0.4, 1, [s * 0.7, 0, 1.2]);
+      chain(head, horn, [[0.0, 0.3, s * 0.24], [-0.3, 0.55, s * 0.34], [-0.75, 0.62, s * 0.48], [-1.1, 0.42, s * 0.6]], [0.1, 0.08, 0.05, 0.012], 1);
+      for (var t = 0; t < 7; t++) cone(head, tooth, [0.55 + t * 0.14, -0.21, s * 0.17], 0.03, 0.14, 1, [Math.PI, 0, 0]); });
+    var jaw = new THREE.Group(); jaw.position.set(0.28, -0.16, 0); head.add(jaw); u.jaw = jaw;
+    ell(jaw, skin, [0.62, 0.11, 0.2], [0.42, -0.03, 0], 1, 16); ell(jaw, mouthM, [0.46, 0.04, 0.14], [0.45, 0.06, 0], 1, 10);
+    [-1, 1].forEach(function(s){ for (var t = 0; t < 6; t++) cone(jaw, tooth, [0.3 + t * 0.1, 0.12, s * 0.15], 0.025, 0.11, 1); });
+    // taange (udte waqt samete hue)
+    function leg(x0, s, hind){
+      var hip = [x0, -0.3, s * 0.62], kn = hind ? [x0 + 0.3, -0.95, s * 0.66] : [x0 - 0.35, -0.95, s * 0.62], an = hind ? [x0 - 0.35, -1.45, s * 0.6] : [x0 + 0.25, -1.4, s * 0.58], r = hind ? [0.3, 0.2, 0.12] : [0.22, 0.15, 0.09];
+      chain(g, skin, [hip, kn, an], r, 1); ell(g, skin, [0.2, 0.06, 0.14], [an[0] + 0.1, an[1] - 0.05, an[2]], 1, 10);
+      for (var j = -1; j <= 1; j++) cone(g, claw, [an[0] + 0.28, an[1] - 0.1, an[2] + j * 0.09], 0.04, 0.2, 1, [0, 0, -2.0]); }
+    [-1, 1].forEach(function(s){ leg(-0.75, s, true); leg(0.95, s, false); });
+    // poonch: ek ke andar ek jodh
+    var TL = [0.85, 0.85, 0.85, 0.8, 0.78, 0.72, 0.66, 0.6, 0.55].map(function(v){ return v * 0.85; }), TR = [0.5, 0.44, 0.38, 0.33, 0.28, 0.23, 0.18, 0.14, 0.1, 0.06], par = g, tj = [];
+    for (i = 0; i < TL.length; i++){
+      var jn = new THREE.Group(); jn.position.set(i ? -TL[i - 1] : -1.7, 0, 0); par.add(jn);
+      var cg = new THREE.CylinderGeometry(TR[i + 1], TR[i], TL[i], 14, 1); cg.rotateZ(Math.PI / 2); cg.translate(-TL[i] / 2, 0, 0);
+      jn.add(new THREE.Mesh(cg, skin)); jn.add(new THREE.Mesh(new THREE.SphereGeometry(TR[i], 14, 10), skin));
+      cone(jn, spineM, [-TL[i] * 0.5, TR[i] + 0.08, 0], TR[i] * 0.35 + 0.03, 0.22 - i * 0.012, 1, [0, 0, 0.3]);
+      tj.push(jn); par = jn; }
+    var sh = new THREE.Shape(); sh.moveTo(0, 0); sh.quadraticCurveTo(-0.2, 0.5, -0.8, 0); sh.quadraticCurveTo(-0.2, -0.5, 0, 0);
+    var bg = new THREE.ExtrudeGeometry(sh, {depth: 0.04, bevelEnabled: false}); bg.translate(0, 0, -0.02); bg.rotateX(Math.PI / 2);
+    var blade = new THREE.Mesh(bg, skin); blade.position.set(-TL[TL.length - 1], 0, 0); par.add(blade);
+    // par: haddi + jhilli
+    function wing(side){
+      var w = new THREE.Group(), c = new THREE.Group(), K = 1.2; w.position.set(0.3, 0.75, side * 0.5); g.add(w); c.rotation.x = side * Math.PI / 2; w.add(c);
+      var Sh = [0.1 * K, 0], Wr = [0.6 * K, 1.6 * K], F = [[1.6, 3.1], [0.5, 3.9], [-0.7, 3.4], [-1.6, 2.2]].map(function(p){ return [p[0] * K, p[1] * K]; }), Rt = [-1.15 * K, 0.15 * K];
+      var s2 = new THREE.Shape(); s2.moveTo(Sh[0], Sh[1]); s2.lineTo(Wr[0], Wr[1]); s2.lineTo(F[0][0], F[0][1]);
+      for (var q = 1; q < 4; q++){ var a = F[q - 1], b = F[q]; s2.quadraticCurveTo((a[0] + b[0]) / 2 * 0.8 + Wr[0] * 0.2, (a[1] + b[1]) / 2 * 0.78 + Wr[1] * 0.22, b[0], b[1]); }
+      s2.quadraticCurveTo((F[3][0] + Rt[0]) / 2 + 0.1, (F[3][1] + Rt[1]) / 2 * 0.8, Rt[0], Rt[1]); s2.lineTo(Sh[0], Sh[1]);
+      c.add(new THREE.Mesh(new THREE.ShapeGeometry(s2, 12), membrane));
+      seg(c, boneM, [Sh[0], Sh[1], 0], [Wr[0], Wr[1], 0], 0.11, 0.07, 1, 10); ball(c, skin, [Sh[0], Sh[1], 0], 0.2, 1);
+      F.forEach(function(f){ seg(c, boneM, [Wr[0], Wr[1], 0], [f[0], f[1], 0], 0.055, 0.012, 1, 8); });
+      cone(c, claw, [Wr[0] + 0.15, Wr[1] + 0.05, 0], 0.05, 0.28, 1, [0, 0, -1.2]);
+      return w; }
+    u.wings = [wing(1), wing(-1)]; u.tail = tj; u.jawOpen = 0; u.jo = 0;
+    outer.userData = u; outer.visible = false; scene.add(outer); return outer;
   }
-  var fire = [0, 1, 2, 3, 4, 5, 6].map(function(i){ var m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), new THREE.MeshBasicMaterial({color: i % 2 ? 0xfde047 : 0xf97316, transparent: true, opacity: 0.85})); m.visible = false; scene.add(m); return m; });
+  function glowTex(a, b){ var c = document.createElement('canvas'); c.width = c.height = 64; var g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, a); gr.addColorStop(0.7, b); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); }
+  var fireTex = [glowTex('rgba(255,210,70,.95)', 'rgba(255,110,20,.55)'), glowTex('rgba(255,140,40,.95)', 'rgba(220,50,10,.5)')];
+  var fire = [0, 1, 2, 3, 4, 5, 6].map(function(i){ var m = new THREE.Sprite(new THREE.SpriteMaterial({map: fireTex[i % 2], blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.9})); m.visible = false; scene.add(m); return m; });
   var FLY = 13, foeDir = 1, priceTag = null;
   function flap(now, fast, folded){
-    var u = foe.userData, a = folded ? 1.25 : Math.sin(now * (fast ? 16 : 7)) * 0.75;
+    var u = foe.userData, sp = fast ? 16 : 7, a = folded ? 1.3 : Math.sin(now * sp) * 0.8 + 0.1;
     u.wings[0].rotation.x = -a; u.wings[1].rotation.x = a;
-    u.tail.forEach(function(t, i){ t.position.y = folded ? 0 : Math.sin(now * 5 - i * 0.9) * 0.1 * (i + 1); });
+    u.wings.forEach(function(w, k){ w.rotation.y = folded ? 0 : (k ? -1 : 1) * Math.cos(now * sp) * 0.18; });
+    u.tail.forEach(function(j, i){ j.rotation.z = folded ? 0.04 : Math.sin(now * 3.2 - i * 0.55) * 0.08 - 0.01; j.rotation.y = folded ? 0 : Math.sin(now * 2.1 - i * 0.6) * 0.12; });
+    u.jo += (u.jawOpen - u.jo) * 0.25;
+    u.jaw.rotation.z = -(0.07 + 0.03 * Math.sin(now * 2.3) + u.jo * 0.62);
+    u.head.rotation.z = -0.25 + Math.sin(now * 2.2) * 0.04 - u.jo * 0.15;
   }
   function hideFire(){ fire.forEach(function(f){ f.visible = false; }); }
   var army = {sup: makeMan(0x16a34a, true), res: makeMan(0xdc2626, true), sup2: makeMan(0x16a34a, true), res2: makeMan(0xdc2626, true)};
@@ -3057,7 +3223,8 @@ window.__cid = 'oi3d';
       g.rotation.set(0, win ? th + (ft - 1.3) * 7 : th, down ? 1.35 : alert ? -0.2 * face : 0);   // jeet par ghoomta hai
       u.spear.visible = !(mine && fight.type === 'kill' && ft > 0.55 && ft < 1.3);
       u.spear.rotation.z = alert || (mine && !win) ? -0.9 * face : 0;                              // bhala price ki taraf
-      u.spear.position.y = win ? 2.6 + Math.sin(now * 10) * 0.25 : 1.75;                           // jeet: bhala upar
+      u.spear.position.y = win ? 2.8 + Math.sin(now * 10) * 0.25 : 2.05;                           // jeet: bhala upar
+      u.look = face; u.tick(now, q);                                                               // saans, cape, haath (IK)
       var bd = board[key];
       if (bd) {
         var wt = (data && data.wt || []).filter(function(x){ return x.side === key; })[0];
@@ -3067,7 +3234,7 @@ window.__cid = 'oi3d';
       }
     });
     ['sup', 'res'].forEach(function(k){ if (!post[k]) board[k].visible = false; });
-    foe.scale.set(1.35, 1.35, 1.35); lance.visible = false; cry.visible = false; cry2.visible = false; hideFire();
+    foe.scale.set(1.35, 1.35, 1.35); foe.userData.jawOpen = 0; lance.visible = false; cry.visible = false; cry2.visible = false; hideFire();
     var tag = function(){ if (priceTag) { priceTag.visible = foe.visible; priceTag.position.set(foe.position.x, foe.position.y + 3.4, foe.position.z); } };
     var face = function(dx){ if (dx > 0.3) foeDir = 1; else if (dx < -0.3) foeDir = -1; foe.rotation.set(0, foeDir > 0 ? 0 : Math.PI, 0); };
     function cruise(){                                           // aaram se spot par mandrata hai
@@ -3084,11 +3251,11 @@ window.__cid = 'oi3d';
       var beyond = at.x + (fight.side === 'res' ? 4.5 : -4.5), r = Math.min(1, t / 1.6);
       foe.scale.set(1.7, 1.7, 1.7); face(beyond - fight.from);
       foe.position.set(fight.from + (beyond - fight.from) * r, fight.fy + (hy + 2 - fight.fy) * Math.min(1, t / 0.6), 3 - Math.min(1, t / 0.6));
-      flap(now, true, false);
+      foe.userData.jawOpen = t > 0.25 && t < 1.95 ? 1 : 0; flap(now, true, false);
       if (t > 0.3 && t < 1.9) fire.forEach(function(f, i){
         var k = (t * 2.2 + i / fire.length) % 1, mx = foe.position.x + foeDir * 4.2, my = foe.position.y + 1.7;
         f.visible = true; f.position.set(mx + (at.x - mx) * k, my + (at.y + 1.8 - my) * k, foe.position.z + (at.z - foe.position.z) * k);
-        f.scale.set(0.5 + k * 2, 0.5 + k * 2, 0.5 + k * 2); });
+        var fs = 0.8 + k * 3.6; f.scale.set(fs, fs, fs); f.material.opacity = 0.95 - k * 0.5; });
       if (t > 0.6) { cry2.visible = true; cry2.position.set(at.x, at.y + 7.8, 2.5); }
       tag(); return;
     }
@@ -3106,189 +3273,6 @@ window.__cid = 'oi3d';
       cry.visible = true; cry.position.set(at.x, at.y + 7.8, 2.5);
     }
     tag();
-  }
-  var th = 0.45, ph = 1.08, rad = 60, tgt = {th: 0.45, ph: 1.08, zoom: 1};
-  var ext = {x: 24, y: 31, z0: -4, z1: 6}, zoom = 1;
-  var probe = new THREE.PerspectiveCamera(45, W / H, 0.1, 500), pv = new THREE.Vector3();
-  function orbit(c, r){ c.position.set(r * Math.sin(ph) * Math.sin(th), 11 + r * Math.cos(ph), r * Math.sin(ph) * Math.cos(th)); c.lookAt(0, 11, 0); c.updateMatrixWorld(); }
-  var off = {x: 0, y: 0};
-  function fitRad(){
-    var lo = 15, hi = 300, top = 0.76, bot = hist.length > 1 ? -0.64 : -0.82;
-    for (var it = 0; it < 18; it++){
-      var mid = (lo + hi) / 2, x0 = 9, x1 = -9, y0 = 9, y1 = -9, bad = false; orbit(probe, mid);
-      for (var q = 0; q < 8; q++){
-        pv.set(q & 1 ? ext.x : -ext.x, q & 2 ? ext.y : 0, q & 4 ? ext.z1 : ext.z0).project(probe);
-        if (pv.z > 1) bad = true;
-        x0 = Math.min(x0, pv.x); x1 = Math.max(x1, pv.x); y0 = Math.min(y0, pv.y); y1 = Math.max(y1, pv.y);
-      }
-      if (!bad && x1 - x0 <= 1.9 && y1 - y0 <= top - bot) { hi = mid; off.x = (x0 + x1) / 2; off.y = (top + bot) / 2 - (y0 + y1) / 2; } else lo = mid;
-    }
-    return hi;
-  }
-  function place(){ orbit(cam, rad); cam.setViewOffset(W, H, off.x * W / 2, off.y * H / 2, W, H); }
-  function label(txt, col){ var c = document.createElement('canvas'); c.width = 128; c.height = 48; var g = c.getContext('2d');
-    g.fillStyle = col || '#e5e7eb'; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 64, 34);
-    var t = new THREE.CanvasTexture(c); var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true})); sp.scale.set(5, 1.9, 1); return sp; }
-  var soft = true;
-  try { soft = localStorage.getItem('o3soft') !== '0'; } catch(e) {}
-  var SOFT = {0xef4444: 0xd98a8a, 0x22c55e: 0x86bc9c, 0xfacc15: 0xd9c580, 0x7f1d1d: 0x8a5f5f, 0x14532d: 0x557d68, 0xfca5a5: 0xe8c4c4, 0xbbf7d0: 0xcbe3d6, 0xfef9c3: 0xece6c9};
-  function K(c){ return soft && SOFT[c] !== undefined ? SOFT[c] : c; }
-  function softUi(){
-    scene.background = new THREE.Color(soft ? 0x1c2333 : 0x0b1220); host.style.background = soft ? '#1c2333' : '#0b1220';
-    document.getElementById('o3soft').textContent = soft ? '🌙 Soft ✓' : '🌙 Soft';
-  }
-  softUi();
-  document.getElementById('o3soft').onclick = function(){ soft = !soft; try { localStorage.setItem('o3soft', soft ? '1' : '0'); } catch(e) {} softUi(); build(); };
-  function box(x, z, h, col){ var m = new THREE.Mesh(new THREE.BoxGeometry(1.5, Math.max(h, 0.05), 1.5),
-      new THREE.MeshPhongMaterial({color: K(col), shininess: soft ? 12 : 70})); m.position.set(x, Math.max(h, 0.05) / 2, z); return m; }
-  var hist = [], picks = [], fresh = [], near = null, sel = null;
-  function xAt(S, x0, span, k){
-    var n = S.length;
-    if (k <= S[0]) return x0;
-    for (var i = 1; i < n; i++) if (k <= S[i]) return x0 + (i - 1 + (k - S[i-1]) / (S[i] - S[i-1])) * span;
-    return x0 + (n - 1) * span;
-  }
-  function wide(txt, col){ var c = document.createElement('canvas'); c.width = 320; c.height = 48; var g = c.getContext('2d');
-    g.fillStyle = col; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 160, 34);
-    var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthTest: false})); sp.scale.set(12, 1.8, 1); return sp; }
-  // ⚔️ Yodha: Support aur Resistance par ek-ek pehredar. Price level tod na paaye to yodha bhala maar kar use gira deta hai.
-  function M(c){ return new THREE.MeshPhongMaterial({color: c, shininess: 60}); }
-  function part(g, geo, col, x, y, z){ var m = new THREE.Mesh(geo, M(col)); m.position.set(x, y, z); g.add(m); return m; }
-  function spear(){ var g = new THREE.Group();
-    part(g, new THREE.CylinderGeometry(0.07, 0.07, 3.2, 8), 0xa16207, 0, 0, 0);
-    part(g, new THREE.ConeGeometry(0.22, 0.6, 8), 0xe5e7eb, 0, 1.9, 0); return g; }
-  function makeMan(col, warrior){
-    var g = new THREE.Group(), B = function(w, h, d){ return new THREE.BoxGeometry(w, h, d); };
-    part(g, B(1.0, 1.1, 0.7), col, 0, 1.35, 0);
-    part(g, new THREE.SphereGeometry(0.52, 16, 12), 0xfde68a, 0, 2.38, 0);
-    [-0.19, 0.19].forEach(function(ex){ part(g, new THREE.SphereGeometry(0.09, 8, 8), 0x111827, ex, 2.42, 0.47); });
-    [-0.25, 0.25].forEach(function(lx){ part(g, B(0.32, 0.85, 0.32), 0x1f2937, lx, 0.42, 0); });
-    [-0.66, 0.66].forEach(function(ax){ part(g, B(0.26, 0.9, 0.26), 0xfde68a, ax, 1.38, 0); });
-    if (warrior) {
-      part(g, new THREE.SphereGeometry(0.6, 16, 8, 0, 2 * Math.PI, 0, Math.PI / 2.3), 0xfacc15, 0, 2.5, 0);   // topi (helmet)
-      part(g, B(0.14, 0.6, 0.7), col, 0, 3.3, 0);                                                           // kalgi
-      var sh = part(g, new THREE.CylinderGeometry(0.62, 0.62, 0.16, 20), 0xfacc15, -0.8, 1.35, 0.42); sh.rotation.x = Math.PI / 2;
-      var sh2 = part(g, new THREE.CylinderGeometry(0.34, 0.34, 0.2, 16), col, -0.8, 1.35, 0.45); sh2.rotation.x = Math.PI / 2;
-      var sp = spear(); sp.position.set(0.95, 1.75, 0.15); g.add(sp); g.userData.spear = sp;
-    }
-    g.visible = false; scene.add(g); return g;
-  }
-  // 🐉 Market price = udta dragon (+x ki taraf munh)
-  function makeDragon(){
-    var g = new THREE.Group(), skin = 0xf97316, dark = 0xc2410c;
-    var body = part(g, new THREE.SphereGeometry(0.8, 18, 14), skin, 0, 0, 0); body.scale.set(1.5, 0.9, 0.9);
-    var belly = part(g, new THREE.SphereGeometry(0.65, 14, 10), 0xfde047, 0.1, -0.22, 0); belly.scale.set(1.5, 0.75, 0.9);
-    [[1.15, 0.45, 0.42], [1.5, 0.85, 0.36]].forEach(function(n){ part(g, new THREE.SphereGeometry(n[2], 12, 10), skin, n[0], n[1], 0); });   // gardan
-    var head = part(g, new THREE.SphereGeometry(0.48, 14, 12), skin, 1.95, 1.15, 0); head.scale.set(1.15, 0.9, 0.9);
-    part(g, new THREE.BoxGeometry(0.62, 0.26, 0.44), dark, 2.48, 1.06, 0);                                    // thoothni
-    [-0.22, 0.22].forEach(function(z){
-      part(g, new THREE.SphereGeometry(0.11, 8, 8), 0xffffff, 2.2, 1.34, z * 1.6); part(g, new THREE.SphereGeometry(0.06, 8, 8), 0x111827, 2.27, 1.34, z * 1.95);
-      part(g, new THREE.ConeGeometry(0.11, 0.62, 8), 0xfef3c7, 1.7, 1.66, z).rotation.z = 0.6;                 // seeng
-      part(g, new THREE.ConeGeometry(0.14, 0.6, 8), dark, 0.1, -0.85, z * 1.8).rotation.z = 2.7;               // pair
-    });
-    [[-0.5, 0.82], [0.1, 0.9], [0.7, 0.82]].forEach(function(n){ part(g, new THREE.ConeGeometry(0.16, 0.42, 6), 0xdc2626, n[0], n[1], 0); });  // peeth ke kaante
-    var tail = [], tx = -1.25;
-    [0.42, 0.33, 0.25, 0.18].forEach(function(r){ tail.push(part(g, new THREE.SphereGeometry(r, 10, 8), skin, tx, 0, 0)); tx -= r * 1.55; });
-    var tip = part(g, new THREE.ConeGeometry(0.28, 0.6, 4), 0xdc2626, tx - 0.1, 0, 0); tip.rotation.z = Math.PI / 2; tail.push(tip);
-    var sh = new THREE.Shape(); sh.moveTo(0.6, 0); sh.lineTo(0.35, 2.7); sh.lineTo(-0.15, 1.75); sh.lineTo(-0.6, 2.25); sh.lineTo(-0.75, 1.15); sh.lineTo(-1.25, 1.35); sh.lineTo(-0.7, 0);
-    var wings = [1, -1].map(function(side){
-      var w = new THREE.Group(); w.position.set(0.15, 0.4, side * 0.45);
-      var m = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshPhongMaterial({color: 0xdc2626, side: THREE.DoubleSide, transparent: true, opacity: 0.92}));
-      m.rotation.x = side * Math.PI / 2; w.add(m); g.add(w); return w; });
-    g.userData = {wings: wings, tail: tail}; g.visible = false; scene.add(g); return g;
-  }
-  var fire = [0, 1, 2, 3, 4, 5, 6].map(function(i){ var m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), new THREE.MeshBasicMaterial({color: i % 2 ? 0xfde047 : 0xf97316, transparent: true, opacity: 0.85})); m.visible = false; scene.add(m); return m; });
-  var FLY = 13, foeDir = 1, priceTag = null;
-  function flap(now, fast, folded){
-    var u = foe.userData, a = folded ? 1.25 : Math.sin(now * (fast ? 16 : 7)) * 0.75;
-    u.wings[0].rotation.x = -a; u.wings[1].rotation.x = a;
-    u.tail.forEach(function(t, i){ t.position.y = folded ? 0 : Math.sin(now * 5 - i * 0.9) * 0.1 * (i + 1); });
-  }
-  function hideFire(){ fire.forEach(function(f){ f.visible = false; }); }
-  var army = {sup: makeMan(0x16a34a, true), res: makeMan(0xdc2626, true), sup2: makeMan(0x16a34a, true), res2: makeMan(0xdc2626, true)};
-  var foe = makeDragon(), lance = spear(); lance.visible = false; scene.add(lance);
-  var post = {}, watch = {}, fight = null, foeX = 0, foeHas = false;
-  var cry = wide('💥 ब्रेक नहीं कर पाया!', '#fde047'); cry.visible = false; cry.renderOrder = 9; scene.add(cry);
-  var cry2 = wide('🔥 LEVEL TOOT GAYA!', '#fb923c'); cry2.visible = false; cry2.renderOrder = 9; scene.add(cry2);
-  // har yodha ke upar naam ka board: level, haalat (Strong / WTT / WTB) aur kitni baar bachaya
-  function makeBoard(){ var c = document.createElement('canvas'); c.width = 320; c.height = 96;
-    var t = new THREE.CanvasTexture(c); var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true, depthTest: false}));
-    sp.scale.set(7.4, 2.22, 1); sp.renderOrder = 8; sp.visible = false; sp.userData = {c: c, t: t, key: ''}; scene.add(sp); return sp; }
-  var board = {sup: makeBoard(), res: makeBoard()};
-  function paint(sp, top, sub, col){
-    var u = sp.userData, key = top + '|' + sub + '|' + col; if (u.key === key) return; u.key = key;
-    var g = u.c.getContext('2d'); g.clearRect(0, 0, 320, 96); g.fillStyle = 'rgba(15,23,42,.88)'; g.fillRect(4, 4, 312, 88);
-    g.strokeStyle = col; g.lineWidth = 6; g.strokeRect(4, 4, 312, 88); g.textAlign = 'center';
-    g.fillStyle = '#fff'; g.font = 'bold 34px Arial'; g.fillText(top, 160, 42);
-    g.fillStyle = col; g.font = 'bold 28px Arial'; g.fillText(sub, 160, 79); u.t.needsUpdate = true;
-  }
-  function armyReset(){ watch = {}; fight = null; foeHas = false; lance.visible = false; cry.visible = false; cry2.visible = false; hideFire(); if (priceTag) priceTag.visible = false; }
-  function strike(side, type){ if (!fight && post[side] && foe.visible) fight = {side: side, type: type || 'kill', t0: performance.now() / 1000, from: foe.position.x, fy: foe.position.y}; }
-  // level ke paas pahunch kar (step ka 20%) wapas mude (step ka 60%) = break nahi kar paya
-  function judge(side, lvl, spot, step){
-    var w = watch[side]; if (!w || w.lvl !== lvl) w = watch[side] = {lvl: lvl, touch: false, broken: false, saves: 0};
-    w.near = Math.abs(spot - lvl) <= 0.6 * step;
-    var d = side === 'res' ? spot - lvl : lvl - spot;            // + matlab level ke paar
-    if (d > 0.5 * step) { if (!w.broken) strike(side, 'break'); w.broken = true; w.touch = false; }
-    else if (d >= -0.2 * step) w.touch = true;
-    else if ((w.touch && d <= -0.6 * step) || (w.broken && d < 0)) { w.touch = false; w.broken = false; w.saves++; strike(side); }
-  }
-  function armyUpdate(p, sx, step, spot){
-    post = p; foeX = sx;
-    if (!foeHas) { foeHas = true; foe.position.set(sx, FLY, 3); }
-    foe.visible = true;
-    if (!priceTag) priceTag = makeBoard();
-    paint(priceTag, '🐉 PRICE', String(Math.round(spot)), '#fb923c');
-    ['sup', 'res'].forEach(function(s){ if (p[s]) judge(s, p[s].lvl, spot, step); });
-  }
-  function stepArmy(now){
-    if (!foeHas) return;
-    ['sup', 'res', 'sup2', 'res2'].forEach(function(key, q){
-      var g = army[key], at = post[key], u = g.userData;
-      if (!at) { g.visible = false; u.born = 0; return; }
-      if (!u.born) { u.born = now; g.visible = true; }
-      var big = key.length === 3 ? 1.1 : 0.85, grow = Math.min(1, (now - u.born) / 0.6);
-      var w = watch[key], mine = fight && fight.side === key, ft = mine ? now - fight.t0 : 0;
-      var down = (w && w.broken && !mine) || (mine && fight.type === 'break' && ft > 0.6);   // level toot gaya: yodha gira hua
-      var alert = !mine && !down && w && w.near, win = mine && fight.type === 'kill' && ft > 1.3;
-      var face = foe.position.x > at.x ? 1 : -1;
-      g.position.set(at.x, at.y + Math.sin(now * (alert ? 8 : 2.5) + q) * (alert ? 0.12 : 0.06), at.z);
-      g.scale.set(big * grow, big * grow, big * grow);
-      g.rotation.set(0, win ? th + (ft - 1.3) * 7 : th, down ? 1.35 : alert ? -0.2 * face : 0);   // jeet par ghoomta hai
-      u.spear.visible = !(mine && fight.type === 'kill' && ft > 0.55 && ft < 1.3);
-      u.spear.rotation.z = alert || (mine && !win) ? -0.9 * face : 0;                              // bhala price ki taraf
-      u.spear.position.y = win ? 2.6 + Math.sin(now * 10) * 0.25 : 1.75;                           // jeet: bhala upar
-      var bd = board[key];
-      if (bd) {
-        var wt = (data && data.wt || []).filter(function(x){ return x.side === key; })[0];
-        var state = down ? '💀 TOOT GAYA' : win ? '🏆 BACHA LIYA' : alert ? '⚔️ SAAVDHAN' : wt ? '⚠️ ' + wt.dir + ' ' + Math.round(wt.pct) + '%' : '💪 STRONG';
-        paint(bd, (key === 'sup' ? 'S ' : 'R ') + Math.round(at.lvl), state + (w && w.saves ? ' · 🛡' + w.saves : ''), down || alert ? '#f87171' : wt ? '#fde047' : '#86efac');
-        bd.visible = true; bd.position.set(at.x, at.y + 4.9, at.z);
-      }
-    });
-    ['sup', 'res'].forEach(function(k){ if (!post[k]) board[k].visible = false; });
-    foe.rotation.set(0, th, 0); foe.scale.set(1.1, 1.1, 1.1); lance.visible = false; cry.visible = false; cry2.visible = false;
-    if (!fight) { foe.position.x += (foeX - foe.position.x) * 0.08; foe.position.y = Math.abs(Math.sin(now * 5)) * 0.25; return; }
-    var t = now - fight.t0, at = post[fight.side];
-    if (!at || t > 3.2) { fight = null; foe.position.set(foeX, 0, 0); foe.visible = true; return; }
-    var hitX = at.x + (fight.from > at.x ? 1.2 : -1.2);
-    if (fight.type === 'break') {                                // price daud kar level paar, yodha gira
-      var far = at.x + (fight.side === 'res' ? 3 : -3), r = Math.min(1, t / 1.2);
-      foe.visible = true; foe.position.set(fight.from + (far - fight.from) * r, Math.abs(Math.sin(t * 14)) * 0.35, 0);
-      foe.scale.set(1.45, 1.45, 1.45); if (t > 0.6) { cry2.visible = true; cry2.position.set(at.x, at.y + 7.8, 2.5); }
-      return;
-    }
-    if (t < 0.55) { foe.visible = true; foe.position.set(fight.from + (hitX - fight.from) * (t / 0.55), Math.abs(Math.sin(t * 16)) * 0.3, 0); }
-    else if (t < 1.0) {                                          // bhala udta hai
-      var k = (t - 0.55) / 0.45, a = new THREE.Vector3(at.x, at.y + 2.4, at.z), b = new THREE.Vector3(hitX, 1.5, 0);
-      foe.position.set(hitX, 0, 0); lance.visible = true; lance.position.lerpVectors(a, b, k);
-      lance.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
-    } else {                                                     // price gir gaya
-      var f = Math.min(1, (t - 1.0) / 0.45);
-      foe.position.set(hitX, 0.3 * f, 0); foe.rotation.set(-1.5 * f, th, 0); foe.visible = t < 2.4;
-      lance.visible = t < 2.4; lance.position.set(hitX, 1.6 - f, 0); lance.rotation.set(0.3, 0, 0.5);
-      cry.visible = true; cry.position.set(at.x, at.y + 7.8, 2.5);
-    }
   }
   function build(){
     if (!data) return;
