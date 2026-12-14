@@ -2243,13 +2243,22 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
     ncols = 7 if compact else ((6 if show_summary else 5) if slim else (12 if show_summary else 11))
     rows, spot_done = [], False
     pcr_tags = []
-    spot_row = (
-        f'<tr class="spotrow"><td colspan="{ncols}">▶▶ {inst_label} SPOT {spot:,.2f}' + (f' · {vm_txt}' if vm_txt else '') + ' (market yahan chal raha hai) ◀◀</td></tr>'
+    _ps = build_table_body.__dict__.get("_prev_spot")            # pichhle refresh ke bhav se tulna: upar 🐂, neeche 🐻, barabar 😐
+    _toon = "😐" if _ps is None or float(spot) == _ps else ("🐂" if float(spot) > _ps else "🐻")
+    if _ps is None or float(spot) != _ps:
+        build_table_body._prev_spot = float(spot)
+    _toon = build_table_body.__dict__.setdefault("_toon", "😐") if _toon == "😐" and _ps is not None else _toon
+    build_table_body._toon = _toon
+    _bar_bg = {"🐂": "linear-gradient(90deg,#16a34a,#22c55e,#16a34a)",        # bhav upar: hara
+               "🐻": "linear-gradient(90deg,#b91c1c,#ef4444,#b91c1c)"}.get(_toon, "linear-gradient(90deg,#2563eb,#3b82f6,#2563eb)")   # neeche: laal, barabar: neela
+    spot_row = (                      # sirf market bhav + chhota cartoon
+        f'<tr class="spotrow"><td colspan="{ncols}" style="background:{_bar_bg}">▶ {spot:,.2f} {_toon} ◀</td></tr>'
     )
     for _, r in view.iterrows():
         s = r["Strike"]
         if not spot_done and s > spot:
-            spot_done = True                 # SPOT wali naarangi patti hata di (user ki maang): rows.append(spot_row) wapas lagane par patti aa jayegi
+            rows.append(spot_row)
+            spot_done = True
         cbg = ITM if s < spot else NORM
         pbg = ITM if s > spot else NORM
         if pdf:                                  # Call side gulabi, Put side hara; ITM thoda gehra
@@ -2299,7 +2308,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             + "</tr>"
         )
     if not spot_done:
-        pass                                 # SPOT patti hata di
+        rows.append(spot_row)
 
     for i, h in enumerate(rows):
         if "<!--/strike-->" in h:
