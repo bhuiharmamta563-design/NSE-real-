@@ -2878,6 +2878,8 @@ OI3D_SHELL = """<div id="o3" style="position:relative;width:100%;height:__H__px;
 <button id="o3vol" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">Volume</button>
 <button id="o3chg" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">OI Chg</button>
 <button id="o3gex" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">GEX</button>
+<button id="o3px" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">📈 Price</button>
+<button id="o3pb" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">🎲 PROB</button>
 <button id="o3atm" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">ATM ±5</button>
 <button id="o3rst" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">↺</button>
 <button id="o3soft" style="background:#334155;color:#e2e8f0;border:0;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">🌙 Soft ✓</button>
@@ -2943,6 +2945,8 @@ window.__cid = 'oi3d';
   function box(x, z, h, col){ var m = new THREE.Mesh(new THREE.BoxGeometry(1.5, Math.max(h, 0.05), 1.5),
       new THREE.MeshPhongMaterial({color: K(col), shininess: soft ? 12 : 70})); m.position.set(x, Math.max(h, 0.05) / 2, z); return m; }
   var hist = [], picks = [], fresh = [], pulse = [], near = null, sel = null;
+  var showPx = false, showPb = false;
+  try { showPx = localStorage.getItem('o3px') === '1'; showPb = localStorage.getItem('o3pb') === '1'; } catch(e) {}
   function xAt(S, x0, span, k){
     var n = S.length;
     if (k <= S[0]) return x0;
@@ -3322,7 +3326,7 @@ window.__cid = 'oi3d';
       all.push({x: x, z: -1.4, h: c[i] * sc, top: hc[i]}); all.push({x: x, z: 1.4, h: p[i] * sc, top: hp[i]});
       var lb = label(String(Math.round(k)), isS ? '#86efac' : isR ? '#fca5a5' : '#cbd5e1'); lb.position.set(x, 0.2, i % 2 ? 6.6 : 4.6); grp.add(lb);
       // strike khambe ke andar: Put (aage) neeche se, Call (peeche) upar se; chhota khamba ho to uske thik upar
-      [[c[i] * sc, -1.4, 0, isR], [p[i] * sc, 1.4, 1, isS]].forEach(function(m){
+      if (mode === 'gex') [[c[i] * sc, -1.4, 0, isR], [p[i] * sc, 1.4, 1, isS]].forEach(function(m){   // sirf GEX button dabane par
         var hh = m[0], vt = vlabel(String(Math.round(k)), m[3] ? '#fde047' : '#ffffff');
         var inside = hh >= 3.5, yc = !inside ? hh + 0.15 + 1.585 : m[2] ? 0.15 + 1.585 : hh - 0.15 - 1.585;
         vt.position.set(x, yc, m[1] + (inside ? 0.76 : 0)); vt.renderOrder = 4; grp.add(vt);
@@ -3362,6 +3366,26 @@ window.__cid = 'oi3d';
       var zp = new THREE.Mesh(new THREE.PlaneGeometry(span * 0.96, 7), new THREE.MeshBasicMaterial({color: K(m[1]), transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide}));
       zp.rotation.x = -Math.PI / 2; zp.position.set(zx, 0.05, 0); zp.userData.b = 0.5; grp.add(zp); pulse.push(zp);
     });
+    // 📈 Price / 🎲 PROB button: unke zone 3D mein patti ki tarah (laal = Resistance, hara = Support, neela = 68% dayra, narangi = PEAK)
+    function zoneSet(list, kind){
+      (list || []).forEach(function(z, q){
+        if (z.hi < S[0] || z.lo > S[n - 1]) return;
+        var xa = xAt(S, x0, span, Math.max(z.lo, S[0])), xb = xAt(S, x0, span, Math.min(z.hi, S[n - 1])), w = Math.max(xb - xa, 0.8), cx = (xa + xb) / 2;
+        var nm = z.name || '', col = nm ? (nm === 'PEAK' ? 0xf59e0b : 0x60a5fa) : z.res ? 0xef4444 : 0x22c55e;
+        var hg = kind === 'px' ? 22 : 26, dp = kind === 'px' ? 7.4 : 8.8;
+        var sl = new THREE.Mesh(new THREE.BoxGeometry(w, hg, dp), new THREE.MeshBasicMaterial({color: K(col), transparent: true, opacity: nm ? 0.07 : 0.16, depthWrite: false}));
+        sl.position.set(cx, hg / 2, 0); sl.renderOrder = 1; grp.add(sl);
+        var ed = new THREE.LineSegments(new THREE.EdgesGeometry(sl.geometry), new THREE.LineBasicMaterial({color: K(col), transparent: true, opacity: 0.8}));
+        ed.position.copy(sl.position); grp.add(ed);
+        var rng = Math.round(z.lo) + '–' + Math.round(z.hi), tx;
+        if (nm) tx = (nm === 'PEAK' ? 'PEAK ' : '68% ') + rng;
+        else tx = (z.res ? 'R ' : 'S ') + rng + (kind === 'pb' ? (z.prob != null ? ' · ' + Math.round(z.prob) + '%' : '') : ' · ' + Math.round(z.pct || 0) + '%');
+        var lt = wide(tx, nm ? (nm === 'PEAK' ? '#fdba74' : '#93c5fd') : z.res ? '#fca5a5' : '#86efac');
+        lt.scale.set(10, 1.5, 1); lt.position.set(cx, hg + 1.2 + (q % 3) * 1.6, 0); lt.renderOrder = 7; grp.add(lt);
+      });
+    }
+    if (showPx) zoneSet(data.zp, 'px');
+    if (showPb) zoneSet(data.zb, 'pb');
     var st = label('SPOT ' + Math.round(data.spot), '#fdba74'); st.position.set(sx, 29, 0); st.scale.set(8, 3, 1); grp.add(st);
     // yodha kahan khade hon: S / R ke khambe par, aur doosra khamba bada (75%+) ho to wahan bhi ek
     var post = {}, step = 1e9;
@@ -3451,6 +3475,14 @@ window.__cid = 'oi3d';
     Object.keys(MB).forEach(function(k){ document.getElementById(k).style.cssText += MB[k] === m ? ';background:#fde047;color:#111827' : ';background:#1f2937;color:#fde047'; });
     build(); }; }
   mb('o3oi', 'oi'); mb('o3vol', 'vol'); mb('o3chg', 'chg'); mb('o3gex', 'gex');
+  function zUi(){
+    [['o3px', showPx, '📈 Price'], ['o3pb', showPb, '🎲 PROB']].forEach(function(b){
+      var e = document.getElementById(b[0]); e.textContent = b[2] + (b[1] ? ' ✓' : '');
+      e.style.background = b[1] ? '#7c3aed' : '#1f2937'; e.style.color = b[1] ? '#fff' : '#e5e7eb'; e.style.borderColor = b[1] ? '#fff' : '#475569'; });
+  }
+  zUi();
+  document.getElementById('o3px').onclick = function(){ showPx = !showPx; try { localStorage.setItem('o3px', showPx ? '1' : '0'); } catch(e) {} zUi(); build(); };
+  document.getElementById('o3pb').onclick = function(){ showPb = !showPb; try { localStorage.setItem('o3pb', showPb ? '1' : '0'); } catch(e) {} zUi(); build(); };
   document.getElementById('o3rst').onclick = function(){ tgt = {th: 0.45, ph: 1.08, zoom: 1}; sel = null; tip(); };
   var fsb = document.getElementById('o3fs');
   function isFS(){ return document.fullscreenElement || document.webkitFullscreenElement; }
@@ -3584,6 +3616,7 @@ def render_oi3d(df, spot, expiry=None):
         pay["t"] = f"{now:%H:%M}" if (past or live_hours) else ""     # market band ho to snapshot nahi
         pay["past"] = past or chart_day != today_ist()
         pay["lv"], pay["wt"] = oi3d_levels(df, spot, expiry), oi3d_arrows()
+        pay["zp"], pay["zb"] = st.session_state.get("_o3_price") or [], st.session_state.get("_o3_prob") or []   # Price / PROB zone (pichhle refresh ke)
         components.html(OI3D_SHELL.replace("__H__", "440"), height=450)
         components.html(push_html("oi3d", pay), height=0)
     except Exception as _e:
@@ -8671,6 +8704,8 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     try:                            # 📈 Price: option-chain ke Volume / OI wale supply-demand zone
         _pz_ = [{"sup": z["side"] == "supply", "full": (float(z["low"]), float(z["high"])), "s": float(z.get("pct", 0))}
                 for z in (ana.get("zones") or [])]
+        st.session_state["_o3_price"] = [{"lo": float(z["low"]), "hi": float(z["high"]), "res": z["side"] == "supply", "pct": float(z.get("pct", 0))}
+                                         for z in (ana.get("zones") or [])]      # 3D chart ke Price button ke liye
         if _pz_:
             _all_plans["Price"] = plans_from_zones(_pz_, spot)
     except Exception as _hx:
@@ -8716,6 +8751,9 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 _dx, _dinfo = deep_sources(df, float(spot), ana, n_strikes, (float(_q["lo"]), float(_q["hi"])) if _q else None, _dr)
                 _dextra = _extra + _dx
                 _pz, _ptitle, _pplans = prob_view(df, spot, ana, n_strikes, _dextra, _c5, _iv, trading_days_to(expiry_date))
+                st.session_state["_o3_prob"] = [{"lo": float(z["full"][0]), "hi": float(z["full"][1]), "res": bool(z.get("sup")) and not z.get("name"),
+                                                 "prob": (None if z.get("prob") is None else float(z["prob"])), "name": z.get("name", "")}
+                                                for z in (_pz or [])]      # 3D chart ke PROB button ke liye
                 if _pplans:
                     _all_plans["PROB"] = _pplans
                 if _pz:
