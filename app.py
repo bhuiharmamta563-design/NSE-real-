@@ -9131,6 +9131,13 @@ def live_option_overlay(df, spot, n):
     got = [k for k in keys if snap.get(k) and snap[k].get("vtt") is not None]
     if len(got) < len(keys):
         return df, f"live option: {len(got)}/{len(keys)} keys aaye, REST values use ho rahi hain"
+    # WebSocket atak jaye (mobile sleep / disconnect) to purani values REST ke taaza data ko na dabayein
+    _sig = hash(tuple((k, snap[k].get("ltp"), snap[k].get("vtt"), snap[k].get("oi")) for k in keys))
+    _wd = live_option_overlay.__dict__.setdefault("wd", {"sig": None, "t": time.time()})
+    if _wd["sig"] != _sig:
+        _wd["sig"], _wd["t"] = _sig, time.time()
+    elif time.time() - _wd["t"] > 5:
+        return df, f"WebSocket {int(time.time() - _wd['t'])}s se same data de raha hai, REST use ho raha hai"
     out = df.copy()
     for idx in out.index:
         for side in ("Call", "Put"):
@@ -9857,7 +9864,8 @@ def render_trade_tools(df, spot, ana, is_past=False):
 def render_page():
     df, spot = fetch_option_chain(inst_key, expiry_date)
     if not df.empty and chart_day == today_ist():
-        df, _ov_msg = live_option_overlay(df, spot, n_strikes)   # message ab screen par nahi dikhta
+        df, _ov_msg = live_option_overlay(df, spot, n_strikes)
+        st.session_state["_ov_msg"] = _ov_msg
     is_past = chart_day != today_ist()
     st.session_state["_is_past"] = is_past
     if is_past and st.session_state.get("play_on"):
@@ -9885,7 +9893,7 @@ def render_page():
             age = int((now_ - fr[2]).total_seconds())
             seen = f"data aakhri baar {fr[2]:%H:%M:%S} par badla" if fr[3] else "abhi tak data mein badlav nahi dikha"
             open_ = now_.weekday() < 5 and (9, 15) <= (now_.hour, now_.minute) < (15, 30)
-            msg = f"Screen refresh {now_:%H:%M:%S} · {seen}"
+            msg = f"Screen refresh {now_:%H:%M:%S} · {seen} · {st.session_state.get('_ov_msg', '')}"
             if not open_:
                 st.info(f"⚪ Market band hai · {msg}")
             elif age >= 30:
