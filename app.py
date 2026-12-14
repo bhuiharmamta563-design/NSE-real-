@@ -2303,7 +2303,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         )
     if slim:
         head2 = "<tr><th>OI (L)</th><th>Volume</th><th>Strike</th><th>Volume</th><th>OI (L)</th>" + ("<th>Zone</th>" if show_summary else "") + "</tr>"
-        minw = 480 if show_summary else 420
+        minw = 440 if show_summary else 380
     elif compact:
         head2 = "<tr><th>OI Chg (L)</th><th>OI (L)</th><th>Volume</th><th>Strike</th><th>Volume</th><th>OI (L)</th><th>OI Chg (L)</th></tr>"
         minw = 520
@@ -2388,13 +2388,13 @@ TABLE_CSS = """
       #oc:-webkit-full-screen #wallbar>*{margin-bottom:4px;}
       #oc:-webkit-full-screen .zb,#oc:-webkit-full-screen #fsbtn{padding:5px 9px;font-size:12px;margin:0 4px 5px 0;}
       #oc:-webkit-full-screen #shtime{font-size:12px;padding:3px 4px;margin:0 4px 5px 0;}
-      table{width:100%;border-collapse:collapse;font-size:13px;text-align:center;}
-      th{position:sticky;top:0;z-index:2;padding:8px 4px;color:#374151;background:#f9fafb;border-bottom:2px solid #e5e7eb;white-space:nowrap;}
+      table{width:100%;border-collapse:collapse;font-size:15px;text-align:center;}
+      th{position:sticky;top:0;z-index:2;font-size:13px;padding:8px 3px;color:#374151;background:#f9fafb;border-bottom:2px solid #e5e7eb;white-space:nowrap;}
       th.calls{background:#fee2e2;color:#b91c1c;letter-spacing:1px;}
       th.puts{background:#dcfce7;color:#15803d;letter-spacing:1px;}
       th.sum{background:#f3e8ff;color:#7e22ce;letter-spacing:1px;}
-      td{padding:5px 6px;border-bottom:1px solid #eef0f3;white-space:nowrap;color:#111;}
-      .v{font-size:13px;font-weight:600;}
+      td{padding:7px 3px;border-bottom:1px solid #eef0f3;white-space:nowrap;color:#111;}
+      .v{font-size:16px;font-weight:700;}
       .pb{display:inline-block;font-size:9px;color:#15803d;border:1px solid #86efac;border-radius:4px;padding:0 3px;margin-top:2px;background:#f0fdf4;}
       .pb.top-red{color:#b91c1c;border-color:#f87171;background:#fef2f2;font-weight:700;}
       .pb.top-green{color:#166534;border-color:#22c55e;background:#dcfce7;font-weight:700;}
@@ -2422,7 +2422,7 @@ TABLE_UPDATE_JS = """
 <script>
 window.__cid = 'table';
 var lastV = null, wrapEl = document.getElementById('wrap');
-var zs = 1, fitMode = false, pinch = null, pts = {};
+var zs = 1, fitMode = true, pinch = null, pts = {};
 function natW(t){ t.style.zoom = 1; return t.scrollWidth; }
 var colMax = [], rowMax = [], colN = 0, barMax = 0, lockW = 0;
 function lockSize(t){                        // har refresh par column / row ki chaudai-uunchai sirf badhe, ghate nahi => table nahi hilti
@@ -4964,11 +4964,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     except Exception as _e:
         _wall_bar = ""
         st.caption(f"OI wall nahi bana: {_e}")
-    if _vix_html:                                  # VIX box upar Nifty LIVE ke side mein
-        try:
-            _vix_slot.markdown(_vix_html.replace("\n", " "), unsafe_allow_html=True)
-        except Exception:
-            st.markdown(_vix_html.replace("\n", " "), unsafe_allow_html=True)
+    # Din / Hafta / Mahina range box hata diya (user ki maang)
     components.html(table_shell_html(), height=height, scrolling=True)
     vm_txt = None
     _iv = iv_max_info(df, spot, n)
@@ -7746,8 +7742,7 @@ def render_page():
                 tg_alert(f"{inst_name}: {_msg}")
         _sw = st.session_state.get("shift_watch") or {}
         _vs_slot = st.empty()                  # patti aaye ya jaye, ye jagah (element ginti) wahi rehti hai
-        if not is_past and _sw.get("key") == _akey and _sw.get("vlog"):
-            _vs_slot.info("📊 Volume shift (naya upar): " + "  |  ".join(reversed(_sw["vlog"])))
+        # Volume shift (naya upar) patti hata di (user ki maang)
         try:
             _dem = ana["zone_sets"]["oi"]["demand"]
             _sup = ana["zone_sets"]["oi"]["supply"]
@@ -8021,11 +8016,12 @@ def poi_levels(df, spot, ana, n=None):
 
 
 # Auto refresh: sirf data wala hissa dobara bante hai (fragment), poora page nahi, isliye screen smooth rehti hai
-with _banner_slot:
-    if hasattr(st, "fragment"):
-        st.fragment(run_every=0.5)(render_live_nifty_banner)()   # Nifty LIVE: har 0.5 second
-    else:
-        render_live_nifty_banner()
+# Nifty LIVE banner hata diya (user ki maang). Wapas chahiye to neeche ka block uncomment karein.
+# with _banner_slot:
+#     if hasattr(st, "fragment"):
+#         st.fragment(run_every=0.5)(render_live_nifty_banner)()
+#     else:
+#         render_live_nifty_banner()
 
 
 # Background jaanch: browser band ho tab bhi (app jaagti rahe to) Telegram par zone alert
