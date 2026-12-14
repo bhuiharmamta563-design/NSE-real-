@@ -2970,14 +2970,43 @@ window.__cid = 'oi3d';
       var sh = part(g, new THREE.CylinderGeometry(0.62, 0.62, 0.16, 20), 0xfacc15, -0.8, 1.35, 0.42); sh.rotation.x = Math.PI / 2;
       var sh2 = part(g, new THREE.CylinderGeometry(0.34, 0.34, 0.2, 16), col, -0.8, 1.35, 0.45); sh2.rotation.x = Math.PI / 2;
       var sp = spear(); sp.position.set(0.95, 1.75, 0.15); g.add(sp); g.userData.spear = sp;
-    } else {
-      part(g, new THREE.ConeGeometry(0.16, 0.55, 8), 0x7c2d12, -0.3, 2.95, 0).rotation.z = 0.4;              // seeng (hamlawar price)
-      part(g, new THREE.ConeGeometry(0.16, 0.55, 8), 0x7c2d12, 0.3, 2.95, 0).rotation.z = -0.4;
     }
     g.visible = false; scene.add(g); return g;
   }
+  // 🐉 Market price = udta dragon (+x ki taraf munh)
+  function makeDragon(){
+    var g = new THREE.Group(), skin = 0xf97316, dark = 0xc2410c;
+    var body = part(g, new THREE.SphereGeometry(0.8, 18, 14), skin, 0, 0, 0); body.scale.set(1.5, 0.9, 0.9);
+    var belly = part(g, new THREE.SphereGeometry(0.65, 14, 10), 0xfde047, 0.1, -0.22, 0); belly.scale.set(1.5, 0.75, 0.9);
+    [[1.15, 0.45, 0.42], [1.5, 0.85, 0.36]].forEach(function(n){ part(g, new THREE.SphereGeometry(n[2], 12, 10), skin, n[0], n[1], 0); });   // gardan
+    var head = part(g, new THREE.SphereGeometry(0.48, 14, 12), skin, 1.95, 1.15, 0); head.scale.set(1.15, 0.9, 0.9);
+    part(g, new THREE.BoxGeometry(0.62, 0.26, 0.44), dark, 2.48, 1.06, 0);                                    // thoothni
+    [-0.22, 0.22].forEach(function(z){
+      part(g, new THREE.SphereGeometry(0.11, 8, 8), 0xffffff, 2.2, 1.34, z * 1.6); part(g, new THREE.SphereGeometry(0.06, 8, 8), 0x111827, 2.27, 1.34, z * 1.95);
+      part(g, new THREE.ConeGeometry(0.11, 0.62, 8), 0xfef3c7, 1.7, 1.66, z).rotation.z = 0.6;                 // seeng
+      part(g, new THREE.ConeGeometry(0.14, 0.6, 8), dark, 0.1, -0.85, z * 1.8).rotation.z = 2.7;               // pair
+    });
+    [[-0.5, 0.82], [0.1, 0.9], [0.7, 0.82]].forEach(function(n){ part(g, new THREE.ConeGeometry(0.16, 0.42, 6), 0xdc2626, n[0], n[1], 0); });  // peeth ke kaante
+    var tail = [], tx = -1.25;
+    [0.42, 0.33, 0.25, 0.18].forEach(function(r){ tail.push(part(g, new THREE.SphereGeometry(r, 10, 8), skin, tx, 0, 0)); tx -= r * 1.55; });
+    var tip = part(g, new THREE.ConeGeometry(0.28, 0.6, 4), 0xdc2626, tx - 0.1, 0, 0); tip.rotation.z = Math.PI / 2; tail.push(tip);
+    var sh = new THREE.Shape(); sh.moveTo(0.6, 0); sh.lineTo(0.35, 2.7); sh.lineTo(-0.15, 1.75); sh.lineTo(-0.6, 2.25); sh.lineTo(-0.75, 1.15); sh.lineTo(-1.25, 1.35); sh.lineTo(-0.7, 0);
+    var wings = [1, -1].map(function(side){
+      var w = new THREE.Group(); w.position.set(0.15, 0.4, side * 0.45);
+      var m = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshPhongMaterial({color: 0xdc2626, side: THREE.DoubleSide, transparent: true, opacity: 0.92}));
+      m.rotation.x = side * Math.PI / 2; w.add(m); g.add(w); return w; });
+    g.userData = {wings: wings, tail: tail}; g.visible = false; scene.add(g); return g;
+  }
+  var fire = [0, 1, 2, 3, 4, 5, 6].map(function(i){ var m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), new THREE.MeshBasicMaterial({color: i % 2 ? 0xfde047 : 0xf97316, transparent: true, opacity: 0.85})); m.visible = false; scene.add(m); return m; });
+  var FLY = 13, foeDir = 1, priceTag = null;
+  function flap(now, fast, folded){
+    var u = foe.userData, a = folded ? 1.25 : Math.sin(now * (fast ? 16 : 7)) * 0.75;
+    u.wings[0].rotation.x = -a; u.wings[1].rotation.x = a;
+    u.tail.forEach(function(t, i){ t.position.y = folded ? 0 : Math.sin(now * 5 - i * 0.9) * 0.1 * (i + 1); });
+  }
+  function hideFire(){ fire.forEach(function(f){ f.visible = false; }); }
   var army = {sup: makeMan(0x16a34a, true), res: makeMan(0xdc2626, true), sup2: makeMan(0x16a34a, true), res2: makeMan(0xdc2626, true)};
-  var foe = makeMan(0xf97316, false), lance = spear(); lance.visible = false; scene.add(lance);
+  var foe = makeDragon(), lance = spear(); lance.visible = false; scene.add(lance);
   var post = {}, watch = {}, fight = null, foeX = 0, foeHas = false;
   var cry = wide('💥 ब्रेक नहीं कर पाया!', '#fde047'); cry.visible = false; cry.renderOrder = 9; scene.add(cry);
   var cry2 = wide('🔥 LEVEL TOOT GAYA!', '#fb923c'); cry2.visible = false; cry2.renderOrder = 9; scene.add(cry2);
@@ -2993,8 +3022,8 @@ window.__cid = 'oi3d';
     g.fillStyle = '#fff'; g.font = 'bold 34px Arial'; g.fillText(top, 160, 42);
     g.fillStyle = col; g.font = 'bold 28px Arial'; g.fillText(sub, 160, 79); u.t.needsUpdate = true;
   }
-  function armyReset(){ watch = {}; fight = null; foeHas = false; lance.visible = false; cry.visible = false; cry2.visible = false; }
-  function strike(side, type){ if (!fight && post[side] && foe.visible) fight = {side: side, type: type || 'kill', t0: performance.now() / 1000, from: foe.position.x}; }
+  function armyReset(){ watch = {}; fight = null; foeHas = false; lance.visible = false; cry.visible = false; cry2.visible = false; hideFire(); if (priceTag) priceTag.visible = false; }
+  function strike(side, type){ if (!fight && post[side] && foe.visible) fight = {side: side, type: type || 'kill', t0: performance.now() / 1000, from: foe.position.x, fy: foe.position.y}; }
   // level ke paas pahunch kar (step ka 20%) wapas mude (step ka 60%) = break nahi kar paya
   function judge(side, lvl, spot, step){
     var w = watch[side]; if (!w || w.lvl !== lvl) w = watch[side] = {lvl: lvl, touch: false, broken: false, saves: 0};
@@ -3006,8 +3035,210 @@ window.__cid = 'oi3d';
   }
   function armyUpdate(p, sx, step, spot){
     post = p; foeX = sx;
-    if (!foeHas) { foeHas = true; foe.position.set(sx, 0, 0); }
+    if (!foeHas) { foeHas = true; foe.position.set(sx, FLY, 3); }
     foe.visible = true;
+    if (!priceTag) priceTag = makeBoard();
+    paint(priceTag, '🐉 PRICE', String(Math.round(spot)), '#fb923c');
+    ['sup', 'res'].forEach(function(s){ if (p[s]) judge(s, p[s].lvl, spot, step); });
+  }
+  function stepArmy(now){
+    if (!foeHas) return;
+    ['sup', 'res', 'sup2', 'res2'].forEach(function(key, q){
+      var g = army[key], at = post[key], u = g.userData;
+      if (!at) { g.visible = false; u.born = 0; return; }
+      if (!u.born) { u.born = now; g.visible = true; }
+      var big = key.length === 3 ? 1.1 : 0.85, grow = Math.min(1, (now - u.born) / 0.6);
+      var w = watch[key], mine = fight && fight.side === key, ft = mine ? now - fight.t0 : 0;
+      var down = (w && w.broken && !mine) || (mine && fight.type === 'break' && ft > 0.6);   // level toot gaya: yodha gira hua
+      var alert = !mine && !down && w && w.near, win = mine && fight.type === 'kill' && ft > 1.3;
+      var face = foe.position.x > at.x ? 1 : -1;
+      g.position.set(at.x, at.y + Math.sin(now * (alert ? 8 : 2.5) + q) * (alert ? 0.12 : 0.06), at.z);
+      g.scale.set(big * grow, big * grow, big * grow);
+      g.rotation.set(0, win ? th + (ft - 1.3) * 7 : th, down ? 1.35 : alert ? -0.2 * face : 0);   // jeet par ghoomta hai
+      u.spear.visible = !(mine && fight.type === 'kill' && ft > 0.55 && ft < 1.3);
+      u.spear.rotation.z = alert || (mine && !win) ? -0.9 * face : 0;                              // bhala price ki taraf
+      u.spear.position.y = win ? 2.6 + Math.sin(now * 10) * 0.25 : 1.75;                           // jeet: bhala upar
+      var bd = board[key];
+      if (bd) {
+        var wt = (data && data.wt || []).filter(function(x){ return x.side === key; })[0];
+        var state = down ? '💀 TOOT GAYA' : win ? '🏆 BACHA LIYA' : alert ? '⚔️ SAAVDHAN' : wt ? '⚠️ ' + wt.dir + ' ' + Math.round(wt.pct) + '%' : '💪 STRONG';
+        paint(bd, (key === 'sup' ? 'S ' : 'R ') + Math.round(at.lvl), state + (w && w.saves ? ' · 🛡' + w.saves : ''), down || alert ? '#f87171' : wt ? '#fde047' : '#86efac');
+        bd.visible = true; bd.position.set(at.x, at.y + 4.9, at.z);
+      }
+    });
+    ['sup', 'res'].forEach(function(k){ if (!post[k]) board[k].visible = false; });
+    foe.scale.set(1.35, 1.35, 1.35); lance.visible = false; cry.visible = false; cry2.visible = false; hideFire();
+    var tag = function(){ if (priceTag) { priceTag.visible = foe.visible; priceTag.position.set(foe.position.x, foe.position.y + 3.4, foe.position.z); } };
+    var face = function(dx){ if (dx > 0.3) foeDir = 1; else if (dx < -0.3) foeDir = -1; foe.rotation.set(0, foeDir > 0 ? 0 : Math.PI, 0); };
+    function cruise(){                                           // aaram se spot par mandrata hai
+      var dx = foeX - foe.position.x; face(dx);
+      foe.position.x += dx * 0.05; foe.position.y += (FLY + Math.sin(now * 2.2) * 0.8 - foe.position.y) * 0.08; foe.position.z += (3 - foe.position.z) * 0.1;
+      flap(now, Math.abs(dx) > 1, false);
+    }
+    if (!fight) { foe.visible = true; cruise(); tag(); return; }
+    var t = now - fight.t0, at = post[fight.side];
+    if (!at || t > 3.4) { fight = null; foe.position.set(foeX, FLY + 9, 3); foe.visible = true; cruise(); tag(); return; }   // upar se naya dragon utarta hai
+    var side = fight.from > at.x ? 1 : -1, hx = at.x + side * 3.6, hy = at.y + 2.4, hz = 2;
+    foe.visible = true;
+    if (fight.type === 'break') {                                // aag ugalta hua level ke paar
+      var beyond = at.x + (fight.side === 'res' ? 4.5 : -4.5), r = Math.min(1, t / 1.6);
+      foe.scale.set(1.7, 1.7, 1.7); face(beyond - fight.from);
+      foe.position.set(fight.from + (beyond - fight.from) * r, fight.fy + (hy + 2 - fight.fy) * Math.min(1, t / 0.6), 3 - Math.min(1, t / 0.6));
+      flap(now, true, false);
+      if (t > 0.3 && t < 1.9) fire.forEach(function(f, i){
+        var k = (t * 2.2 + i / fire.length) % 1, mx = foe.position.x + foeDir * 4.2, my = foe.position.y + 1.7;
+        f.visible = true; f.position.set(mx + (at.x - mx) * k, my + (at.y + 1.8 - my) * k, foe.position.z + (at.z - foe.position.z) * k);
+        f.scale.set(0.5 + k * 2, 0.5 + k * 2, 0.5 + k * 2); });
+      if (t > 0.6) { cry2.visible = true; cry2.position.set(at.x, at.y + 7.8, 2.5); }
+      tag(); return;
+    }
+    if (t < 0.7) {                                               // level par jhapatta
+      var k1 = t / 0.7; face(at.x - fight.from); flap(now, true, false);
+      foe.position.set(fight.from + (hx - fight.from) * k1, fight.fy + (hy - fight.fy) * k1, 3 + (hz - 3) * k1);
+    } else if (t < 1.15) {                                       // bhala udta hai
+      var k = (t - 0.7) / 0.45, a = new THREE.Vector3(at.x, at.y + 2.4, at.z), b = new THREE.Vector3(hx, hy, hz);
+      face(-side); flap(now, true, false); foe.position.set(hx, hy, hz); lance.visible = true; lance.position.lerpVectors(a, b, k);
+      lance.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
+    } else {                                                     // dragon ghoomta hua girta hai
+      var f = Math.min(1, (t - 1.15) / 1.1), y = hy + (0.8 - hy) * f * f;
+      foe.rotation.set(f * 2.6, foeDir > 0 ? 0 : Math.PI, -f * 1.2); foe.position.set(hx + side * f * 1.5, y, hz); flap(now, false, true);
+      foe.visible = t < 2.8; lance.visible = t < 2.8; lance.position.set(foe.position.x, y + 0.9, hz); lance.rotation.set(0.3, 0, 0.6);
+      cry.visible = true; cry.position.set(at.x, at.y + 7.8, 2.5);
+    }
+    tag();
+  }
+  var th = 0.45, ph = 1.08, rad = 60, tgt = {th: 0.45, ph: 1.08, zoom: 1};
+  var ext = {x: 24, y: 31, z0: -4, z1: 6}, zoom = 1;
+  var probe = new THREE.PerspectiveCamera(45, W / H, 0.1, 500), pv = new THREE.Vector3();
+  function orbit(c, r){ c.position.set(r * Math.sin(ph) * Math.sin(th), 11 + r * Math.cos(ph), r * Math.sin(ph) * Math.cos(th)); c.lookAt(0, 11, 0); c.updateMatrixWorld(); }
+  var off = {x: 0, y: 0};
+  function fitRad(){
+    var lo = 15, hi = 300, top = 0.76, bot = hist.length > 1 ? -0.64 : -0.82;
+    for (var it = 0; it < 18; it++){
+      var mid = (lo + hi) / 2, x0 = 9, x1 = -9, y0 = 9, y1 = -9, bad = false; orbit(probe, mid);
+      for (var q = 0; q < 8; q++){
+        pv.set(q & 1 ? ext.x : -ext.x, q & 2 ? ext.y : 0, q & 4 ? ext.z1 : ext.z0).project(probe);
+        if (pv.z > 1) bad = true;
+        x0 = Math.min(x0, pv.x); x1 = Math.max(x1, pv.x); y0 = Math.min(y0, pv.y); y1 = Math.max(y1, pv.y);
+      }
+      if (!bad && x1 - x0 <= 1.9 && y1 - y0 <= top - bot) { hi = mid; off.x = (x0 + x1) / 2; off.y = (top + bot) / 2 - (y0 + y1) / 2; } else lo = mid;
+    }
+    return hi;
+  }
+  function place(){ orbit(cam, rad); cam.setViewOffset(W, H, off.x * W / 2, off.y * H / 2, W, H); }
+  function label(txt, col){ var c = document.createElement('canvas'); c.width = 128; c.height = 48; var g = c.getContext('2d');
+    g.fillStyle = col || '#e5e7eb'; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 64, 34);
+    var t = new THREE.CanvasTexture(c); var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true})); sp.scale.set(5, 1.9, 1); return sp; }
+  var soft = true;
+  try { soft = localStorage.getItem('o3soft') !== '0'; } catch(e) {}
+  var SOFT = {0xef4444: 0xd98a8a, 0x22c55e: 0x86bc9c, 0xfacc15: 0xd9c580, 0x7f1d1d: 0x8a5f5f, 0x14532d: 0x557d68, 0xfca5a5: 0xe8c4c4, 0xbbf7d0: 0xcbe3d6, 0xfef9c3: 0xece6c9};
+  function K(c){ return soft && SOFT[c] !== undefined ? SOFT[c] : c; }
+  function softUi(){
+    scene.background = new THREE.Color(soft ? 0x1c2333 : 0x0b1220); host.style.background = soft ? '#1c2333' : '#0b1220';
+    document.getElementById('o3soft').textContent = soft ? '🌙 Soft ✓' : '🌙 Soft';
+  }
+  softUi();
+  document.getElementById('o3soft').onclick = function(){ soft = !soft; try { localStorage.setItem('o3soft', soft ? '1' : '0'); } catch(e) {} softUi(); build(); };
+  function box(x, z, h, col){ var m = new THREE.Mesh(new THREE.BoxGeometry(1.5, Math.max(h, 0.05), 1.5),
+      new THREE.MeshPhongMaterial({color: K(col), shininess: soft ? 12 : 70})); m.position.set(x, Math.max(h, 0.05) / 2, z); return m; }
+  var hist = [], picks = [], fresh = [], near = null, sel = null;
+  function xAt(S, x0, span, k){
+    var n = S.length;
+    if (k <= S[0]) return x0;
+    for (var i = 1; i < n; i++) if (k <= S[i]) return x0 + (i - 1 + (k - S[i-1]) / (S[i] - S[i-1])) * span;
+    return x0 + (n - 1) * span;
+  }
+  function wide(txt, col){ var c = document.createElement('canvas'); c.width = 320; c.height = 48; var g = c.getContext('2d');
+    g.fillStyle = col; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 160, 34);
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthTest: false})); sp.scale.set(12, 1.8, 1); return sp; }
+  // ⚔️ Yodha: Support aur Resistance par ek-ek pehredar. Price level tod na paaye to yodha bhala maar kar use gira deta hai.
+  function M(c){ return new THREE.MeshPhongMaterial({color: c, shininess: 60}); }
+  function part(g, geo, col, x, y, z){ var m = new THREE.Mesh(geo, M(col)); m.position.set(x, y, z); g.add(m); return m; }
+  function spear(){ var g = new THREE.Group();
+    part(g, new THREE.CylinderGeometry(0.07, 0.07, 3.2, 8), 0xa16207, 0, 0, 0);
+    part(g, new THREE.ConeGeometry(0.22, 0.6, 8), 0xe5e7eb, 0, 1.9, 0); return g; }
+  function makeMan(col, warrior){
+    var g = new THREE.Group(), B = function(w, h, d){ return new THREE.BoxGeometry(w, h, d); };
+    part(g, B(1.0, 1.1, 0.7), col, 0, 1.35, 0);
+    part(g, new THREE.SphereGeometry(0.52, 16, 12), 0xfde68a, 0, 2.38, 0);
+    [-0.19, 0.19].forEach(function(ex){ part(g, new THREE.SphereGeometry(0.09, 8, 8), 0x111827, ex, 2.42, 0.47); });
+    [-0.25, 0.25].forEach(function(lx){ part(g, B(0.32, 0.85, 0.32), 0x1f2937, lx, 0.42, 0); });
+    [-0.66, 0.66].forEach(function(ax){ part(g, B(0.26, 0.9, 0.26), 0xfde68a, ax, 1.38, 0); });
+    if (warrior) {
+      part(g, new THREE.SphereGeometry(0.6, 16, 8, 0, 2 * Math.PI, 0, Math.PI / 2.3), 0xfacc15, 0, 2.5, 0);   // topi (helmet)
+      part(g, B(0.14, 0.6, 0.7), col, 0, 3.3, 0);                                                           // kalgi
+      var sh = part(g, new THREE.CylinderGeometry(0.62, 0.62, 0.16, 20), 0xfacc15, -0.8, 1.35, 0.42); sh.rotation.x = Math.PI / 2;
+      var sh2 = part(g, new THREE.CylinderGeometry(0.34, 0.34, 0.2, 16), col, -0.8, 1.35, 0.45); sh2.rotation.x = Math.PI / 2;
+      var sp = spear(); sp.position.set(0.95, 1.75, 0.15); g.add(sp); g.userData.spear = sp;
+    }
+    g.visible = false; scene.add(g); return g;
+  }
+  // 🐉 Market price = udta dragon (+x ki taraf munh)
+  function makeDragon(){
+    var g = new THREE.Group(), skin = 0xf97316, dark = 0xc2410c;
+    var body = part(g, new THREE.SphereGeometry(0.8, 18, 14), skin, 0, 0, 0); body.scale.set(1.5, 0.9, 0.9);
+    var belly = part(g, new THREE.SphereGeometry(0.65, 14, 10), 0xfde047, 0.1, -0.22, 0); belly.scale.set(1.5, 0.75, 0.9);
+    [[1.15, 0.45, 0.42], [1.5, 0.85, 0.36]].forEach(function(n){ part(g, new THREE.SphereGeometry(n[2], 12, 10), skin, n[0], n[1], 0); });   // gardan
+    var head = part(g, new THREE.SphereGeometry(0.48, 14, 12), skin, 1.95, 1.15, 0); head.scale.set(1.15, 0.9, 0.9);
+    part(g, new THREE.BoxGeometry(0.62, 0.26, 0.44), dark, 2.48, 1.06, 0);                                    // thoothni
+    [-0.22, 0.22].forEach(function(z){
+      part(g, new THREE.SphereGeometry(0.11, 8, 8), 0xffffff, 2.2, 1.34, z * 1.6); part(g, new THREE.SphereGeometry(0.06, 8, 8), 0x111827, 2.27, 1.34, z * 1.95);
+      part(g, new THREE.ConeGeometry(0.11, 0.62, 8), 0xfef3c7, 1.7, 1.66, z).rotation.z = 0.6;                 // seeng
+      part(g, new THREE.ConeGeometry(0.14, 0.6, 8), dark, 0.1, -0.85, z * 1.8).rotation.z = 2.7;               // pair
+    });
+    [[-0.5, 0.82], [0.1, 0.9], [0.7, 0.82]].forEach(function(n){ part(g, new THREE.ConeGeometry(0.16, 0.42, 6), 0xdc2626, n[0], n[1], 0); });  // peeth ke kaante
+    var tail = [], tx = -1.25;
+    [0.42, 0.33, 0.25, 0.18].forEach(function(r){ tail.push(part(g, new THREE.SphereGeometry(r, 10, 8), skin, tx, 0, 0)); tx -= r * 1.55; });
+    var tip = part(g, new THREE.ConeGeometry(0.28, 0.6, 4), 0xdc2626, tx - 0.1, 0, 0); tip.rotation.z = Math.PI / 2; tail.push(tip);
+    var sh = new THREE.Shape(); sh.moveTo(0.6, 0); sh.lineTo(0.35, 2.7); sh.lineTo(-0.15, 1.75); sh.lineTo(-0.6, 2.25); sh.lineTo(-0.75, 1.15); sh.lineTo(-1.25, 1.35); sh.lineTo(-0.7, 0);
+    var wings = [1, -1].map(function(side){
+      var w = new THREE.Group(); w.position.set(0.15, 0.4, side * 0.45);
+      var m = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshPhongMaterial({color: 0xdc2626, side: THREE.DoubleSide, transparent: true, opacity: 0.92}));
+      m.rotation.x = side * Math.PI / 2; w.add(m); g.add(w); return w; });
+    g.userData = {wings: wings, tail: tail}; g.visible = false; scene.add(g); return g;
+  }
+  var fire = [0, 1, 2, 3, 4, 5, 6].map(function(i){ var m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), new THREE.MeshBasicMaterial({color: i % 2 ? 0xfde047 : 0xf97316, transparent: true, opacity: 0.85})); m.visible = false; scene.add(m); return m; });
+  var FLY = 13, foeDir = 1, priceTag = null;
+  function flap(now, fast, folded){
+    var u = foe.userData, a = folded ? 1.25 : Math.sin(now * (fast ? 16 : 7)) * 0.75;
+    u.wings[0].rotation.x = -a; u.wings[1].rotation.x = a;
+    u.tail.forEach(function(t, i){ t.position.y = folded ? 0 : Math.sin(now * 5 - i * 0.9) * 0.1 * (i + 1); });
+  }
+  function hideFire(){ fire.forEach(function(f){ f.visible = false; }); }
+  var army = {sup: makeMan(0x16a34a, true), res: makeMan(0xdc2626, true), sup2: makeMan(0x16a34a, true), res2: makeMan(0xdc2626, true)};
+  var foe = makeDragon(), lance = spear(); lance.visible = false; scene.add(lance);
+  var post = {}, watch = {}, fight = null, foeX = 0, foeHas = false;
+  var cry = wide('💥 ब्रेक नहीं कर पाया!', '#fde047'); cry.visible = false; cry.renderOrder = 9; scene.add(cry);
+  var cry2 = wide('🔥 LEVEL TOOT GAYA!', '#fb923c'); cry2.visible = false; cry2.renderOrder = 9; scene.add(cry2);
+  // har yodha ke upar naam ka board: level, haalat (Strong / WTT / WTB) aur kitni baar bachaya
+  function makeBoard(){ var c = document.createElement('canvas'); c.width = 320; c.height = 96;
+    var t = new THREE.CanvasTexture(c); var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true, depthTest: false}));
+    sp.scale.set(7.4, 2.22, 1); sp.renderOrder = 8; sp.visible = false; sp.userData = {c: c, t: t, key: ''}; scene.add(sp); return sp; }
+  var board = {sup: makeBoard(), res: makeBoard()};
+  function paint(sp, top, sub, col){
+    var u = sp.userData, key = top + '|' + sub + '|' + col; if (u.key === key) return; u.key = key;
+    var g = u.c.getContext('2d'); g.clearRect(0, 0, 320, 96); g.fillStyle = 'rgba(15,23,42,.88)'; g.fillRect(4, 4, 312, 88);
+    g.strokeStyle = col; g.lineWidth = 6; g.strokeRect(4, 4, 312, 88); g.textAlign = 'center';
+    g.fillStyle = '#fff'; g.font = 'bold 34px Arial'; g.fillText(top, 160, 42);
+    g.fillStyle = col; g.font = 'bold 28px Arial'; g.fillText(sub, 160, 79); u.t.needsUpdate = true;
+  }
+  function armyReset(){ watch = {}; fight = null; foeHas = false; lance.visible = false; cry.visible = false; cry2.visible = false; hideFire(); if (priceTag) priceTag.visible = false; }
+  function strike(side, type){ if (!fight && post[side] && foe.visible) fight = {side: side, type: type || 'kill', t0: performance.now() / 1000, from: foe.position.x, fy: foe.position.y}; }
+  // level ke paas pahunch kar (step ka 20%) wapas mude (step ka 60%) = break nahi kar paya
+  function judge(side, lvl, spot, step){
+    var w = watch[side]; if (!w || w.lvl !== lvl) w = watch[side] = {lvl: lvl, touch: false, broken: false, saves: 0};
+    w.near = Math.abs(spot - lvl) <= 0.6 * step;
+    var d = side === 'res' ? spot - lvl : lvl - spot;            // + matlab level ke paar
+    if (d > 0.5 * step) { if (!w.broken) strike(side, 'break'); w.broken = true; w.touch = false; }
+    else if (d >= -0.2 * step) w.touch = true;
+    else if ((w.touch && d <= -0.6 * step) || (w.broken && d < 0)) { w.touch = false; w.broken = false; w.saves++; strike(side); }
+  }
+  function armyUpdate(p, sx, step, spot){
+    post = p; foeX = sx;
+    if (!foeHas) { foeHas = true; foe.position.set(sx, FLY, 3); }
+    foe.visible = true;
+    if (!priceTag) priceTag = makeBoard();
+    paint(priceTag, '🐉 PRICE', String(Math.round(spot)), '#fb923c');
     ['sup', 'res'].forEach(function(s){ if (p[s]) judge(s, p[s].lvl, spot, step); });
   }
   function stepArmy(now){
