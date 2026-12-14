@@ -2252,7 +2252,9 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
     _bar_bg = {"🐂": "linear-gradient(90deg,#16a34a,#22c55e,#16a34a)",        # bhav upar: hara
                "🐻": "linear-gradient(90deg,#b91c1c,#ef4444,#b91c1c)"}.get(_toon, "linear-gradient(90deg,#2563eb,#3b82f6,#2563eb)")   # neeche: laal, barabar: neela
     spot_row = (                      # sirf market bhav + chhota cartoon
-        f'<tr class="spotrow"><td colspan="{ncols}" style="background:{_bar_bg}">▶ {spot:,.2f} {_toon} ◀</td></tr>'
+        f'<tr class="spotrow"><td colspan="{ncols}" style="background:{_bar_bg}">▶ '
+        f'<span style="display:inline-block;border:2px solid #fff;border-radius:999px;padding:0 9px;background:rgba(0,0,0,.28);font-size:13px;line-height:1.35">{spot:,.2f}</span> '
+        f'<span style="display:inline-block;width:22px;height:22px;line-height:22px;border:2px solid #fff;border-radius:50%;background:#fff;font-size:13px;text-align:center;vertical-align:middle">{_toon}</span> ◀</td></tr>'
     )
     for _, r in view.iterrows():
         s = r["Strike"]
