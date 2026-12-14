@@ -3386,7 +3386,6 @@ window.__cid = 'oi3d';
     }
     if (showPx) zoneSet(data.zp, 'px');
     if (showPb) zoneSet(data.zb, 'pb');
-    var st = label('SPOT ' + Math.round(data.spot), '#fdba74'); st.position.set(sx, 29, 0); st.scale.set(8, 3, 1); grp.add(st);
     // yodha kahan khade hon: S / R ke khambe par, aur doosra khamba bada (75%+) ho to wahan bhi ek
     var post = {}, step = 1e9;
     for (var q = 1; q < full.length; q++) step = Math.min(step, Math.abs(full[q] - full[q-1]));
