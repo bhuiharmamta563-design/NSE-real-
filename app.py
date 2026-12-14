@@ -1487,6 +1487,49 @@ def confluence_plans(all_plans, spot):
     return out
 
 
+PLAN_JS = r"""
+<script>
+window.__cid = 'plan';
+var box = document.getElementById('pl'), lastH = null;
+function fitPlan(){
+  try {
+    var fe = window.frameElement; if (!fe) return;
+    var h = Math.max(2, Math.ceil(box.getBoundingClientRect().height) + 2);
+    if (Math.abs(fe.offsetHeight - h) <= 1) return;
+    fe.style.height = h + 'px'; fe.setAttribute('height', h);
+    var c = fe.closest ? fe.closest('[data-testid="stElementContainer"]') : null;
+    if (c) { c.style.minHeight = h + 'px'; c.__mh = h; }
+  } catch (e) {}
+}
+function morph(a, b){
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { a.parentNode.replaceChild(b, a); return; }
+  if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  var i, at;
+  for (i = a.attributes.length - 1; i >= 0; i--) { at = a.attributes[i].name; if (!b.hasAttribute(at)) a.removeAttribute(at); }
+  for (i = 0; i < b.attributes.length; i++) { at = b.attributes[i]; if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value); }
+  morphKids(a, b);
+}
+function morphKids(a, b){
+  var x = Array.prototype.slice.call(a.childNodes), y = Array.prototype.slice.call(b.childNodes), i;
+  for (i = 0; i < y.length; i++) { if (i < x.length) morph(x[i], y[i]); else a.appendChild(y[i]); }
+  for (i = y.length; i < x.length; i++) a.removeChild(x[i]);
+}
+window.__update = function(p){
+  if (p.html === lastH) return;
+  var first = (lastH === null); lastH = p.html;
+  if (first) box.innerHTML = p.html;
+  else { var nx = document.createElement('div'); nx.innerHTML = p.html; morphKids(box, nx); }
+  fitPlan(); setTimeout(fitPlan, 120);
+};
+</script>"""
+
+
+def plan_shell_html():
+    """BUY / SELL box ka pakka dhancha: kabhi reload nahi hota, sirf andar ke number badalte hain (screen hilti nahi)."""
+    return ("<style>html,body{margin:0;background:transparent;overflow:hidden;font-family:Arial,Helvetica,sans-serif}</style>"
+            "<div id='pl'></div>" + PLAN_JS)
+
+
 def plan_box_html(plans):
     """PROB view: Chart ke upar BUY aur SELL plan, bold aur halke rang mein (entry = neela, exit = laal, target = hara)."""
     f0 = lambda v: f"{v:,.0f}"
@@ -8708,10 +8751,9 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     _plan_key = (inst_name, str(chart_day))
     _PM = ["⭐ Confluence", "📈 Price", "Δ GREEK", "🎲 PROB", "🧠 DEEP", "⚡ GEX"]   # sirf andar ke naam; selector hata diya
     _pm = _PM[3]                                                                      # BUY / SELL box ab hamesha PROB se (na ho to Confluence / GEX / Price)
-    _plan_old = st.session_state.get("_plan_cache")
-    _plan_box = st.empty()          # BUY / SELL plan yahin dikhega (chuna hua tarika)
-    if _plan_old and _plan_old[0] == _plan_key and _pm in _plan_old[1]:
-        _plan_box.markdown(_plan_old[1][_pm], unsafe_allow_html=True)
+    components.html(plan_shell_html(), height=120)     # BUY / SELL plan yahin dikhega; ye dhancha har refresh par wahi rehta hai
+    _plan_push = st.empty()                            # naya plan yahan se andar bhejte hain (jagah fix, element ginti fix)
+    _plan_html = ""
     _plan_new = False
     _all_plans = {}
     try:                            # 📈 Price: option-chain ke Volume / OI wale supply-demand zone
@@ -8883,14 +8925,12 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
         except Exception:
             pass
         if _show:
-            _plan_box.markdown(_htmls[_show], unsafe_allow_html=True)
+            _plan_html = _htmls[_show]
             _plan_new = True
-            st.session_state["_plan_cache"] = (_plan_key, {_pm: _htmls[_show]})
     except Exception as _e3:
         st.caption(f"Plan box nahi bana: {_e3}")
-    if not _plan_new:                  # is baar plan nahi bana to purana box hata do (pehle jaisa hi)
-        _plan_box.empty()
-        st.session_state.pop("_plan_cache", None)
+    with _plan_push:                   # plan na bane to khali bhejo: box sikud jata hai, par element hata nahi (neeche ka sab sthir)
+        components.html(push_html("plan", {"html": _plan_html}), height=0)
     components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "gx": _gx, "vr": _vr, "pc": _pc, "pg": _pg, "az": _az, "alerts": ana.get("zalerts") or [],
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
@@ -9965,8 +10005,9 @@ def render_page():
             for _msg in _alerts:
                 tg_alert(f"{inst_name}: {_msg}")
         _sw = st.session_state.get("shift_watch") or {}
+        _vs_slot = st.empty()                  # patti aaye ya jaye, ye jagah (element ginti) wahi rehti hai
         if not is_past and _sw.get("key") == _akey and _sw.get("vlog"):
-            st.info("📊 Volume shift (naya upar): " + "  |  ".join(reversed(_sw["vlog"])))
+            _vs_slot.info("📊 Volume shift (naya upar): " + "  |  ".join(reversed(_sw["vlog"])))
         try:
             _dem = ana["zone_sets"]["oi"]["demand"]
             _sup = ana["zone_sets"]["oi"]["supply"]
