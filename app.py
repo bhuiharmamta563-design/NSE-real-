@@ -2343,7 +2343,7 @@ def ltp_cell(ltp, bg, is_call, strike, spot, delta=0.0, gamma=0.0):
     # bhav apni disha mein 50 point chale (Call: upar, Put: neeche) to andaazan naya LTP: Delta + aadha Gamma
     d_, g_ = abs(float(delta or 0)), abs(float(gamma or 0))
     gain = min(d_ * 50 + 0.5 * g_ * 50 * 50, 50.0)
-    mv_txt = (f'<div style="font-size:9px;font-weight:700;color:{"#15803d" if is_call else "#b91c1c"}">'
+    mv_txt = (f'<div class="mv" style="font-size:9px;font-weight:700;color:{"#15803d" if is_call else "#b91c1c"}">'
               f'{"▲" if is_call else "▼"}50: {float(ltp) + gain:.1f} (+{gain:.1f})</div>') if d_ > 0 and float(ltp) > 0 else ""
     return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}' + mv_txt + '</td>')
 
@@ -2653,11 +2653,23 @@ TABLE_CSS = """
       #fsbtn{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;}
       #fsbtn:active{background:#1d4ed8;}
       #oc{background:#fff;}
-      #oc:fullscreen{overflow:hidden;padding:6px;}
-      #oc:fullscreen .wrap{height:calc(100vh - 60px);overflow:auto;}
+      #oc:fullscreen{overflow:hidden;padding:6px;box-sizing:border-box;display:flex;flex-direction:column;}
+      #oc:fullscreen .bar{flex:none;padding:2px 4px;}
+      #oc:fullscreen .wrap{flex:1 1 auto;min-height:0;overflow:auto;}
       #oc:fullscreen table{width:100%;}
-      #oc:-webkit-full-screen{overflow:hidden;padding:6px;}
-      #oc:-webkit-full-screen .wrap{height:calc(100vh - 52px);overflow:auto;}
+      #oc:fullscreen .mv,#oc:fullscreen .bs,#oc:fullscreen .mx,#oc:fullscreen .cz{display:none !important;}   /* full screen saaf: LTP ke neeche wali line aur tags chhupe */
+      #oc:fullscreen #wallbar{font-size:10px;line-height:1.3;}
+      #oc:fullscreen #wallbar>*{margin-bottom:4px;}
+      #oc:fullscreen .zb,#oc:fullscreen #fsbtn{padding:5px 9px;font-size:12px;margin:0 4px 5px 0;}
+      #oc:fullscreen #shtime{font-size:12px;padding:3px 4px;margin:0 4px 5px 0;}
+      #oc:-webkit-full-screen{overflow:hidden;padding:6px;box-sizing:border-box;display:flex;flex-direction:column;}
+      #oc:-webkit-full-screen .bar{flex:none;padding:2px 4px;}
+      #oc:-webkit-full-screen .mv,#oc:-webkit-full-screen .bs,#oc:-webkit-full-screen .mx,#oc:-webkit-full-screen .cz{display:none !important;}   /* full screen saaf: LTP ke neeche wali line aur tags chhupe */
+      #oc:-webkit-full-screen .wrap{flex:1 1 auto;min-height:0;overflow:auto;}
+      #oc:-webkit-full-screen #wallbar{font-size:10px;line-height:1.3;}
+      #oc:-webkit-full-screen #wallbar>*{margin-bottom:4px;}
+      #oc:-webkit-full-screen .zb,#oc:-webkit-full-screen #fsbtn{padding:5px 9px;font-size:12px;margin:0 4px 5px 0;}
+      #oc:-webkit-full-screen #shtime{font-size:12px;padding:3px 4px;margin:0 4px 5px 0;}
       table{width:100%;border-collapse:collapse;font-size:13px;text-align:center;}
       th{position:sticky;top:0;z-index:2;padding:8px 4px;color:#374151;background:#f9fafb;border-bottom:2px solid #e5e7eb;white-space:nowrap;}
       th.calls{background:#fee2e2;color:#b91c1c;letter-spacing:1px;}
@@ -2720,8 +2732,15 @@ function applyZoom(){
   zs = Math.min(3, Math.max(0.35, zs));
   t.style.zoom = zs;
   var fsNow = document.fullscreenElement || document.webkitFullscreenElement;
-  t.style.height = fsNow ? Math.floor(wrapEl.clientHeight / zs) + 'px' : '';
+  if (fsNow) fillRows(t);
   var lab = document.getElementById('tfit'); if (lab) lab.textContent = fitMode ? '⤢ Fit ✓' : '⤢ Fit';
+}
+function fillRows(t){                        // bachi jagah sirf data rows me bante (header kabhi lamba nahi), har row max 35% badhe
+  var rows = Array.prototype.filter.call(t.rows, function(r){ return r.cells[0] && r.cells[0].tagName === 'TD'; });
+  var spare = wrapEl.clientHeight / zs - t.offsetHeight;
+  if (!rows.length || spare <= 0) return;
+  var hs = rows.map(function(r){ return r.offsetHeight; }), add = spare / rows.length;
+  rows.forEach(function(r, i){ r.style.height = Math.floor(hs[i] + Math.min(add, hs[i] * 0.35)) + 'px'; });
 }
 document.getElementById('tzo').addEventListener('click', function(){ fitMode = false; zs = Math.max(0.35, zs - 0.15); applyZoom(); });
 document.getElementById('tzi').addEventListener('click', function(){ fitMode = false; zs = Math.min(3, zs + 0.15); applyZoom(); });
@@ -3272,6 +3291,7 @@ TABLE_3D_CSS = """<style>
   #oc .zb:active,#oc #fsbtn:active{transform:translateY(3px);box-shadow:inset 0 2px 0 rgba(255,255,255,.4),0 1px 0 rgba(0,0,0,.38);}
   #oc #shtime{box-shadow:inset 0 3px 4px rgba(0,0,0,.22),0 2px 0 rgba(255,255,255,.9);margin-bottom:6px;}
   #oc #wallbar>*{border-radius:10px;box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 4px 0 rgba(0,0,0,.38),0 8px 9px rgba(0,0,0,.28);margin-bottom:6px;}
+  #oc #wallbar>span{display:inline-block;}
 </style>"""
 
 
