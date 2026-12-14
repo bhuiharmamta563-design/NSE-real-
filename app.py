@@ -2168,7 +2168,7 @@ def table_view(d, spot):
 
 def pdf_cell(text, value, strike, col, side, itm_bg, call):
     """PDF bhag 2.5 ka rang code. col = pdf_sr_side ka {"top", "max", "yellow"}; % search wale max ke mukable."""
-    pct = value / col["max"] * 100 if col["max"] > 0 else 0.0
+    pct = min(value / col["max"] * 100, 100.0) if col["max"] > 0 else 0.0     # 100% se upar kabhi nahi
     pb = "pb q100" if pct >= 99.95 else "pb q75" if pct > 75 else "pb"        # 100% aur 75%+ ke alag gol badge
     if col["max"] > 0 and float(strike) == col["top"]:
         bg, fg = {"Vol": ("#1d4ed8", "#ffffff"), "Put OI": ("#15803d", "#ffffff"), "Call OI": ("#f9a8d4", "#111111")}[side]
@@ -2196,6 +2196,26 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
     view = table_view(d, spot)
     pdf_c = (pdf or {}).get("supply") or {}            # Call side (Resistance)
     pdf_p = (pdf or {}).get("demand") or {}            # Put side (Support)
+
+    def _fix_col(col, ser):                            # dikhne wale strikes mein jo sabse bada ho wahi 100%; baaki uske hisaab se (100 se upar kabhi nahi)
+        try:
+            m = float(ser.max())
+            if col and m > float(col["max"]) * 1.0000001:
+                y = col["top"] if (col.get("top") is not None and float(col["max"]) / m > 0.75) else col.get("yellow")
+                return {"top": float(view.loc[ser.idxmax(), "Strike"]), "max": m, "yellow": y}
+        except Exception as _hx:
+            _dbg("fix_col", _hx)
+        return col
+    for _side_d, _cc in ((pdf_c, ("Call OI", "Call Vol")), (pdf_p, ("Put OI", "Put Vol"))):
+        if _side_d and _side_d.get("cols"):
+            _cols = dict(_side_d["cols"])
+            _cols["OI"] = _fix_col(_cols.get("OI"), view[_cc[0]])
+            _cols["Vol"] = _fix_col(_cols.get("Vol"), view[_cc[1]])
+            _side_d = dict(_side_d); _side_d["cols"] = _cols
+            if _cc[0] == "Call OI":
+                pdf_c = _side_d
+            else:
+                pdf_p = _side_d
 
     bsm = {} if (compact or slim) else buy_sell_map(view)
     extra = strike_extra_tags(view["Strike"], ana)
