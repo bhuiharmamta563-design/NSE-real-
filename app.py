@@ -6821,7 +6821,8 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     _plan_key = (inst_name, str(chart_day))
     _PM = ["⭐ Confluence", "📈 Price", "Δ GREEK", "🎲 PROB", "🧠 DEEP", "⚡ GEX"]   # sirf andar ke naam; selector hata diya
     _pm = _PM[3]                                                                      # BUY / SELL box ab hamesha PROB se (na ho to Confluence / GEX / Price)
-    components.html(plan_shell_html(), height=120)     # BUY / SELL plan yahin dikhega; ye dhancha har refresh par wahi rehta hai
+    # BUY / SELL plan box (COA header ke saath) hata diya (user ki maang); wapas chahiye to neeche ki line uncomment karein
+    # components.html(plan_shell_html(), height=120)
     _plan_push = st.empty()                            # naya plan yahan se andar bhejte hain (jagah fix, element ginti fix)
     _plan_html = ""
     _plan_new = False
