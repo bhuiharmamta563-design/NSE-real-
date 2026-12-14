@@ -2873,7 +2873,7 @@ BLEED_JS = r"""
 
 OI3D_SHELL = """<div id="o3" style="position:relative;width:100%;height:__H__px;background:#0b1220;border-radius:14px;overflow:hidden;touch-action:none">
 <style>body{margin:0}#o3:fullscreen{height:100vh!important;border-radius:0!important}#o3:-webkit-full-screen{height:100vh!important;border-radius:0!important}</style>
-<div id="o3bar" style="position:absolute;top:6px;left:6px;z-index:5;display:flex;gap:6px;font-family:Arial">
+<div id="o3bar" style="position:absolute;top:6px;left:6px;right:6px;z-index:5;display:flex;flex-wrap:wrap;gap:6px;font-family:Arial">
 <button id="o3oi" style="background:#fde047;color:#111827;border:0;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">OI</button>
 <button id="o3vol" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">Volume</button>
 <button id="o3chg" style="background:#1f2937;color:#fde047;border:1px solid #fde047;border-radius:999px;padding:5px 12px;font-weight:800;font-size:12px">OI Chg</button>
@@ -2881,7 +2881,8 @@ OI3D_SHELL = """<div id="o3" style="position:relative;width:100%;height:__H__px;
 <button id="o3atm" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">ATM ±5</button>
 <button id="o3rst" style="background:#1f2937;color:#e5e7eb;border:1px solid #475569;border-radius:999px;padding:5px 10px;font-size:12px">↺</button>
 <button id="o3soft" style="background:#334155;color:#e2e8f0;border:0;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">🌙 Soft ✓</button>
-<button id="o3fs" style="background:#15803d;color:#fff;border:0;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">⛶ Full</button></div>
+<button id="o3fs" style="background:#15803d;color:#fff;border:0;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">⛶ Full</button>
+<button id="o3war" title="Yodha ka demo" style="background:#7f1d1d;color:#fff;border:1px solid #fde047;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">⚔️ Demo</button></div>
 <div id="o3info" style="position:absolute;bottom:6px;left:8px;right:8px;z-index:5;color:#cbd5e1;font:11px Arial;pointer-events:none"></div>
 <div id="o3tip" style="display:none;position:absolute;top:40px;right:8px;z-index:6;background:rgba(15,23,42,.95);color:#f1f5f9;border:1px solid #fde047;border-radius:10px;padding:8px 10px;font:12px/1.55 Arial;min-width:150px"></div>
 <div id="o3alert" style="display:none;position:absolute;top:76px;left:8px;right:8px;z-index:7;background:#b45309;color:#fff;border:2px solid #fde047;border-radius:10px;padding:7px 10px;font:bold 13px Arial;text-align:center"></div>
@@ -2906,59 +2907,6 @@ window.__cid = 'oi3d';
   scene.add(new THREE.AmbientLight(0xffffff, 0.55));
   var dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(20, 40, 30); scene.add(dl);
   var grp = new THREE.Group(); scene.add(grp);
-  function makeHero(){
-    var g = new THREE.Group(), M = function(c){ return new THREE.MeshPhongMaterial({color: c, shininess: 60}); };
-    var body = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.1, 0.7), M(0xf97316)); body.position.y = 1.35; g.add(body);
-    var head = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), M(0xfde68a)); head.position.y = 2.4; g.add(head);
-    var cap = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.22, 1.0), M(0xdc2626)); cap.position.y = 2.88; g.add(cap);
-    [-0.2, 0.2].forEach(function(ex){ var e = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshBasicMaterial({color: 0x111827})); e.position.set(ex, 2.45, 0.5); g.add(e); });
-    function limb(x, y, w, h, col, pivotY){ var p = new THREE.Group(); p.position.set(x, y, 0);
-      var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), M(col)); m.position.y = -h / 2; p.add(m); g.add(p); return p; }
-    g.userData.armL = limb(-0.68, 1.8, 0.26, 0.9, 0xfde68a);
-    g.userData.armR = limb(0.68, 1.8, 0.26, 0.9, 0xfde68a);
-    g.userData.legL = limb(-0.25, 0.85, 0.32, 0.85, 0x1e3a8a);
-    g.userData.legR = limb(0.25, 0.85, 0.32, 0.85, 0x1e3a8a);
-    g.scale.set(1.25, 1.25, 1.25); g.visible = false; return g;
-  }
-  var hero = makeHero(); scene.add(hero);
-  var hs = {has: false, mode: 'idle', tx: 0, ty: 0, tz: 0, cy: 0, sx: 0, sy: 0, sz: 0, t0: 0, dur: 1, arc: 6, t1: 0};
-  function heroGo(x, y, z){
-    var now = performance.now() / 1000;
-    if (!hs.has) { hs.has = true; hero.visible = true; hero.position.set(x - 9, 0, z + 6); hs.cy = 0; }
-    else if (Math.abs(x - hs.tx) < 0.01 && Math.abs(z - hs.tz) < 0.01) { hs.ty = y; return; }
-    hs.sx = hero.position.x; hs.sy = hero.position.y; hs.sz = hero.position.z;
-    hs.tx = x; hs.ty = y; hs.tz = z;
-    var d = Math.hypot(x - hs.sx, z - hs.sz);
-    hs.dur = 0.8 + Math.min(d * 0.045, 1.1); hs.arc = 5 + Math.min(d * 0.3, 9); hs.t0 = now; hs.mode = 'jump';
-  }
-  hs.ranks = []; hs.idx = 0; hs.key = '';
-  function heroRanks(list){
-    hs.ranks = list; if (!list.length) return;
-    var key = list.map(function(r){ return r.x.toFixed(1) + ':' + r.z; }).join('|');
-    if (key !== hs.key) { hs.key = key; hs.idx = 0; heroGo(list[0].x, list[0].h, list[0].z); }
-    else { var r = list[hs.idx % list.length]; hs.ty = r.h; }
-  }
-  function stepHero(now){
-    if (!hs.has) return;
-    if (hs.mode === 'idle' && hs.ranks.length > 1 && now - hs.t1 > 3.4) {
-      hs.idx = (hs.idx + 1) % hs.ranks.length; var nr = hs.ranks[hs.idx]; heroGo(nr.x, nr.h, nr.z);
-    }
-    var u = hero.userData, pi = Math.PI;
-    if (hs.mode === 'jump') {
-      var k = (now - hs.t0) / hs.dur; if (k >= 1) { k = 1; hs.mode = 'idle'; hs.t1 = now; hs.cy = hs.ty; }
-      hero.position.x = hs.sx + (hs.tx - hs.sx) * k; hero.position.z = hs.sz + (hs.tz - hs.sz) * k;
-      hero.position.y = hs.sy + (hs.ty - hs.sy) * k + hs.arc * 4 * k * (1 - k);
-      var w = Math.sin(pi * k); u.armL.rotation.z = -2.5 * w; u.armR.rotation.z = 2.5 * w; u.legL.rotation.x = -0.7 * w; u.legR.rotation.x = 0.7 * w;
-      hero.scale.set(1.25 - 0.1 * w, 1.25 + 0.2 * w, 1.25 - 0.1 * w);
-    } else {
-      hs.cy += (hs.ty - hs.cy) * 0.12;
-      var ph = ((now - hs.t1) % 2.6) / 2.6, hop = ph < 0.18 ? Math.abs(Math.sin(ph / 0.18 * pi)) * 1.1 : 0;
-      hero.position.set(hs.tx, hs.cy + hop, hs.tz);
-      var sw = Math.sin(now * 3) * 0.25; u.armL.rotation.z = -0.35 - sw * 0.3 - (hop ? 1.6 : 0); u.armR.rotation.z = 0.35 + sw * 0.3 + (hop ? 1.6 : 0);
-      u.legL.rotation.x = 0; u.legR.rotation.x = 0; hero.scale.set(1.25, 1.25, 1.25);
-    }
-    hero.rotation.y = th;
-  }
   var th = 0.45, ph = 1.08, rad = 60, tgt = {th: 0.45, ph: 1.08, zoom: 1};
   var ext = {x: 24, y: 31, z0: -4, z1: 6}, zoom = 1;
   var probe = new THREE.PerspectiveCamera(45, W / H, 0.1, 500), pv = new THREE.Vector3();
@@ -3003,6 +2951,82 @@ window.__cid = 'oi3d';
   function wide(txt, col){ var c = document.createElement('canvas'); c.width = 320; c.height = 48; var g = c.getContext('2d');
     g.fillStyle = col; g.font = 'bold 30px Arial'; g.textAlign = 'center'; g.fillText(txt, 160, 34);
     var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthTest: false})); sp.scale.set(12, 1.8, 1); return sp; }
+  // ⚔️ Yodha: Support aur Resistance par ek-ek pehredar. Price level tod na paaye to yodha bhala maar kar use gira deta hai.
+  function M(c){ return new THREE.MeshPhongMaterial({color: c, shininess: 60}); }
+  function part(g, geo, col, x, y, z){ var m = new THREE.Mesh(geo, M(col)); m.position.set(x, y, z); g.add(m); return m; }
+  function spear(){ var g = new THREE.Group();
+    part(g, new THREE.CylinderGeometry(0.07, 0.07, 3.2, 8), 0xa16207, 0, 0, 0);
+    part(g, new THREE.ConeGeometry(0.22, 0.6, 8), 0xe5e7eb, 0, 1.9, 0); return g; }
+  function makeMan(col, warrior){
+    var g = new THREE.Group(), B = function(w, h, d){ return new THREE.BoxGeometry(w, h, d); };
+    part(g, B(1.0, 1.1, 0.7), col, 0, 1.35, 0);
+    part(g, new THREE.SphereGeometry(0.52, 16, 12), 0xfde68a, 0, 2.38, 0);
+    [-0.19, 0.19].forEach(function(ex){ part(g, new THREE.SphereGeometry(0.09, 8, 8), 0x111827, ex, 2.42, 0.47); });
+    [-0.25, 0.25].forEach(function(lx){ part(g, B(0.32, 0.85, 0.32), 0x1f2937, lx, 0.42, 0); });
+    [-0.66, 0.66].forEach(function(ax){ part(g, B(0.26, 0.9, 0.26), 0xfde68a, ax, 1.38, 0); });
+    if (warrior) {
+      part(g, new THREE.SphereGeometry(0.6, 16, 8, 0, 2 * Math.PI, 0, Math.PI / 2.3), 0xfacc15, 0, 2.5, 0);   // topi (helmet)
+      part(g, B(0.14, 0.6, 0.7), col, 0, 3.3, 0);                                                           // kalgi
+      var sh = part(g, new THREE.CylinderGeometry(0.62, 0.62, 0.16, 20), 0xfacc15, -0.8, 1.35, 0.42); sh.rotation.x = Math.PI / 2;
+      var sh2 = part(g, new THREE.CylinderGeometry(0.34, 0.34, 0.2, 16), col, -0.8, 1.35, 0.45); sh2.rotation.x = Math.PI / 2;
+      var sp = spear(); sp.position.set(0.95, 1.75, 0.15); g.add(sp); g.userData.spear = sp;
+    } else {
+      part(g, new THREE.ConeGeometry(0.16, 0.55, 8), 0x7c2d12, -0.3, 2.95, 0).rotation.z = 0.4;              // seeng (hamlawar price)
+      part(g, new THREE.ConeGeometry(0.16, 0.55, 8), 0x7c2d12, 0.3, 2.95, 0).rotation.z = -0.4;
+    }
+    g.visible = false; scene.add(g); return g;
+  }
+  var army = {sup: makeMan(0x16a34a, true), res: makeMan(0xdc2626, true), sup2: makeMan(0x16a34a, true), res2: makeMan(0xdc2626, true)};
+  var foe = makeMan(0xf97316, false), lance = spear(); lance.visible = false; scene.add(lance);
+  var post = {}, watch = {}, fight = null, foeX = 0, foeHas = false;
+  var cry = wide('💥 ब्रेक नहीं कर पाया!', '#fde047'); cry.visible = false; cry.renderOrder = 9; scene.add(cry);
+  function armyReset(){ watch = {}; fight = null; foeHas = false; lance.visible = false; cry.visible = false; }
+  function strike(side){ if (!fight && post[side] && foe.visible) fight = {side: side, t0: performance.now() / 1000, from: foe.position.x}; }
+  // level ke paas pahunch kar (step ka 20%) wapas mude (step ka 60%) = break nahi kar paya
+  function judge(side, lvl, spot, step){
+    var w = watch[side]; if (!w || w.lvl !== lvl) w = watch[side] = {lvl: lvl, touch: false, broken: false};
+    var d = side === 'res' ? spot - lvl : lvl - spot;            // + matlab level ke paar
+    if (d > 0.5 * step) { w.broken = true; w.touch = false; }
+    else if (d >= -0.2 * step) w.touch = true;
+    else if ((w.touch && d <= -0.6 * step) || (w.broken && d < 0)) { w.touch = false; w.broken = false; strike(side); }
+  }
+  function armyUpdate(p, sx, step, spot){
+    post = p; foeX = sx;
+    if (!foeHas) { foeHas = true; foe.position.set(sx, 0, 0); }
+    foe.visible = true;
+    ['sup', 'res'].forEach(function(s){ if (p[s]) judge(s, p[s].lvl, spot, step); });
+  }
+  function stepArmy(now){
+    if (!foeHas) return;
+    ['sup', 'res', 'sup2', 'res2'].forEach(function(key, q){
+      var g = army[key], at = post[key], u = g.userData;
+      if (!at) { g.visible = false; u.born = 0; return; }
+      if (!u.born) { u.born = now; g.visible = true; }
+      var big = key.length === 3 ? 1.1 : 0.85, grow = Math.min(1, (now - u.born) / 0.6);
+      var down = watch[key] && watch[key].broken;                // level toot gaya: yodha gira hua
+      g.position.set(at.x, at.y + Math.sin(now * 2.5 + q) * 0.06, at.z);
+      g.scale.set(big * grow, big * grow, big * grow);
+      g.rotation.set(0, th, down ? 1.35 : 0);
+      u.spear.visible = !(fight && fight.side === key && now - fight.t0 > 0.55);
+      u.spear.rotation.z = fight && fight.side === key ? -0.5 : 0;
+    });
+    foe.rotation.set(0, th, 0); foe.scale.set(1.1, 1.1, 1.1); lance.visible = false; cry.visible = false;
+    if (!fight) { foe.position.x += (foeX - foe.position.x) * 0.08; foe.position.y = Math.abs(Math.sin(now * 5)) * 0.25; return; }
+    var t = now - fight.t0, at = post[fight.side];
+    if (!at || t > 3.2) { fight = null; foe.position.set(foeX, 0, 0); foe.visible = true; return; }
+    var hitX = at.x + (fight.from > at.x ? 1.2 : -1.2);
+    if (t < 0.55) { foe.visible = true; foe.position.set(fight.from + (hitX - fight.from) * (t / 0.55), Math.abs(Math.sin(t * 16)) * 0.3, 0); }
+    else if (t < 1.0) {                                          // bhala udta hai
+      var k = (t - 0.55) / 0.45, a = new THREE.Vector3(at.x, at.y + 2.4, at.z), b = new THREE.Vector3(hitX, 1.5, 0);
+      foe.position.set(hitX, 0, 0); lance.visible = true; lance.position.lerpVectors(a, b, k);
+      lance.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
+    } else {                                                     // price gir gaya
+      var f = Math.min(1, (t - 1.0) / 0.45);
+      foe.position.set(hitX, 0.3 * f, 0); foe.rotation.set(-1.5 * f, th, 0); foe.visible = t < 2.4;
+      lance.visible = t < 2.4; lance.position.set(hitX, 1.6 - f, 0); lance.rotation.set(0.3, 0, 0.5);
+      cry.visible = true; cry.position.set(at.x, at.y + 4.8, 2.5);
+    }
+  }
   function build(){
     if (!data) return;
     while (grp.children.length) { var o = grp.children.pop(); if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }
@@ -3047,13 +3071,20 @@ window.__cid = 'oi3d';
     all.sort(function(a, b){ return b.h - a.h; });
     var top3 = all.slice(0, 3).filter(function(r){ return r.h > 0.05; }), rc = ['#fde047', '#e5e7eb', '#fdba74'];
     top3.forEach(function(r, q){
-      var bd = label(String(q + 1), rc[q]); bd.position.set(r.x, r.top + 5.6, r.z); bd.scale.set(4.2, 1.6, 1); grp.add(bd);
+      var bd = label(String(q + 1), rc[q]); bd.position.set(r.x, r.top + 8.6, r.z); bd.scale.set(4.2, 1.6, 1); grp.add(bd);
     });
-    heroRanks(top3);
     var sx = xAt(S, x0, span, data.spot);
     var sl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 8), new THREE.MeshBasicMaterial({color: 0xfb923c})); sl.position.set(sx, 0.2, 0); grp.add(sl);
     var sw = new THREE.Mesh(new THREE.BoxGeometry(0.1, 25, 0.1), new THREE.MeshBasicMaterial({color: 0xfb923c, transparent: true, opacity: 0.35})); sw.position.set(sx, 12.5, 0); grp.add(sw);
     var st = label('SPOT ' + Math.round(data.spot), '#fdba74'); st.position.set(sx, 29, 0); st.scale.set(8, 3, 1); grp.add(st);
+    // yodha kahan khade hon: S / R ke khambe par, aur doosra khamba bada (75%+) ho to wahan bhi ek
+    var post = {}, step = 1e9;
+    for (var q = 1; q < full.length; q++) step = Math.min(step, Math.abs(full[q] - full[q-1]));
+    if (step >= 1e9) step = 50;
+    function stand(key, lvl, H_, z){ if (lvl == null) return; S.forEach(function(k, q){ if (Math.abs(k - lvl) < 1e-6) post[key] = {x: x0 + q * span, y: H_[q], z: z, lvl: lvl}; }); }
+    stand('sup', data.sup, hp, 1.4); stand('res', data.res, hc, -1.4);
+    (data.wt || []).forEach(function(w){ if (w.side === 'res') stand('res2', w.y, hc, -1.4); else stand('sup2', w.y, hp, 1.4); });
+    armyUpdate(post, sx, step, data.spot);
     // floor par level lines
     var bahar = [], lane = 0;
     // S (Support, Put side) aur R (Resistance, Call side) ke naam wale gol badge
@@ -3065,7 +3096,7 @@ window.__cid = 'oi3d';
       g.beginPath(); g.arc(48, 48, 42, 0, 2 * Math.PI); g.fillStyle = m[4]; g.fill(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke();
       g.fillStyle = '#fff'; g.font = 'bold 56px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(m[0], 48, 52);
       var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(cn), transparent: true, depthTest: false}));
-      sp.scale.set(3.2, 3.2, 1); sp.position.set(x0 + j * span, m[2][j] + 2.6, m[3]); sp.renderOrder = 5; grp.add(sp);
+      sp.scale.set(3.2, 3.2, 1); sp.position.set(x0 + j * span, m[2][j] + 6.0, m[3]); sp.renderOrder = 5; grp.add(sp);
     });
     (data.lv || []).forEach(function(L){
       var nm = L[0] + ' ' + Math.round(L[1]);
@@ -3113,6 +3144,8 @@ window.__cid = 'oi3d';
     var hit = ray.intersectObjects(picks)[0];
     sel = hit ? {k: data.strikes[hit.object.userData.i], side: hit.object.userData.side} : null; tip();
   }
+  var demoSide = 'res';
+  document.getElementById('o3war').onclick = function(){ if (fight) return; if (!post[demoSide]) demoSide = demoSide === 'res' ? 'sup' : 'res'; strike(demoSide); demoSide = demoSide === 'res' ? 'sup' : 'res'; };
   document.getElementById('o3atm').onclick = function(){ near = !near; tgt.zoom = 1; build(); };
   var drag = null, pin = null;
   cv.addEventListener('pointerdown', function(e){ cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY}; down = e.isPrimary ? {x: e.clientX, y: e.clientY} : null; });
@@ -3185,7 +3218,7 @@ window.__cid = 'oi3d';
   window.__update = function(p){
     if (!p || p.v === lastV) return; lastV = p.v;
     var key = 'o3h:' + p.hk;
-    if (key !== hkey) { stop(); hkey = key; hist = load(key); live = null; follow = true; sel = null; el('o3alert').style.display = 'none'; }
+    if (key !== hkey) { stop(); hkey = key; hist = load(key); armyReset(); live = null; follow = true; sel = null; el('o3alert').style.display = 'none'; }
     if (live) warn(live, p);
     live = p;
     if (!p.past && p.t) {
@@ -3196,7 +3229,7 @@ window.__cid = 'oi3d';
     if (follow) { data = p; build(); }
     slider();
   };
-  function loop(){ var nw = host.clientWidth, nh = host.clientHeight; if (nw && nh && (nw !== W || nh !== H)) { W = nw; H = nh; renderer.setSize(W, H, false); cam.aspect = probe.aspect = W / H; cam.updateProjectionMatrix(); probe.updateProjectionMatrix(); } th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; zoom += (tgt.zoom - zoom) * 0.15; rad += (fitRad() * zoom - rad) * 0.15; fresh.forEach(function(m){ m.material.emissiveIntensity = soft ? 0.2 : 0.35 + 0.3 * Math.sin(performance.now() / 260); }); stepHero(performance.now() / 1000); place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
+  function loop(){ var nw = host.clientWidth, nh = host.clientHeight; if (nw && nh && (nw !== W || nh !== H)) { W = nw; H = nh; renderer.setSize(W, H, false); cam.aspect = probe.aspect = W / H; cam.updateProjectionMatrix(); probe.updateProjectionMatrix(); } th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; zoom += (tgt.zoom - zoom) * 0.15; rad += (fitRad() * zoom - rad) * 0.15; fresh.forEach(function(m){ m.material.emissiveIntensity = soft ? 0.2 : 0.35 + 0.3 * Math.sin(performance.now() / 260); }); stepArmy(performance.now() / 1000); place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
   place(); loop();
 })();
 </script>"""
