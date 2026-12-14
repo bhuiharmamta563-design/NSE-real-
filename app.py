@@ -2980,15 +2980,29 @@ window.__cid = 'oi3d';
   var foe = makeMan(0xf97316, false), lance = spear(); lance.visible = false; scene.add(lance);
   var post = {}, watch = {}, fight = null, foeX = 0, foeHas = false;
   var cry = wide('💥 ब्रेक नहीं कर पाया!', '#fde047'); cry.visible = false; cry.renderOrder = 9; scene.add(cry);
-  function armyReset(){ watch = {}; fight = null; foeHas = false; lance.visible = false; cry.visible = false; }
-  function strike(side){ if (!fight && post[side] && foe.visible) fight = {side: side, t0: performance.now() / 1000, from: foe.position.x}; }
+  var cry2 = wide('🔥 LEVEL TOOT GAYA!', '#fb923c'); cry2.visible = false; cry2.renderOrder = 9; scene.add(cry2);
+  // har yodha ke upar naam ka board: level, haalat (Strong / WTT / WTB) aur kitni baar bachaya
+  function makeBoard(){ var c = document.createElement('canvas'); c.width = 320; c.height = 96;
+    var t = new THREE.CanvasTexture(c); var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true, depthTest: false}));
+    sp.scale.set(7.4, 2.22, 1); sp.renderOrder = 8; sp.visible = false; sp.userData = {c: c, t: t, key: ''}; scene.add(sp); return sp; }
+  var board = {sup: makeBoard(), res: makeBoard()};
+  function paint(sp, top, sub, col){
+    var u = sp.userData, key = top + '|' + sub + '|' + col; if (u.key === key) return; u.key = key;
+    var g = u.c.getContext('2d'); g.clearRect(0, 0, 320, 96); g.fillStyle = 'rgba(15,23,42,.88)'; g.fillRect(4, 4, 312, 88);
+    g.strokeStyle = col; g.lineWidth = 6; g.strokeRect(4, 4, 312, 88); g.textAlign = 'center';
+    g.fillStyle = '#fff'; g.font = 'bold 34px Arial'; g.fillText(top, 160, 42);
+    g.fillStyle = col; g.font = 'bold 28px Arial'; g.fillText(sub, 160, 79); u.t.needsUpdate = true;
+  }
+  function armyReset(){ watch = {}; fight = null; foeHas = false; lance.visible = false; cry.visible = false; cry2.visible = false; }
+  function strike(side, type){ if (!fight && post[side] && foe.visible) fight = {side: side, type: type || 'kill', t0: performance.now() / 1000, from: foe.position.x}; }
   // level ke paas pahunch kar (step ka 20%) wapas mude (step ka 60%) = break nahi kar paya
   function judge(side, lvl, spot, step){
-    var w = watch[side]; if (!w || w.lvl !== lvl) w = watch[side] = {lvl: lvl, touch: false, broken: false};
+    var w = watch[side]; if (!w || w.lvl !== lvl) w = watch[side] = {lvl: lvl, touch: false, broken: false, saves: 0};
+    w.near = Math.abs(spot - lvl) <= 0.6 * step;
     var d = side === 'res' ? spot - lvl : lvl - spot;            // + matlab level ke paar
-    if (d > 0.5 * step) { w.broken = true; w.touch = false; }
+    if (d > 0.5 * step) { if (!w.broken) strike(side, 'break'); w.broken = true; w.touch = false; }
     else if (d >= -0.2 * step) w.touch = true;
-    else if ((w.touch && d <= -0.6 * step) || (w.broken && d < 0)) { w.touch = false; w.broken = false; strike(side); }
+    else if ((w.touch && d <= -0.6 * step) || (w.broken && d < 0)) { w.touch = false; w.broken = false; w.saves++; strike(side); }
   }
   function armyUpdate(p, sx, step, spot){
     post = p; foeX = sx;
@@ -3003,18 +3017,36 @@ window.__cid = 'oi3d';
       if (!at) { g.visible = false; u.born = 0; return; }
       if (!u.born) { u.born = now; g.visible = true; }
       var big = key.length === 3 ? 1.1 : 0.85, grow = Math.min(1, (now - u.born) / 0.6);
-      var down = watch[key] && watch[key].broken;                // level toot gaya: yodha gira hua
-      g.position.set(at.x, at.y + Math.sin(now * 2.5 + q) * 0.06, at.z);
+      var w = watch[key], mine = fight && fight.side === key, ft = mine ? now - fight.t0 : 0;
+      var down = (w && w.broken && !mine) || (mine && fight.type === 'break' && ft > 0.6);   // level toot gaya: yodha gira hua
+      var alert = !mine && !down && w && w.near, win = mine && fight.type === 'kill' && ft > 1.3;
+      var face = foe.position.x > at.x ? 1 : -1;
+      g.position.set(at.x, at.y + Math.sin(now * (alert ? 8 : 2.5) + q) * (alert ? 0.12 : 0.06), at.z);
       g.scale.set(big * grow, big * grow, big * grow);
-      g.rotation.set(0, th, down ? 1.35 : 0);
-      u.spear.visible = !(fight && fight.side === key && now - fight.t0 > 0.55);
-      u.spear.rotation.z = fight && fight.side === key ? -0.5 : 0;
+      g.rotation.set(0, win ? th + (ft - 1.3) * 7 : th, down ? 1.35 : alert ? -0.2 * face : 0);   // jeet par ghoomta hai
+      u.spear.visible = !(mine && fight.type === 'kill' && ft > 0.55 && ft < 1.3);
+      u.spear.rotation.z = alert || (mine && !win) ? -0.9 * face : 0;                              // bhala price ki taraf
+      u.spear.position.y = win ? 2.6 + Math.sin(now * 10) * 0.25 : 1.75;                           // jeet: bhala upar
+      var bd = board[key];
+      if (bd) {
+        var wt = (data && data.wt || []).filter(function(x){ return x.side === key; })[0];
+        var state = down ? '💀 TOOT GAYA' : win ? '🏆 BACHA LIYA' : alert ? '⚔️ SAAVDHAN' : wt ? '⚠️ ' + wt.dir + ' ' + Math.round(wt.pct) + '%' : '💪 STRONG';
+        paint(bd, (key === 'sup' ? 'S ' : 'R ') + Math.round(at.lvl), state + (w && w.saves ? ' · 🛡' + w.saves : ''), down || alert ? '#f87171' : wt ? '#fde047' : '#86efac');
+        bd.visible = true; bd.position.set(at.x, at.y + 4.9, at.z);
+      }
     });
-    foe.rotation.set(0, th, 0); foe.scale.set(1.1, 1.1, 1.1); lance.visible = false; cry.visible = false;
+    ['sup', 'res'].forEach(function(k){ if (!post[k]) board[k].visible = false; });
+    foe.rotation.set(0, th, 0); foe.scale.set(1.1, 1.1, 1.1); lance.visible = false; cry.visible = false; cry2.visible = false;
     if (!fight) { foe.position.x += (foeX - foe.position.x) * 0.08; foe.position.y = Math.abs(Math.sin(now * 5)) * 0.25; return; }
     var t = now - fight.t0, at = post[fight.side];
     if (!at || t > 3.2) { fight = null; foe.position.set(foeX, 0, 0); foe.visible = true; return; }
     var hitX = at.x + (fight.from > at.x ? 1.2 : -1.2);
+    if (fight.type === 'break') {                                // price daud kar level paar, yodha gira
+      var far = at.x + (fight.side === 'res' ? 3 : -3), r = Math.min(1, t / 1.2);
+      foe.visible = true; foe.position.set(fight.from + (far - fight.from) * r, Math.abs(Math.sin(t * 14)) * 0.35, 0);
+      foe.scale.set(1.45, 1.45, 1.45); if (t > 0.6) { cry2.visible = true; cry2.position.set(at.x, at.y + 7.8, 2.5); }
+      return;
+    }
     if (t < 0.55) { foe.visible = true; foe.position.set(fight.from + (hitX - fight.from) * (t / 0.55), Math.abs(Math.sin(t * 16)) * 0.3, 0); }
     else if (t < 1.0) {                                          // bhala udta hai
       var k = (t - 0.55) / 0.45, a = new THREE.Vector3(at.x, at.y + 2.4, at.z), b = new THREE.Vector3(hitX, 1.5, 0);
@@ -3024,7 +3056,7 @@ window.__cid = 'oi3d';
       var f = Math.min(1, (t - 1.0) / 0.45);
       foe.position.set(hitX, 0.3 * f, 0); foe.rotation.set(-1.5 * f, th, 0); foe.visible = t < 2.4;
       lance.visible = t < 2.4; lance.position.set(hitX, 1.6 - f, 0); lance.rotation.set(0.3, 0, 0.5);
-      cry.visible = true; cry.position.set(at.x, at.y + 4.8, 2.5);
+      cry.visible = true; cry.position.set(at.x, at.y + 7.8, 2.5);
     }
   }
   function build(){
@@ -3071,7 +3103,7 @@ window.__cid = 'oi3d';
     all.sort(function(a, b){ return b.h - a.h; });
     var top3 = all.slice(0, 3).filter(function(r){ return r.h > 0.05; }), rc = ['#fde047', '#e5e7eb', '#fdba74'];
     top3.forEach(function(r, q){
-      var bd = label(String(q + 1), rc[q]); bd.position.set(r.x, r.top + 8.6, r.z); bd.scale.set(4.2, 1.6, 1); grp.add(bd);
+      var bd = label(String(q + 1), rc[q]); bd.position.set(r.x, r.top + 9.6, r.z); bd.scale.set(4.2, 1.6, 1); grp.add(bd);
     });
     var sx = xAt(S, x0, span, data.spot);
     var sl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 8), new THREE.MeshBasicMaterial({color: 0xfb923c})); sl.position.set(sx, 0.2, 0); grp.add(sl);
@@ -3096,7 +3128,7 @@ window.__cid = 'oi3d';
       g.beginPath(); g.arc(48, 48, 42, 0, 2 * Math.PI); g.fillStyle = m[4]; g.fill(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke();
       g.fillStyle = '#fff'; g.font = 'bold 56px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(m[0], 48, 52);
       var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(cn), transparent: true, depthTest: false}));
-      sp.scale.set(3.2, 3.2, 1); sp.position.set(x0 + j * span, m[2][j] + 6.0, m[3]); sp.renderOrder = 5; grp.add(sp);
+      sp.scale.set(3.2, 3.2, 1); sp.position.set(x0 + j * span, m[2][j] + 7.2, m[3]); sp.renderOrder = 5; grp.add(sp);
     });
     (data.lv || []).forEach(function(L){
       var nm = L[0] + ' ' + Math.round(L[1]);
@@ -3144,8 +3176,12 @@ window.__cid = 'oi3d';
     var hit = ray.intersectObjects(picks)[0];
     sel = hit ? {k: data.strikes[hit.object.userData.i], side: hit.object.userData.side} : null; tip();
   }
-  var demoSide = 'res';
-  document.getElementById('o3war').onclick = function(){ if (fight) return; if (!post[demoSide]) demoSide = demoSide === 'res' ? 'sup' : 'res'; strike(demoSide); demoSide = demoSide === 'res' ? 'sup' : 'res'; };
+  var demoN = 0;
+  document.getElementById('o3war').onclick = function(){
+    if (fight) return;
+    var plan = [['res', 'kill'], ['sup', 'kill'], ['res', 'break'], ['sup', 'break']];
+    for (var i = 0; i < plan.length; i++) { var d = plan[demoN++ % plan.length]; if (post[d[0]]) { strike(d[0], d[1]); return; } }
+  };
   document.getElementById('o3atm').onclick = function(){ near = !near; tgt.zoom = 1; build(); };
   var drag = null, pin = null;
   cv.addEventListener('pointerdown', function(e){ cv.setPointerCapture(e.pointerId); drag = {x: e.clientX, y: e.clientY}; down = e.isPrimary ? {x: e.clientX, y: e.clientY} : null; });
