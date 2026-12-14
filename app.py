@@ -2906,6 +2906,7 @@ window.__cid = 'oi3d';
   var cam = new THREE.PerspectiveCamera(45, W / H, 0.1, 500);
   scene.add(new THREE.AmbientLight(0xffffff, 0.55));
   var dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(20, 40, 30); scene.add(dl);
+  var rim = new THREE.DirectionalLight(0x8fb4ff, 0.35); rim.position.set(-25, 18, -22); scene.add(rim);   // peeche se halki roshni: khambon ko gehrai
   var grp = new THREE.Group(); scene.add(grp);
   var th = 0.45, ph = 1.08, rad = 60, tgt = {th: 0.45, ph: 1.08, zoom: 1};
   var ext = {x: 24, y: 31, z0: -4, z1: 6}, zoom = 1;
@@ -2941,7 +2942,7 @@ window.__cid = 'oi3d';
   document.getElementById('o3soft').onclick = function(){ soft = !soft; try { localStorage.setItem('o3soft', soft ? '1' : '0'); } catch(e) {} softUi(); build(); };
   function box(x, z, h, col){ var m = new THREE.Mesh(new THREE.BoxGeometry(1.5, Math.max(h, 0.05), 1.5),
       new THREE.MeshPhongMaterial({color: K(col), shininess: soft ? 12 : 70})); m.position.set(x, Math.max(h, 0.05) / 2, z); return m; }
-  var hist = [], picks = [], fresh = [], near = null, sel = null;
+  var hist = [], picks = [], fresh = [], pulse = [], near = null, sel = null;
   function xAt(S, x0, span, k){
     var n = S.length;
     if (k <= S[0]) return x0;
@@ -3277,7 +3278,7 @@ window.__cid = 'oi3d';
   function build(){
     if (!data) return;
     while (grp.children.length) { var o = grp.children.pop(); if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }
-    picks = []; fresh = [];
+    picks = []; fresh = []; pulse = [];
     var full = data.strikes, a0 = 0, a1 = full.length;
     if (near === null) near = (host.clientWidth || window.innerWidth) < 600;
     if (near) { var at = 0; full.forEach(function(k, i){ if (Math.abs(k - data.spot) < Math.abs(full[at] - data.spot)) at = i; });
@@ -3320,9 +3321,35 @@ window.__cid = 'oi3d';
     top3.forEach(function(r, q){
       var bd = label(String(q + 1), rc[q]); bd.position.set(r.x, r.top + 9.6, r.z); bd.scale.set(4.2, 1.6, 1); grp.add(bd);
     });
+    // OI badlav: sabse bade 3 judne / ghatne wale khambon par ▲ / ▼ ke saath ginti
+    if (mode === 'oi') {
+      var chs = [];
+      S.forEach(function(k, q){ chs.push({x: x0 + q * span, z: -1.4, v: cc[q], t: hc[q]}); chs.push({x: x0 + q * span, z: 1.4, v: pc[q], t: hp[q]}); });
+      chs.filter(function(r){ return Math.abs(r.v) > 0; }).sort(function(a, b){ return Math.abs(b.v) - Math.abs(a.v); }).slice(0, 3).forEach(function(r){
+        var cl = wide((r.v > 0 ? '▲ ' : '▼ ') + num(Math.abs(r.v)), r.v > 0 ? '#fde047' : '#f87171');
+        cl.scale.set(8, 1.2, 1); cl.position.set(r.x, r.t + 2.4, r.z); cl.renderOrder = 6; grp.add(cl);
+      });
+    }
     var sx = xAt(S, x0, span, data.spot);
     var sl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 8), new THREE.MeshBasicMaterial({color: 0xfb923c})); sl.position.set(sx, 0.2, 0); grp.add(sl);
     var sw = new THREE.Mesh(new THREE.BoxGeometry(0.1, 25, 0.1), new THREE.MeshBasicMaterial({color: 0xfb923c, transparent: true, opacity: 0.35})); sw.position.set(sx, 12.5, 0); grp.add(sw);
+    // floor grid: har strike par ek patli line + beech ki line (strike padhna aasan)
+    var gp = [];
+    for (var gi = 0; gi < n; gi++) { var gx = x0 + gi * span; gp.push(gx, 0.03, -3.5, gx, 0.03, 3.5); }
+    gp.push(x0 - span / 2, 0.03, 0, x0 + (n - 1) * span + span / 2, 0.03, 0);
+    var gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
+    grp.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({color: 0x64748b, transparent: true, opacity: soft ? 0.3 : 0.45})));
+    // Support (hara) / Resistance (laal) ki chamakti patti: neeche pad + upar tak halka kaanch
+    [[data.sup, 0x22c55e], [data.res, 0xef4444]].forEach(function(m){
+      if (m[0] == null) return;
+      var zj = -1; S.forEach(function(k, q){ if (Math.abs(k - m[0]) < 1e-6) zj = q; });
+      if (zj < 0) return;
+      var zx = x0 + zj * span;
+      var zb = new THREE.Mesh(new THREE.BoxGeometry(span * 0.96, 24, 7), new THREE.MeshBasicMaterial({color: K(m[1]), transparent: true, opacity: 0.1, depthWrite: false}));
+      zb.position.set(zx, 12, 0); zb.renderOrder = 1; zb.userData.b = 0.1; grp.add(zb); pulse.push(zb);
+      var zp = new THREE.Mesh(new THREE.PlaneGeometry(span * 0.96, 7), new THREE.MeshBasicMaterial({color: K(m[1]), transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide}));
+      zp.rotation.x = -Math.PI / 2; zp.position.set(zx, 0.05, 0); zp.userData.b = 0.5; grp.add(zp); pulse.push(zp);
+    });
     var st = label('SPOT ' + Math.round(data.spot), '#fdba74'); st.position.set(sx, 29, 0); st.scale.set(8, 3, 1); grp.add(st);
     // yodha kahan khade hon: S / R ke khambe par, aur doosra khamba bada (75%+) ho to wahan bhi ek
     var post = {}, step = 1e9;
@@ -3365,7 +3392,8 @@ window.__cid = 'oi3d';
       var cone = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.6, 12), mt); cone.position.copy(cur.getPoint(0.97));
       cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), cur.getTangent(0.99).normalize()); grp.add(cone);
       var t = wide(w.dir + ' ' + Math.round(w.pct) + '% → ' + Math.round(w.y), w.dir === 'WTT' ? '#7dd3fc' : '#f0abfc');
-      var mid = cur.getPoint(0.5); t.position.set(mid.x, mid.y + 1.4, z); grp.add(t);
+      var mid = cur.getPoint(0.5), dirx = x2 > x1 ? 1 : -1;   // label teer ke doosre sire ki taraf khisakta hai, yodha ke board se door
+      t.position.set(x1 + dirx * Math.max(Math.abs(x2 - x1) / 2, 10.2), mid.y + 1.4, z); grp.add(t);
     });
     ext = {x: (n - 1) * span / 2 + 3, y: 31, z0: -4, z1: lane > 1 ? 11 : lane ? 9 : 7};
     document.getElementById('o3info').textContent = (mode === 'gex' ? 'GEX (Gamma × OI) · ooncha = bhaav rukne ka zor' : mode === 'oi' ? 'OI · chamakta = aaj juda, khali frame = ghata' : mode === 'chg' ? 'OI badlav (gehra = OI ghata)' : 'Volume') + ' · laal = Call · hara = Put · S = Support · R = Resistance · khamba dabayein' + (bahar.length ? ' · range se bahar: ' + bahar.join(', ') : '');
@@ -3480,7 +3508,7 @@ window.__cid = 'oi3d';
     if (follow) { data = p; build(); }
     slider();
   };
-  function loop(){ var nw = host.clientWidth, nh = host.clientHeight; if (nw && nh && (nw !== W || nh !== H)) { W = nw; H = nh; renderer.setSize(W, H, false); cam.aspect = probe.aspect = W / H; cam.updateProjectionMatrix(); probe.updateProjectionMatrix(); } th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; zoom += (tgt.zoom - zoom) * 0.15; rad += (fitRad() * zoom - rad) * 0.15; fresh.forEach(function(m){ m.material.emissiveIntensity = soft ? 0.2 : 0.35 + 0.3 * Math.sin(performance.now() / 260); }); stepArmy(performance.now() / 1000); place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
+  function loop(){ var nw = host.clientWidth, nh = host.clientHeight; if (nw && nh && (nw !== W || nh !== H)) { W = nw; H = nh; renderer.setSize(W, H, false); cam.aspect = probe.aspect = W / H; cam.updateProjectionMatrix(); probe.updateProjectionMatrix(); } th += (tgt.th - th) * 0.15; ph += (tgt.ph - ph) * 0.15; zoom += (tgt.zoom - zoom) * 0.15; rad += (fitRad() * zoom - rad) * 0.15; fresh.forEach(function(m){ m.material.emissiveIntensity = soft ? 0.2 : 0.35 + 0.3 * Math.sin(performance.now() / 260); }); var pn = performance.now(); pulse.forEach(function(m, q){ m.material.opacity = m.userData.b * (0.72 + 0.28 * Math.sin(pn / 520 + q)); }); stepArmy(pn / 1000); place(); renderer.render(scene, cam); requestAnimationFrame(loop); }
   place(); loop();
 })();
 </script>"""
