@@ -3325,7 +3325,6 @@ window.__cid = 'oi3d';
       hc.push(khamba(i, x, -1.4, c[i], cc[i], cneg ? 0x7f1d1d : isR ? 0xfacc15 : 0xef4444, isR ? 0xfef9c3 : 0xfca5a5, 'C'));
       hp.push(khamba(i, x, 1.4, p[i], pc[i], pneg ? 0x14532d : isS ? 0xfacc15 : 0x22c55e, isS ? 0xfef9c3 : 0xbbf7d0, 'P'));
       all.push({x: x, z: -1.4, h: c[i] * sc, top: hc[i]}); all.push({x: x, z: 1.4, h: p[i] * sc, top: hp[i]});
-      var lb = label(String(Math.round(k)), isS ? '#86efac' : isR ? '#fca5a5' : '#cbd5e1'); lb.position.set(x, 0.2, i % 2 ? 6.6 : 4.6); grp.add(lb);
       // strike khambe ke andar: Put (aage) neeche se, Call (peeche) upar se; chhota khamba ho to uske thik upar
       if (mode === 'gex') [[c[i] * sc, -1.4, 0, isR], [p[i] * sc, 1.4, 1, isS]].forEach(function(m){   // sirf GEX button dabane par
         var hh = m[0], vt = vlabel(String(Math.round(k)), m[3] ? '#fde047' : '#ffffff');
@@ -3413,13 +3412,6 @@ window.__cid = 'oi3d';
       g.fillStyle = '#fff'; g.font = 'bold 56px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(m[0], 48, 52);
       var sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(cn), transparent: true, depthTest: false}));
       sp.scale.set(3.2, 3.2, 1); sp.position.set(x0 + j * span, m[2][j] + 7.2, m[3]); sp.renderOrder = 5; grp.add(sp);
-    });
-    (data.lv || []).forEach(function(L){
-      var nm = L[0] + ' ' + Math.round(L[1]);
-      if (L[1] < S[0] || L[1] > S[n-1]) { bahar.push(nm); return; }
-      var lx = xAt(S, x0, span, L[1]), z = 8.6 + (lane % 2) * 1.9; lane++;
-      var ln = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, z + 3.5), new THREE.MeshBasicMaterial({color: new THREE.Color(L[2])})); ln.position.set(lx, 0.25, (z - 3.5) / 2); grp.add(ln);
-      var tx = wide(nm, L[2]); tx.position.set(lx, 0.3, z); grp.add(tx);
     });
     // WTT / WTB teer: peele khambe se doosre 75%+ wale khambe tak
     (data.wt || []).forEach(function(w){
