@@ -2886,6 +2886,7 @@ OI3D_SHELL = """<div id="o3" style="position:relative;width:100%;height:__H__px;
 <button id="o3fs" style="background:#15803d;color:#fff;border:0;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">⛶ Full</button>
 <button id="o3war" title="Yodha ka demo" style="background:#7f1d1d;color:#fff;border:1px solid #fde047;border-radius:999px;padding:5px 10px;font-weight:800;font-size:12px">⚔️ Demo</button></div>
 <div id="o3info" style="position:absolute;bottom:6px;left:8px;right:8px;z-index:5;color:#cbd5e1;font:11px Arial;pointer-events:none"></div>
+<div id="o3zl" style="display:none;position:absolute;top:78px;left:8px;z-index:4;max-width:62%;background:rgba(15,23,42,.78);border-radius:8px;padding:4px 8px;font:11px/1.5 Arial;pointer-events:none"></div>
 <div id="o3tip" style="display:none;position:absolute;top:40px;right:8px;z-index:6;background:rgba(15,23,42,.95);color:#f1f5f9;border:1px solid #fde047;border-radius:10px;padding:8px 10px;font:12px/1.55 Arial;min-width:150px"></div>
 <div id="o3alert" style="display:none;position:absolute;top:76px;left:8px;right:8px;z-index:7;background:#b45309;color:#fff;border:2px solid #fde047;border-radius:10px;padding:7px 10px;font:bold 13px Arial;text-align:center"></div>
 <div id="o3time" style="display:none;position:absolute;bottom:38px;left:8px;right:8px;z-index:6;gap:8px;align-items:center;color:#e2e8f0;font:bold 12px Arial">
@@ -3367,25 +3368,31 @@ window.__cid = 'oi3d';
       zp.rotation.x = -Math.PI / 2; zp.position.set(zx, 0.05, 0); zp.userData.b = 0.5; grp.add(zp); pulse.push(zp);
     });
     // 📈 Price / 🎲 PROB button: unke zone 3D mein patti ki tarah (laal = Resistance, hara = Support, neela = 68% dayra, narangi = PEAK)
+    var zl = [];
     function zoneSet(list, kind){
-      (list || []).forEach(function(z, q){
+      var seen = {}, tg = kind === 'px' ? 'P' : 'B', cnt = 0;
+      (list || []).slice().sort(function(a, b){ return a.lo - b.lo; }).forEach(function(z){
         if (z.hi < S[0] || z.lo > S[n - 1]) return;
+        var dk = Math.round(z.lo) + '_' + Math.round(z.hi); if (seen[dk]) return; seen[dk] = 1;
         var xa = xAt(S, x0, span, Math.max(z.lo, S[0])), xb = xAt(S, x0, span, Math.min(z.hi, S[n - 1])), w = Math.max(xb - xa, 0.8), cx = (xa + xb) / 2;
         var nm = z.name || '', col = nm ? (nm === 'PEAK' ? 0xf59e0b : 0x60a5fa) : z.res ? 0xef4444 : 0x22c55e;
+        var tc = nm ? (nm === 'PEAK' ? '#fdba74' : '#93c5fd') : z.res ? '#fca5a5' : '#86efac';
         var hg = kind === 'px' ? 22 : 26, dp = kind === 'px' ? 7.4 : 8.8;
         var sl = new THREE.Mesh(new THREE.BoxGeometry(w, hg, dp), new THREE.MeshBasicMaterial({color: K(col), transparent: true, opacity: nm ? 0.07 : 0.16, depthWrite: false}));
         sl.position.set(cx, hg / 2, 0); sl.renderOrder = 1; grp.add(sl);
         var ed = new THREE.LineSegments(new THREE.EdgesGeometry(sl.geometry), new THREE.LineBasicMaterial({color: K(col), transparent: true, opacity: 0.8}));
         ed.position.copy(sl.position); grp.add(ed);
         var rng = Math.round(z.lo) + '–' + Math.round(z.hi), tx;
-        if (nm) tx = (nm === 'PEAK' ? 'PEAK ' : '68% ') + rng;
+        if (nm) tx = (nm === 'PEAK' ? 'PEAK ' : '68% band ') + rng;
         else tx = (z.res ? 'R ' : 'S ') + rng + (kind === 'pb' ? (z.prob != null ? ' · ' + Math.round(z.prob) + '%' : '') : ' · ' + Math.round(z.pct || 0) + '%');
-        var lt = wide(tx, nm ? (nm === 'PEAK' ? '#fdba74' : '#93c5fd') : z.res ? '#fca5a5' : '#86efac');
-        lt.scale.set(10, 1.5, 1); lt.position.set(cx, hg + 1.2 + (q % 3) * 1.6, 0); lt.renderOrder = 7; grp.add(lt);
+        cnt++; var id = tg + cnt;
+        if (zl.length < 10) zl.push('<span style="color:' + tc + '"><b>' + id + '</b> ' + tx + '</span>');
+        var tag = label(id, tc); tag.scale.set(2.6, 1, 1); tag.position.set(cx, hg + 0.9 + (cnt % 2) * 0.9, 0); tag.renderOrder = 7; grp.add(tag);
       });
     }
     if (showPx) zoneSet(data.zp, 'px');
     if (showPb) zoneSet(data.zb, 'pb');
+    var zlEl = document.getElementById('o3zl'); zlEl.innerHTML = zl.join('<br>'); zlEl.style.display = zl.length ? 'block' : 'none';
     // yodha kahan khade hon: S / R ke khambe par, aur doosra khamba bada (75%+) ho to wahan bhi ek
     var post = {}, step = 1e9;
     for (var q = 1; q < full.length; q++) step = Math.min(step, Math.abs(full[q] - full[q-1]));
@@ -3469,11 +3476,14 @@ window.__cid = 'oi3d';
   cv.addEventListener('touchmove', function(e){ if (e.touches.length === 2){ var d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     if (pin) tgt.zoom = Math.min(1.8, Math.max(0.4, tgt.zoom - (d - pin) * 0.003)); pin = d; drag = null; down = null; } }, {passive: true});
   cv.addEventListener('touchend', function(){ pin = null; });
-  var MB = {o3oi: 'oi', o3vol: 'vol', o3chg: 'chg', o3gex: 'gex'};
-  function mb(id, m){ document.getElementById(id).onclick = function(){ mode = m;
-    Object.keys(MB).forEach(function(k){ document.getElementById(k).style.cssText += MB[k] === m ? ';background:#fde047;color:#111827' : ';background:#1f2937;color:#fde047'; });
-    build(); }; }
-  mb('o3oi', 'oi'); mb('o3vol', 'vol'); mb('o3chg', 'chg'); mb('o3gex', 'gex');
+  var MB = {o3oi: 'oi', o3vol: 'vol', o3chg: 'chg'}, prevMode = 'oi';
+  function gUi(){ var e = document.getElementById('o3gex'), on = mode === 'gex'; e.textContent = 'GEX' + (on ? ' ✓' : '');
+    e.style.background = on ? '#7c3aed' : '#1f2937'; e.style.color = on ? '#fff' : '#e5e7eb'; e.style.borderColor = on ? '#fff' : '#475569'; }
+  function modeUi(){ Object.keys(MB).forEach(function(k){ document.getElementById(k).style.cssText += MB[k] === mode ? ';background:#fde047;color:#111827' : ';background:#1f2937;color:#fde047'; }); gUi(); }
+  function mb(id, m){ document.getElementById(id).onclick = function(){ mode = m; prevMode = m; modeUi(); build(); }; }
+  mb('o3oi', 'oi'); mb('o3vol', 'vol'); mb('o3chg', 'chg');
+  document.getElementById('o3gex').onclick = function(){ mode = mode === 'gex' ? prevMode : 'gex'; modeUi(); build(); };   // dobara dabane par band
+  modeUi();
   function zUi(){
     [['o3px', showPx, '📈 Price'], ['o3pb', showPb, '🎲 PROB']].forEach(function(b){
       var e = document.getElementById(b[0]); e.textContent = b[2] + (b[1] ? ' ✓' : '');
