@@ -2249,8 +2249,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
     for _, r in view.iterrows():
         s = r["Strike"]
         if not spot_done and s > spot:
-            rows.append(spot_row)
-            spot_done = True
+            spot_done = True                 # SPOT wali naarangi patti hata di (user ki maang): rows.append(spot_row) wapas lagane par patti aa jayegi
         cbg = ITM if s < spot else NORM
         pbg = ITM if s > spot else NORM
         if pdf:                                  # Call side gulabi, Put side hara; ITM thoda gehra
@@ -2300,7 +2299,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             + "</tr>"
         )
     if not spot_done:
-        rows.append(spot_row)
+        pass                                 # SPOT patti hata di
 
     for i, h in enumerate(rows):
         if "<!--/strike-->" in h:
