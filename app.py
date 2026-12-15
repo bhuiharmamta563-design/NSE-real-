@@ -7675,6 +7675,83 @@ def render_trade_tools(df, spot, ana, is_past=False):
         st.sidebar.caption(f"Trade band: {res['status']} · {res['pnl']:+,.1f} pts ({res['pnl'] / tm['risk']:+.2f}R)")
 
 
+# ---------------- Universal Price (apna formula, backtest nahi hua) ----------------
+UP_WINDOW = 10
+
+
+def universal_price(df, spot, expiry_years):
+    """df: app.py wali option chain. expiry_years: years_to_expiry(expiry). Wapas dict ya None."""
+    if df is None or df.empty or not spot:
+        return None
+    cols = ["Strike", "Call LTP", "Put LTP", "Call OI", "Put OI", "Call Vol", "Put Vol", "Call IV", "Put IV"]
+    d = df.reindex(columns=cols).apply(pd.to_numeric, errors="coerce").fillna(0.0)
+    d = d[d["Strike"] > 0].sort_values("Strike").reset_index(drop=True)
+    if len(d) < 5:
+        return None
+    spot, T = float(spot), max(float(expiry_years), 1 / (365 * 24))
+    k = d["Strike"].to_numpy(float)
+    ai = int(np.argmin(np.abs(k - spot)))
+    w = d.iloc[max(ai - UP_WINDOW, 0): ai + UP_WINDOW + 1]
+    wk = w["Strike"].to_numpy(float)
+    step = float(np.median(np.diff(np.unique(k))))
+    disc = math.exp(-RISK_FREE * T)
+
+    ivs = [v * 100 if v <= 3 else v for v in (d["Call IV"][ai], d["Put IV"][ai]) if v > 0]
+    iv = (sum(ivs) / len(ivs) if ivs else 12.0) / 100
+    em = max(spot * iv * math.sqrt(T), step)
+
+    x = {}
+    # F: synthetic forward
+    near = d.iloc[max(ai - 2, 0): ai + 3]
+    near = near[(near["Call LTP"] > 0) & (near["Put LTP"] > 0)]
+    if len(near):
+        fwd = np.median(near["Strike"] + (near["Call LTP"] - near["Put LTP"]) / disc)
+        x["F"] = float(fwd) * disc
+    # D: implied density median (OTM bhav se Call curve, phir doosra difference)
+    ok = d[(d["Call LTP"] > 0) & (d["Put LTP"] > 0)]
+    if len(ok) >= 9:
+        kk = ok["Strike"].to_numpy(float)
+        c = np.where(kk >= spot, ok["Call LTP"], ok["Put LTP"] + spot - kk * disc)
+        slope = np.diff(c) / np.diff(kk)
+        dens = np.clip(np.diff(slope), 0, None)
+        if dens.sum() > 0:
+            cdf = (np.cumsum(dens) - dens / 2) / dens.sum()
+            x["D"] = float(np.interp(0.5, cdf, kk[1:-1]))
+    # M: max pain (poori chain)
+    coi, poi = d["Call OI"].to_numpy(float), d["Put OI"].to_numpy(float)
+    if coi.sum() + poi.sum() > 0:
+        pain = [(np.maximum(s - k, 0) * coi).sum() + (np.maximum(k - s, 0) * poi).sum() for s in k]
+        x["M"] = float(k[int(np.argmin(pain))])
+    # V: volume kendra
+    vol = (w["Call Vol"] + w["Put Vol"]).to_numpy(float)
+    if vol.sum() > 0:
+        x["V"] = float((wk * vol).sum() / vol.sum())
+    # O: OI deewar santulan
+    up, dn = w[w["Strike"] > spot], w[w["Strike"] < spot]
+    if len(up) and len(dn) and up["Call OI"].max() > 0 and dn["Put OI"].max() > 0:
+        rc, rp = up.loc[up["Call OI"].idxmax()], dn.loc[dn["Put OI"].idxmax()]
+        a, b = float(rc["Call OI"]), float(rp["Put OI"])
+        x["O"] = float((rc["Strike"] * b + rp["Strike"] * a) / (a + b))
+    if not x:
+        return None
+
+    h = math.exp(-T * 365 / 2)
+    weights = {"F": 0.35, "D": 0.15, "M": 0.10 + 0.20 * h, "V": 0.20 - 0.10 * h, "O": 0.20 - 0.10 * h}
+    used = {n: min(max(v, spot - em), spot + em) for n, v in x.items()}
+    tw = sum(weights[n] for n in used)
+    price = sum(weights[n] * v for n, v in used.items()) / tw
+    spread = math.sqrt(sum(weights[n] * (v - price) ** 2 for n, v in used.items()) / tw)
+    half = max(spread, step / 2)
+    z = (price - spot) / em
+    if abs(price - spot) <= step / 4:
+        bias = "BARABAR"
+    else:
+        bias = "UPAR KI KHEENCH" if price > spot else "NEECHE KI KHEENCH"
+    agree = "achha" if spread <= step else "theek" if spread <= 2 * step else "kamzor"
+    return {"price": price, "low": price - half, "high": price + half, "z": z, "bias": bias,
+            "agree": agree, "em": em, "parts": x}
+
+
 def render_page():
     df, spot = fetch_option_chain(inst_key, expiry_date)
     if not df.empty and chart_day == today_ist():
@@ -7716,6 +7793,11 @@ def render_page():
                 st.success(f"🟢 LIVE · {msg}")
             else:
                 st.warning(f"🟡 Jaanch ho rahi hai · {msg}")
+        if not is_past:
+            up = universal_price(df, spot, years_to_expiry(expiry_date))
+            if up:
+                st.metric("Universal Price (apna formula)", f"{up['price']:,.2f}", f"{up['price'] - float(spot):+,.2f}")
+                st.caption(f"Dayra {up['low']:,.2f} - {up['high']:,.2f} · {up['bias']} · sehmati: {up['agree']}")
         ana = analyze(df, spot, zone_pts, prev_z,
                       None if is_past else st.session_state.get("day_hi"), None if is_past else st.session_state.get("day_lo"))
         ana = liquidity_extras(df, spot, ana, None if is_past else veer_book(df, float(spot)),
