@@ -6842,7 +6842,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     _pm = _PM[3]                                                                      # BUY / SELL box ab hamesha PROB se (na ho to Confluence / GEX / Price)
     # BUY / SELL plan box (COA header ke saath) hata diya (user ki maang); wapas chahiye to neeche ki line uncomment karein
     # components.html(plan_shell_html(), height=120)
-    _plan_push = st.empty()                            # naya plan yahan se andar bhejte hain (jagah fix, element ginti fix)
+    # (_plan_push slot ab chart ke NEECHE banta hai, chart ke upar koi aisa element nahi jo har refresh par aaye-jaye)
     _plan_html = ""
     _plan_new = False
     _all_plans = {}
@@ -6856,6 +6856,11 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     except Exception as _hx:
         _dbg("render_charts", _hx)
     components.html(zoom_shell_html("price", "-main"), height=height, scrolling=True)
+    # Chart hilne ki wajah: pehle ye khali slot chart ke UPAR tha. Har refresh par wo kuch der khali hota (chart 16px upar koodta),
+    # phir bharta (chart wapas neeche). Ab slot chart ke neeche hai aur banate hi pichhle plan se bhar diya jata hai.
+    _plan_push = st.empty()
+    with _plan_push:
+        components.html(push_html("plan", {"html": st.session_state.get("_plan_last", "")}), height=0)
     # mode sirf tab bhejें jab badle, warna page refresh par chart apne aap price mode mein wapas chala jata
     _prev_mode = st.session_state.get("_cmode")
     send_mode = mode if _prev_mode != mode else None
@@ -7009,6 +7014,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
             _plan_new = True
     except Exception as _e3:
         st.caption(f"Plan box nahi bana: {_e3}")
+    st.session_state["_plan_last"] = _plan_html
     with _plan_push:                   # plan na bane to khali bhejo: box sikud jata hai, par element hata nahi (neeche ka sab sthir)
         components.html(push_html("plan", {"html": _plan_html}), height=0)
     components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "pc": _pc, "az": _az, "alerts": ana.get("zalerts") or [],
