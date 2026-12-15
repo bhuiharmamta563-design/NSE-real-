@@ -2478,12 +2478,20 @@ function fitFrame(){                         // iframe ki fix 1100px uunchai ki 
     if (document.fullscreenElement || document.webkitFullscreenElement) return;
     var fe = window.frameElement, oc = document.getElementById('oc'); if (!fe || !oc) return;
     var h = Math.max(300, Math.ceil(oc.getBoundingClientRect().height) + 8);
-    if (Math.abs(fe.offsetHeight - h) <= 2) return;
-    fe.style.height = h + 'px'; fe.setAttribute('height', h);
-    var c = fe.closest ? fe.closest('[data-testid="stElementContainer"]') : null;
-    if (c) { c.style.minHeight = h + 'px'; c.__mh = h; }
+    if (Math.abs(fe.offsetHeight - h) > 2) { fe.style.height = h + 'px'; fe.setAttribute('height', h); }
+    // Streamlit iframe ke dibbe (aur beech ke wrapper) par bhi 1100px lagata hai: unhe bhi table jitna karo
+    var a = fe.parentElement, k = 0;
+    while (a && k < 4 && a.tagName !== 'BODY' && !(a.getAttribute && a.getAttribute('data-testid') === 'stVerticalBlock')) {
+      if (Math.abs(a.offsetHeight - h) > 2) {
+        a.style.setProperty('height', h + 'px', 'important');
+        a.style.setProperty('flex', '0 0 auto', 'important');
+        a.style.minHeight = h + 'px'; a.__mh = h;
+      }
+      a = a.parentElement; k++;
+    }
   } catch (e) {}
 }
+setInterval(function(){ if (lastV !== null) fitFrame(); }, 700);   // Streamlit dibbe ki uunchai wapas laga de to phir theek karo
 function fillRows(t){                        // bachi jagah sirf data rows me bante (header kabhi lamba nahi), har row max 35% badhe
   var rows = Array.prototype.filter.call(t.rows, function(r){ return r.cells[0] && r.cells[0].tagName === 'TD'; });
   var spare = wrapEl.clientHeight / zs - t.offsetHeight;
