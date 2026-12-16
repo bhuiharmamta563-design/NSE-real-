@@ -8596,76 +8596,101 @@ def _o3d_pillar(df, spot, tree=False):
     return _O3D_PILLAR_CSS + (_O3D_TREE_CSS if tree else "") + body, height
 
 
-# Rocket view: baayen Call, daayen Put. % badhe to 3D strike block upar (peeche lakeer), ghate to neeche.
+# Rocket view (SOFT): baayen Call, daayen Put. Har block par OI aur Volume DONO dikhte hain.
+# % badhe to 3D strike block upar (peeche lakeer), ghate to neeche. Basis: OI / Volume / Dono (0.7*OI + 0.3*Vol).
 _O3D_BUBBLE_CSS = """<style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:system-ui,Roboto,Arial,sans-serif}
-.card{max-width:520px;margin:auto;padding:10px 8px;border-radius:18px;color:#e2e8f0;background:linear-gradient(160deg,#312e81,#4c1d95 35%,#831843 65%,#0c4a6e)}
-.head{display:grid;grid-template-columns:1fr 1fr;text-align:center;font-weight:700;font-size:13px;height:40px}
-.head small{display:block;font-size:11px;color:#fff;font-weight:700}
-.head>div{margin:0 3px;border-radius:10px;padding-top:3px;color:#fff;background:linear-gradient(90deg,#e11d48,#f97316)}
-.head>div+div{background:linear-gradient(90deg,#059669,#06b6d4)}
-.ev{margin-bottom:6px;border-radius:10px;padding:4px 8px;background:#0008;text-align:center;font-size:12px;line-height:19px}
-.ev>b{display:block;font-size:10px;line-height:14px;color:#fde047;letter-spacing:1px}
-.ev div{white-space:nowrap}.ev strong{color:#fde047}
+body{font-family:system-ui,Roboto,Arial,sans-serif;background:transparent}
+.card{width:100%;max-width:640px;margin:auto;padding:8px 5px;border-radius:20px;color:#334155;
+  background:linear-gradient(160deg,#dfe6ff,#ecdff9 38%,#fde0e8 68%,#d6ecf5);box-shadow:0 6px 22px #64748b33}
+.head{display:grid;grid-template-columns:1fr 1fr;text-align:center;font-weight:700;font-size:13px;min-height:42px}
+.head small{display:block;font-size:11px;font-weight:700;opacity:.85}
+.head>div{margin:0 3px;border-radius:12px;padding:4px 2px;color:#fff;text-shadow:0 1px 2px #7f1d1d66;background:linear-gradient(90deg,#ee6a86,#f6a064)}
+.head>div+div{color:#fff;text-shadow:0 1px 2px #064e3b66;background:linear-gradient(90deg,#34b88c,#2fa8cc)}
+.ev{margin-bottom:6px;border-radius:12px;padding:4px 8px;background:#ffffffb3;text-align:center;font-size:12px;line-height:19px;color:#334155}
+.ev>b{display:block;font-size:10px;line-height:14px;color:#b45309;letter-spacing:1px}
+.ev div{white-space:nowrap}.ev strong{color:#b45309}
 .t span{display:block}
-.t.sh{background:#dc2626;color:#fff;border-color:#fff}
-.spotbar{height:52px;margin-bottom:6px;border-radius:12px;text-align:center;color:#111;background:linear-gradient(90deg,#fde047,#fbbf24);
-  box-shadow:0 0 14px #facc1577;padding-top:4px}
+.t.sh{background:#fecaca;color:#991b1b;border-color:#f87171}
+.spotbar{height:52px;margin-bottom:6px;border-radius:14px;text-align:center;color:#3b2f0b;background:linear-gradient(90deg,#fcd96a,#f9b95a);
+  box-shadow:0 3px 12px #f5a62a44;padding-top:4px}
 .spotbar b{display:block;font-size:25px;line-height:29px}
 .spotbar small{display:block;font-size:10px;font-weight:700;line-height:13px}
-.board{position:relative;height:640px;overflow:hidden;margin-top:6px;border-radius:12px;background:linear-gradient(
-  #facc1555 0,#f9731640 290px,#ec489940 290px,#a855f733 500px,#0ea5e933 500px,#22d3ee14)}
-.mid{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#94a3b8}
-.ln{position:absolute;left:0;right:0;border-top:2px dashed #ffffffaa;font-size:11px;font-weight:700;color:#111}
-.ln span{position:absolute;left:50%;transform:translate(-50%,-50%);background:#fde047;border-radius:99px;padding:1px 8px}
-.b{position:absolute;width:46px;height:34px;margin:-17px 0 0 -26px;z-index:2;
+.xtra{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:6px 3px}
+.x{border-radius:12px;background:#ffffffb8;text-align:center;padding:4px 2px;box-shadow:0 2px 6px #64748b1a}
+.x small{display:block;font-size:9px;font-weight:700;color:#64748b}.x b{font-size:14px;color:#1e293b}.x b.m{font-size:11px}
+.board{position:relative;height:640px;overflow:hidden;margin-top:6px;border-radius:14px;background:linear-gradient(
+  #fef3c7b0 0,#ffe4d6a0 290px,#fce7f3a0 290px,#ede9fea0 500px,#e0f2fea0 500px,#ecfeffa0)}
+.board:before,.board:after{content:"";position:absolute;top:0;bottom:0;width:50%;pointer-events:none}
+.board:before{left:0;background:#f43f5e14}.board:after{right:0;background:#10b98114}
+.mid{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#94a3b8;z-index:1}
+.ln{position:absolute;left:0;right:0;border-top:2px dashed #64748b66;font-size:11px;font-weight:700;color:#78350f}
+.ln span{position:absolute;left:50%;transform:translate(-50%,-50%);background:#fde68a;border-radius:99px;padding:1px 8px}
+.b{position:absolute;width:50px;height:42px;margin:-21px 0 0 -28px;z-index:2;
   animation:move 1.4s cubic-bezier(.3,1.2,.5,1) both}
-.f{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(var(--m),var(--d))}
+.f{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(var(--m),var(--d));border-radius:2px}
 .b:before{content:"";position:absolute;left:0;bottom:100%;width:100%;height:8px;background:var(--l);transform-origin:bottom;transform:skewX(-45deg)}
 .b:after{content:"";position:absolute;left:100%;top:0;width:8px;height:100%;background:var(--s);transform-origin:left;transform:skewY(-45deg)}
-.f b{font-size:14px;line-height:15px;color:#fff;text-shadow:0 1px 0 #0009,1px 2px 0 #0007,2px 3px 3px #0009}
-.f small{font-size:10px;line-height:11px;font-weight:700;color:#fff}
-.t{position:absolute;top:36px;left:-3px;width:56px;text-align:center;font-size:9px;line-height:13px;font-weight:700;white-space:nowrap;
-  color:#fde047;background:#000c;border:1px solid #facc1588;border-radius:5px}
-.tr{position:absolute;width:22px;margin-left:-14px;bottom:0;z-index:1;border-radius:11px 11px 0 0;animation:grow 1.4s cubic-bezier(.3,1.2,.5,1) both;
+.f b{font-size:13px;line-height:14px;color:#111827;white-space:nowrap}
+.f b i{font-style:normal;font-size:8px;margin-left:1px}.f b i.u{color:#15803d}.f b i.d{color:#b91c1c}
+.f small{font-size:11px;line-height:12px;font-weight:800;color:#111827}
+.f em{font-style:normal;font-size:7.5px;line-height:9px;font-weight:700;color:#1f2937;white-space:nowrap}
+.t{position:absolute;top:46px;left:-3px;width:58px;text-align:center;font-size:9px;line-height:13px;font-weight:700;white-space:nowrap;
+  color:#92400e;background:#fffbeb;border:1px solid #f5c36b;border-radius:6px}
+.tr{position:absolute;width:22px;margin-left:-14px;bottom:0;z-index:1;border-radius:11px 11px 0 0;opacity:.9;animation:grow 1.4s cubic-bezier(.3,1.2,.5,1) both;
   background:linear-gradient(var(--m),transparent)}
-.tr:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(transparent 0 8px,#ffffff55 8px 11px);
+.tr:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(transparent 0 8px,#ffffff66 8px 11px);
   animation:flow .7s linear infinite;-webkit-mask:linear-gradient(#000,transparent);mask:linear-gradient(#000,transparent)}
-.ce{--l:#fda4af;--m:#f43f5e;--d:#be123c;--s:#881337}.pe{--l:#a7f3d0;--m:#10b981;--d:#047857;--s:#064e3b}
-.max{--l:#fef9c3;--m:#eab308;--d:#a16207;--s:#713f12}
-.b.max .f{box-shadow:0 0 16px 4px #facc1577}
+.max{--l:#fff3b8;--m:#fcd757;--d:#f4b53a;--s:#b9851f}
+.b.max .f{box-shadow:0 0 12px 2px #f6d06a66}
 @keyframes move{from{top:var(--from)}}
 @keyframes grow{from{top:var(--from)}}
 @keyframes flow{from{transform:translateY(0)}to{transform:translateY(11px)}}
-.low{display:grid;grid-template-columns:1fr 1fr;border-top:2px solid #94a3b8;padding-top:6px}
+.low{display:grid;grid-template-columns:1fr 1fr;border-top:2px solid #cbd5e1;padding-top:6px}
 .low>div{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;align-content:flex-start;padding:0 3px}
-.low>div+div{border-left:2px solid #94a3b8}
-.c{font-size:11px;line-height:13px;text-align:center;width:48px;padding:3px 0;border-radius:8px;font-weight:700;color:#fff;background:linear-gradient(var(--m),var(--d));box-shadow:0 3px 0 var(--s)}
-.c small{display:block;font-size:9px;color:#ffffffdd}
-.cap{text-align:center;font-size:10px;color:#e2e8f0;margin:8px 0 4px}
+.low>div+div{border-left:2px solid #cbd5e1}
+.c{font-size:11px;line-height:12px;text-align:center;width:56px;padding:3px 0;border-radius:9px;font-weight:800;color:#111827;background:linear-gradient(var(--m),var(--d));box-shadow:0 2px 0 var(--s)}
+.c small{display:block;font-size:8px;font-weight:700;color:#374151}
+.cap{text-align:center;font-size:10px;color:#64748b;margin:8px 0 4px}
+.nt{margin:8px 3px 2px;border-radius:12px;background:#ffffffb8;padding:6px 9px;font-size:11px;line-height:17px;color:#334155}
+.nt b{color:#1e293b}
 </style>"""
 
 
-# har strike ka apna rang: (chamak, asli, gehra, side)
-_O3D_RANG = [("#fbcfe8", "#ec4899", "#be185d", "#831843"), ("#bae6fd", "#0ea5e9", "#0369a1", "#0c4a6e"),
-             ("#fed7aa", "#f97316", "#c2410c", "#7c2d12"), ("#ddd6fe", "#8b5cf6", "#6d28d9", "#4c1d95"),
-             ("#d9f99d", "#65a30d", "#4d7c0f", "#365314"), ("#fecaca", "#ef4444", "#b91c1c", "#7f1d1d"),
-             ("#99f6e4", "#14b8a6", "#0f766e", "#134e4a"), ("#f5d0fe", "#d946ef", "#a21caf", "#701a75"),
-             ("#c7d2fe", "#6366f1", "#4338ca", "#312e81")]
+# har strike ka apna SOFT rang: (chamak, halka, thoda gehra, side)
+_O3D_RANG = [("#ffd0e4", "#f79cc1", "#ea74a6", "#b84a7b"), ("#cdeafc", "#86c8f0", "#58adea", "#3a80b0"),
+             ("#ffe0c0", "#fbb878", "#f59a4a", "#c26d22"), ("#e2d8fc", "#bca2f4", "#9a7ce8", "#6c52b8"),
+             ("#dcf3bd", "#aadc6c", "#86c746", "#5a9022"), ("#ffd3d3", "#f79d9d", "#ed7474", "#b84a4a"),
+             ("#c9f1e8", "#78d9c4", "#47c2a8", "#238a74"), ("#f6d6fb", "#e69df1", "#d276e2", "#9c4aab"),
+             ("#d3dbfb", "#98a8f3", "#7388e8", "#4a5cb8")]
 
 
 def _o3d_bubble(df, spot, prev, times=None, events=(), basis="oi", sup=None):
-    """(html, height, nayi_jagah) lautata hai. prev = pichhli baar har bubble ki (top, column)."""
-    g = df.groupby(["type", "strike"])[basis].sum()
+    """(html, height, nayi_jagah) lautata hai. prev = pichhli baar har bubble ki (top, column).
+    basis: 'oi' | 'volume' | 'both' (both = 0.7*OI% + 0.3*Volume%). Har block par OI% aur Volume% dono likhe aate hain."""
+    oi_g = df.groupby(["type", "strike"])["oi"].sum()
+    vol_g = df.groupby(["type", "strike"])["volume"].sum()
+    chg_g = df.groupby(["type", "strike"])["oi_change"].sum()
     res = df[df.type == "CE"].groupby("strike")[["oi", "volume"]].sum()
+    pes = df[df.type == "PE"].groupby("strike")[["oi", "volume"]].sum()
     res_oi, res_vol = res["oi"].idxmax(), res["volume"].idxmax()
+    sup_oi, sup_vol = pes["oi"].idxmax(), pes["volume"].idxmax()
     strikes = sorted(df.strike.unique())
     y_of = lambda p: float(np.interp(p, [0, 60, 75, 100], [610, 500, 290, 40]))     # 60-100 ko zyada jagah
     now, halves, lows, walls = {}, [], [], {}
     rang = {k: "--l:%s;--m:%s;--d:%s;--s:%s;" % _O3D_RANG[i % len(_O3D_RANG)] for i, k in enumerate(strikes)}
     for side, x0 in (("CE", 0), ("PE", 50)):
-        vals = {k: float(g.get((side, k), 0) or 0) for k in strikes}
+        oi_v = {k: float(oi_g.get((side, k), 0) or 0) for k in strikes}
+        vol_v = {k: float(vol_g.get((side, k), 0) or 0) for k in strikes}
+        po_peak, pv_peak = (max(oi_v.values()) or 1.0), (max(vol_v.values()) or 1.0)
+        po = {k: round(oi_v[k] / po_peak * 100) for k in strikes}
+        pv = {k: round(vol_v[k] / pv_peak * 100) for k in strikes}
+        if basis == "volume":
+            vals = vol_v
+        elif basis == "both":
+            vals = {k: 0.7 * po[k] + 0.3 * pv[k] for k in strikes}
+        else:
+            vals = oi_v
         peak = max(vals.values()) or 1.0
         walls[side] = max(vals, key=vals.get)
         pct = {k: round(v / peak * 100) for k, v in vals.items()}
@@ -8690,6 +8715,8 @@ def _o3d_bubble(df, spot, prev, times=None, events=(), basis="oi", sup=None):
             gold = " max" if k == walls[side] else ""
             tint = "" if gold else rang[k]                      # sabse bada hamesha sona
             x, start = x0 + (col * 2 + 1) * 50 / 6, (old[0] if old else 640)
+            chg = float(chg_g.get((side, k), 0) or 0)
+            arrow = '<i class="u">▲</i>' if chg > 0 else ('<i class="d">▼</i>' if chg < 0 else "")
             stamp = ""
             at = (times or {}).get(key)
             if at:                                             # 75% hua ya SHIFT, aur kab
@@ -8698,13 +8725,33 @@ def _o3d_bubble(df, spot, prev, times=None, events=(), basis="oi", sup=None):
                          f'<span data-since="{epoch:.0f}" data-c="{clock}">{clock}</span></div>')
             halves.append(f'<div class="tr {side.lower()}{gold}" style="{tint}left:{x:.2f}%;top:{y:.0f}px;--from:{start:.0f}px"></div>'
                           f'<div class="b {side.lower()}{gold}" style="{tint}left:{x:.2f}%;top:{y:.0f}px;--from:{start:.0f}px">'
-                          f'<div class="f"><b>{k:g}</b><small>{pct[k]}%</small></div>{stamp}</div>')
-        lows.append("<div>" + "".join(f'<div class="c" style="{rang[k]}">{k:g}<small>{pct[k]}%</small></div>' for k in sorted(chips)) + "</div>")
+                          f'<div class="f"><b>{k:g}{arrow}</b><small>{pct[k]}%</small><em>OI {po[k]} · V {pv[k]}</em></div>{stamp}</div>')
+        lows.append("<div>" + "".join(f'<div class="c" style="{rang[k]}">{k:g}<small>OI {po[k]} · V {pv[k]}</small></div>' for k in sorted(chips)) + "</div>")
     low_rows = max((sum(1 for k in strikes if now[f"{s}{k:g}"][1] is None) for s in ("CE", "PE")), default=0)
     lines = "".join(f'<div class="ln" style="top:{y_of(v):.0f}px"><span>{v}%</span></div>' for v in (100, 75, 60))
     below = max((k for k in strikes if k <= spot), default=None)
     above = min((k for k in strikes if k > spot), default=None)
     where = f"{below:g} aur {above:g} ke beech" if below is not None and above is not None else ""
+
+    # ---- Naya: PCR (OI + Volume), mood, OI-vs-Volume match, top-3 ----
+    ce_oi_t, pe_oi_t = float(res["oi"].sum()), float(pes["oi"].sum())
+    ce_v_t, pe_v_t = float(res["volume"].sum()), float(pes["volume"].sum())
+    pcr_oi = pe_oi_t / ce_oi_t if ce_oi_t else 0.0
+    pcr_v = pe_v_t / ce_v_t if ce_v_t else 0.0
+    mood = "Put bhaari 🟢" if pcr_oi >= 1.2 else ("Call bhaari 🔴" if pcr_oi <= 0.8 else "Santulit ⚪")
+    ok = lambda a, b: "✅ OI + Volume dono ek hi strike par — mazboot" if a == b else "⚠️ OI aur Volume alag strike par — abhi pakka nahi"
+    top3 = lambda s: " · ".join(f"{k:g}" for k in s.nlargest(3).index)
+    xtra = ('<div class="xtra">'
+            f'<div class="x"><small>PCR · OI</small><b>{pcr_oi:.2f}</b></div>'
+            f'<div class="x"><small>PCR · Volume</small><b>{pcr_v:.2f}</b></div>'
+            f'<div class="x"><small>Jhukav</small><b class="m">{mood}</b></div></div>')
+    note = ('<div class="nt">'
+            f'<b>Resistance {res_oi:g}</b> (OI) / <b>{res_vol:g}</b> (Vol): {ok(res_oi, res_vol)}<br>'
+            f'<b>Support {sup_oi:g}</b> (OI) / <b>{sup_vol:g}</b> (Vol): {ok(sup_oi, sup_vol)}<br>'
+            f'Call OI top3: {top3(res["oi"])} &nbsp;|&nbsp; Call Vol top3: {top3(res["volume"])}<br>'
+            f'Put OI top3: {top3(pes["oi"])} &nbsp;|&nbsp; Put Vol top3: {top3(pes["volume"])}</div>')
+    put_small = f"OI {sup_oi:g} · Vol {sup_vol:g}" + (f" · Pakka {sup:g}" if sup is not None and sup not in (sup_oi, sup_vol) else "")
+    basis_nm = {"oi": "OI", "volume": "Volume", "both": "OI + Volume (0.7 / 0.3)"}.get(basis, "OI")
     body = ('<div class="card">'
             f'<div class="spotbar"><b>{spot:,.2f}</b><small>MARKET PRICE · {where}</small></div>'
             '<div class="ev"><b>SHIFT</b>' + ("".join(
@@ -8712,14 +8759,18 @@ def _o3d_bubble(df, spot, prev, times=None, events=(), basis="oi", sup=None):
                 for c, sd, what, a, b in events) or "<div>Abhi tak koi shift nahi hua</div>") + '</div>'
             '<div class="head">'
             f'<div>CALL · Resistance<small>OI {res_oi:g} · Vol {res_vol:g}</small></div>'
-            f'<div>PUT · Support<small>{(sup if sup is not None else walls["PE"]):g}</small></div></div>'
+            f'<div>PUT · Support<small>{put_small}</small></div></div>'
+            + xtra +
             f'<div class="board"><div class="mid"></div>{lines}{"".join(halves)}</div>'
-            f'<div class="cap">Peela dabba = kab 75% hua · Laal dabba = kab SHIFT hua</div>'
-            f'<div class="cap">60% se kam</div><div class="low">{lows[0]}{lows[1]}</div></div>'
+            f'<div class="cap">Block ki unchai: {basis_nm} · ▲▼ = OI badha / ghata · Peela = kab 75% hua · Laal = kab SHIFT hua</div>'
+            f'<div class="cap">60% se kam</div><div class="low">{lows[0]}{lows[1]}</div>'
+            + note + '</div>'
             "<script>function tick(){document.querySelectorAll('.t span').forEach(function(t){"
             "var m=Math.max(0,Math.floor((Date.now()/1000-t.dataset.since)/60));"
-            "t.textContent=t.dataset.c+(m<60?' · '+m+'m':'');});}tick();setInterval(tick,15000);</script>")
-    height = 10 + 28 + 19 * max(1, len(events)) + 58 + 40 + 640 + 50 + 40 * math.ceil(low_rows / 2) + 40          # patle phone par 2 chip ek line mein
+            "t.textContent=t.dataset.c+(m<60?' · '+m+'m':'');});}tick();setInterval(tick,15000);"
+            "function fit(){try{var h=document.documentElement.scrollHeight;window.frameElement.style.height=h+'px';}catch(e){}}"
+            "fit();setTimeout(fit,400);setTimeout(fit,1600);</script>")
+    height = 10 + 28 + 19 * max(1, len(events)) + 58 + 46 + 52 + 640 + 50 + 38 * math.ceil(low_rows / 3) + 110 + 20     # fit() asli unchai laga dega
     return _O3D_BUBBLE_CSS + body, height, now
 
 
@@ -8816,10 +8867,11 @@ def _o3d_bubble_live(ex, n_st):
     if df is None:
         st.warning("Data nahi mila.")
         return
-    basis = "volume" if st.session_state.get("o3d_basis") == "Volume" else "oi"
+    sel = str(st.session_state.get("o3d_basis", "Dono"))
+    basis = "volume" if sel == "Volume" else ("both" if sel.startswith("Dono") else "oi")
     stamps, events, sup = _o3d_mark(ex, df)
     state = f"o3d_bubble_{inst_key}_{ex}_{basis}"
-    html, height, now = _o3d_bubble(df, spot, st.session_state.get(state, {}), stamps[basis], events, basis, sup)
+    html, height, now = _o3d_bubble(df, spot, st.session_state.get(state, {}), ({**stamps["volume"], **stamps["oi"]} if basis == "both" else stamps[basis]), events, basis, sup)
     st.session_state[state] = now
     components.html(html, height=height)
 
@@ -8856,7 +8908,7 @@ def _o3d_body():
     if style == "Rocket 3D":
         ex = st.selectbox("Expiry", [str(e) for e, _ in frames], key="o3d_bubble_ex")
         ex = next(e for e, _ in frames if str(e) == ex)
-        st.radio("Block kis aadhar par", ["OI", "Volume"], horizontal=True, key="o3d_basis")
+        st.radio("Block kis aadhar par", ["OI", "Volume", "Dono (OI+Volume)"], index=2, horizontal=True, key="o3d_basis")
         if hasattr(st, "fragment"):
             st.fragment(run_every=3)(_o3d_bubble_live)(ex, n_st)     # har 3 second mein taaza
         else:
