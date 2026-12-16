@@ -2647,13 +2647,11 @@ BLEED_JS = r"""
 
 
 TABLE_3D_CSS = """<style>
-  #oc table{border-collapse:separate !important;border-spacing:0 4px !important;}
-  #oc td{border-bottom:none !important;
+  #oc table{border-collapse:separate !important;border-spacing:3px 4px !important;}
+  #oc td{border-bottom:none !important;border-radius:14px !important;
          box-shadow:inset 0 2px 0 rgba(255,255,255,.75),inset 0 -3px 0 rgba(0,0,0,.16),0 3px 3px rgba(0,0,0,.14);}
-  #oc td:first-child{border-radius:12px 0 0 12px;}
-  #oc td:last-child{border-radius:0 12px 12px 0;}
   #oc td .v{text-shadow:0 1px 0 rgba(255,255,255,.55);}
-  #oc th{box-shadow:inset 0 2px 0 rgba(255,255,255,.8),inset 0 -3px 0 rgba(0,0,0,.14),0 3px 4px rgba(0,0,0,.15);}
+  #oc th{border-radius:10px;box-shadow:inset 0 2px 0 rgba(255,255,255,.8),inset 0 -3px 0 rgba(0,0,0,.14),0 3px 4px rgba(0,0,0,.15);}
   #oc tr.spotrow td{border-radius:12px;box-shadow:inset 0 3px 0 rgba(255,255,255,.45),inset 0 -4px 0 rgba(0,0,0,.28),0 6px 10px rgba(0,0,0,.35);}
   #oc .pb{box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 0 rgba(0,0,0,.22);}
   #oc .pb.q100{background:linear-gradient(180deg,#4b5563,#111827 55%,#000) !important;
