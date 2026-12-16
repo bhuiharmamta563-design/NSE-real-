@@ -8204,46 +8204,76 @@ def _o3d_box(x, y, h, w=0.28):
             [y + (c - 0.5) * w * 2 for c in (0, 1, 1, 0, 0, 1, 1, 0)], [0, 0, 0, 0, h, h, h, h])
 
 
-def _o3d_pillars(go, df, spot):
-    """Image jaisa: Call hare pillar, Put neele, Volume halke, ATM par sona farsh."""
+def _o3d_pillars(go, df, spot, colors=None):
+    """Advanced 3D: gradient pillar, sabse bada sona + number, Spot ki deewar, view button."""
+    colors = colors or {"ce": ("#065f46", "#4ade80"), "pe": ("#0c4a6e", "#38bdf8")}
     fig, x = go.Figure(), list(range(len(df)))
     vmax = max(df.ce_volume.max(), df.pe_volume.max()) or 1
-    scale = (max(df.ce_oi.max(), df.pe_oi.max()) or 1) / vmax
+    top = (max(df.ce_oi.max(), df.pe_oi.max()) or 1) / 1e5
+    scale = top * 1e5 / vmax
     ci, cj = [7, 0, 0, 0, 4, 4, 2, 6, 4, 0, 3, 7], [3, 4, 1, 2, 5, 6, 5, 5, 0, 1, 6, 2]
     ck = [0, 7, 2, 3, 6, 7, 1, 2, 5, 5, 7, 6]
-    for col, y, name, color, op, k in (("ce_oi", 0, "Call OI", "#22e584", 1, 1), ("ce_volume", .8, "Call Vol", "#86efac", .4, scale),
-                                       ("pe_volume", 2.2, "Put Vol", "#93c5fd", .4, scale), ("pe_oi", 3, "Put OI", "#1ea7ff", 1, 1)):
-        X, Y, Z, I, J, K, T = [], [], [], [], [], [], []
-        for n, (xi, strike, val) in enumerate(zip(x, df.strike, df[col])):
-            bx, by, bz = _o3d_box(xi, y, val * k / 1e5)
+    for col, y, name, side, op, k in (("ce_oi", 0, "Call OI", "ce", 1, 1), ("ce_volume", .8, "Call Vol", "ce", .35, scale),
+                                      ("pe_volume", 2.2, "Put Vol", "pe", .35, scale), ("pe_oi", 3, "Put OI", "pe", 1, 1)):
+        X, Y, Z, I, J, K, T, C = [], [], [], [], [], [], [], []
+        best = int(df[col].to_numpy().argmax())
+        pct = df[col] / (df[col].max() or 1)
+        for n, (strike, val) in enumerate(zip(df.strike, df[col])):
+            h = val * k / 1e5
+            bx, by, bz = _o3d_box(n, y, h, .34)
             X += bx; Y += by; Z += bz
-            I += [a + n * 8 for a in ci]; J += [a + n * 8 for a in cj]; K += [a + n * 8 for a in ck]
-            T += [f"{strike:,.0f} {name}: {val / 1e5:.2f} L"] * 8
-        fig.add_trace(go.Mesh3d(x=X, y=Y, z=Z, i=I, j=J, k=K, color=color, opacity=op, name=name, text=T,
-                                hoverinfo="text", showlegend=True, flatshading=True,
-                                lighting=dict(ambient=.6, diffuse=.8, specular=.6)))
-    a = int((df.strike - spot).abs().to_numpy().argmin())
-    fig.add_trace(go.Mesh3d(x=[a - .5, a + .5, a + .5, a - .5], y=[-.5, -.5, 3.5, 3.5], z=[0] * 4,
-                            i=[0, 0], j=[1, 2], k=[2, 3], color="#facc15", opacity=.45, name="ATM", showlegend=True))
+            I += [v + n * 8 for v in ci]; J += [v + n * 8 for v in cj]; K += [v + n * 8 for v in ck]
+            T += [f"{strike:,.0f} {name}: {val / 1e5:.2f} L · {pct.iloc[n]:.0%}"] * 8
+            C += [.15] * 4 + [1] * 4                     # neeche gehra, upar chamak
+        lo, hi = colors[side]
+        fig.add_trace(go.Mesh3d(x=X, y=Y, z=Z, i=I, j=J, k=K, intensity=C, cmin=0, cmax=1, showscale=False,
+                                colorscale=[[0, lo], [1, hi]], opacity=op, name=name, text=T, hoverinfo="text",
+                                flatshading=True, lighting=dict(ambient=.65, diffuse=.9, specular=1, roughness=.25)))
+        if op == 1:
+            rest = [n for n in x if n != best and pct.iloc[n] >= .05]
+            fig.add_trace(go.Scatter3d(x=rest, y=[y] * len(rest), z=[df[col].iloc[n] / 1e5 + top * .03 for n in rest],
+                                       mode="text", text=[f"{pct.iloc[n]:.0%}" for n in rest],
+                                       textfont=dict(color="#e2e8f0", size=10), hoverinfo="skip"))
+            fig.add_trace(go.Scatter3d(x=[best], y=[y], z=[df[col].iloc[best] / 1e5 + top * .09], mode="markers+text",
+                                       marker=dict(size=6, color="#facc15", symbol="diamond"), textposition="top center",
+                                       text=[f"<b>{df.strike.iloc[best]:,.0f}<br>{df[col].iloc[best] / 1e5:.1f} L · 100%</b>"],
+                                       textfont=dict(color="#facc15", size=11), hoverinfo="skip"))
+    at = float(np.interp(spot, df.strike, x))
+    fig.add_trace(go.Mesh3d(x=[at] * 4, y=[-.5, 3.5, 3.5, -.5], z=[0, 0, top, top], i=[0, 0], j=[1, 2], k=[2, 3],
+                            color="#facc15", opacity=.18, hoverinfo="skip"))
+    fig.add_trace(go.Scatter3d(x=[at, at], y=[-.5, 3.5], z=[top, top], mode="lines+text", text=["", f"Spot {spot:,.0f}"],
+                               line=dict(color="#facc15", width=7), textfont=dict(color="#facc15"), hoverinfo="skip"))
+    views = [("3D", .15, -1.6, .85), ("Saamne", 0, -1.9, .1), ("Upar", 0, -.01, 2.1), ("Tircha", 1.3, -1.3, .8)]
     step = max(1, len(df) // 7)
-    fig.update_layout(template="plotly_dark", paper_bgcolor="#0f172a", height=520, uirevision="o3d",
-                      margin=dict(l=0, r=0, t=0, b=0), legend=dict(orientation="h"),
-                      scene=dict(aspectmode="manual", aspectratio=dict(x=1.5, y=1, z=.8),
-                                 xaxis=dict(title="Strike", tickvals=x[::step], ticktext=[f"{v:,.0f}" for v in df.strike[::step]]),
-                                 yaxis=dict(title="", tickvals=[0, 3], ticktext=["CE", "PE"]), zaxis_title="OI (Lakh)",
-                                 camera=dict(eye=dict(x=.2, y=-1.9, z=.9))))
+    fig.update_layout(template="plotly_dark", paper_bgcolor="#0b1220", height=640, uirevision="o3d", showlegend=False,
+                      margin=dict(l=0, r=0, t=36, b=0),
+                      updatemenus=[dict(type="buttons", direction="right", x=0, y=1.06, xanchor="left", bgcolor="#1e293b",
+                                        font=dict(color="#94a3b8"),
+                                        buttons=[dict(label=n, method="relayout", args=[{"scene.camera.eye": dict(x=a, y=b, z=c)}])
+                                                 for n, a, b, c in views])],
+                      scene=dict(aspectmode="manual", aspectratio=dict(x=2, y=1, z=.95),
+                                 xaxis=dict(title="", tickvals=x[::step], ticktext=[f"{v:,.0f}" for v in df.strike[::step]]),
+                                 yaxis=dict(title="", tickvals=[0, 3], ticktext=["CALL", "PUT"]), zaxis_title="OI (L)",
+                                 camera=dict(eye=dict(x=.15, y=-1.6, z=.85))))
     return fig
 
 
 def _o3d_side(raw, side, atm):
     head = ["Strike", "OI (L)", "OI Chg%", "Vol", "IV", "Delta", "Theta", "Bid / Ask", "LTP"]
     rows = ""
+    top_oi, top_vol = float(raw[f"{side} OI"].max()) or 1, float(raw[f"{side} Vol"].max()) or 1
+    rgb = "34,229,132" if side == "Call" else "30,167,255"
+
+    def bar(txt, frac):
+        return (f"<div style='padding:3px 5px;border-radius:5px;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 2px 3px rgba(0,0,0,.6);"
+                f"background:linear-gradient(90deg,rgba({rgb},.6) {frac:.0%},#1e293b {frac:.0%})'>{txt}</div>")
+
     for _, r in raw.iterrows():
         oi, chg = float(r[f"{side} OI"]), float(r[f"{side} OI Chg"])
         pct = f"{chg / (oi - chg) * 100:+.1f}%" if oi != chg else "-"
-        cells = [f"<b>{r['Strike']:,.0f}</b>", f"{oi / 1e5:.2f}",
+        cells = [f"<b>{r['Strike']:,.0f}</b>", bar(f"{oi / 1e5:.2f} · <b>{oi / top_oi:.0%}</b>", oi / top_oi),
                  f"<span style='color:{'#4ade80' if chg >= 0 else '#f87171'}'>{pct}</span>",
-                 f"{r[f'{side} Vol']:,.0f}", f"{iv_pct(r[f'{side} IV']):.1f}%", f"{r[f'{side} Delta']:.2f}",
+                 bar(f"{r[f'{side} Vol']:,.0f} · <b>{r[f'{side} Vol'] / top_vol:.0%}</b>", r[f'{side} Vol'] / top_vol), f"{iv_pct(r[f'{side} IV']):.1f}%", f"{r[f'{side} Delta']:.2f}",
                  f"{r[f'{side} Theta']:.2f}", f"{r[f'{side} Bid']:.2f} / {r[f'{side} Ask']:.2f}", f"{r[f'{side} LTP']:.2f}"]
         bg = "#4a3b0a" if r["Strike"] == atm else "#111c2e"
         rows += f"<tr style='background:{bg}'>" + "".join(f"<td style='padding:5px 7px'>{c}</td>" for c in cells) + "</tr>"
@@ -8323,12 +8353,37 @@ def _o3d_desk(go, df, spot):
     else:
         st.plotly_chart(_o3d_price(go, c), use_container_width=True, key="o3d_price")
         st.caption("5 minute candle. Laal box = Supply, hara box = Demand (swing se bane).")
-    fig = _o3d_pillars(go, df, spot)
-    colors = {"Call OI": "#2dd4a7", "Call Vol": "#99f6e4", "Put OI": "#fb4d6d", "Put Vol": "#fda4af"}
-    fig.for_each_trace(lambda t: t.update(color=colors[t.name]) if t.name in colors else None)
-    fig.update_layout(paper_bgcolor="#0b1220")
+    fig = _o3d_pillars(go, df, spot, {"ce": ("#115e59", "#5eead4"), "pe": ("#881337", "#fb7185")})
     st.markdown("**CALLS (hare) · PUTS (laal)**")
     st.plotly_chart(fig, use_container_width=True, key="o3d_desk_bars")
+
+
+def _o3d_lite(ex, n_st):
+    """Halka view: na Plotly, na candle. Sirf ek chhoti CE | Strike | PE table."""
+    d, spot = fetch_option_chain(inst_key, ex)
+    if d is None or d.empty:
+        st.warning("Data nahi mila.")
+        return
+    d = d.sort_values("Strike").reset_index(drop=True)
+    df, spot = _o3d_long(d), float(spot or 0)
+    i0 = int((df.strike - spot).abs().idxmin())
+    df = df.iloc[max(0, i0 - n_st): i0 + n_st + 1]
+    atm = d["Strike"].iloc[i0]
+    ce, pe = df.ce_oi.sum(), df.pe_oi.sum()
+    top_ce, top_pe = df.ce_oi.max() or 1, df.pe_oi.max() or 1
+    st.markdown(f"**Spot {spot:,.2f} · PCR {pe / ce if ce else 0:.2f} · Max Pain {_o3d_max_pain(df):,.0f}**  \n"
+                f"Resistance {df.strike[df.ce_oi.idxmax()]:,.0f} · Support {df.strike[df.pe_oi.idxmax()]:,.0f}")
+
+    def cell(v, rgb, to, top):
+        w = v / top
+        return (f"<td style='width:38%;text-align:{'right' if to == 'left' else 'left'};padding:4px 6px;"
+                f"background:linear-gradient(to {to},rgba({rgb},.55) {w:.0%},transparent {w:.0%})'>{v / 1e5:.2f} L · <b>{w:.0%}</b></td>")
+
+    rows = "".join(f"<tr style='background:{'#4a3b0a' if r.strike == atm else 'transparent'}'>{cell(r.ce_oi, '34,197,94', 'left', top_ce)}"
+                   f"<td style='text-align:center;font-weight:800'>{r.strike:,.0f}</td>{cell(r.pe_oi, '30,167,255', 'right', top_pe)}</tr>"
+                   for r in df.itertuples())
+    st.markdown("<table style='width:100%;font-size:13px;color:#e2e8f0;background:#111c2e'>"
+                f"<tr><th>Call OI</th><th>Strike</th><th>Put OI</th></tr>{rows}</table>", unsafe_allow_html=True)
 
 
 def _o3d_live(ex, n_st, style, label):
@@ -8371,7 +8426,17 @@ def _o3d_live(ex, n_st, style, label):
     st.plotly_chart(_o3d_pcr(go, df, spot, pain, template), use_container_width=True, key="o3d_pcr")
 
 
+_O3D_FULL_CSS = """<style>
+div[role="dialog"]{width:100vw !important;max-width:100vw !important;margin:0 !important;min-height:100vh;border-radius:0 !important;background:#0b1220 !important;}
+div[role="dialog"] h1,div[role="dialog"] h2,div[role="dialog"] [data-testid="stWidgetLabel"] *,div[role="dialog"] [role="radiogroup"] label *,
+div[role="dialog"] [data-testid="stCaptionContainer"] *{color:#e2e8f0 !important;background-color:transparent !important;}
+div[role="dialog"] [role="radiogroup"]{gap:6px;flex-wrap:wrap;}
+div[role="dialog"] [role="radiogroup"] label{border:1px solid #334155;border-radius:999px;padding:4px 10px;margin:0;background:#111c2e;}
+</style>"""
+
+
 def _o3d_body():
+    st.markdown(_O3D_FULL_CSS, unsafe_allow_html=True)
     try:
         import plotly.graph_objects  # noqa: F401
     except ImportError:
@@ -8380,8 +8445,14 @@ def _o3d_body():
     c1, c2 = st.columns(2)
     ex = c1.selectbox("Expiry", expiry_options[:5], key="o3d_ex")
     n_st = c2.slider("ATM ke dono taraf strikes", 5, 25, 10, key="o3d_nst")
+    if st.toggle("⚡ Lite mode (halka, tez)", key="o3d_lite"):
+        if hasattr(st, "fragment"):
+            st.fragment(run_every=30)(_o3d_lite)(ex, n_st)
+        else:
+            _o3d_lite(ex, n_st)
+        return
     style = st.radio("3D chart", ["Dashboard", "Chart + 3D", "Surface Mesh", "Multi-Metric", "Curved Lines"], horizontal=True, key="o3d_style")
-    label = st.selectbox("Metric", list(_O3D_METRIC), key="o3d_metric", disabled=style in ("Dashboard", "Chart + 3D", "Multi-Metric"))
+    label = "OI" if style in ("Dashboard", "Chart + 3D", "Multi-Metric") else st.selectbox("Metric", list(_O3D_METRIC), key="o3d_metric")
     if hasattr(st, "fragment"):
         st.fragment(run_every=10)(_o3d_live)(ex, n_st, style, label)     # har 10 second mein taaza
     else:
