@@ -2667,23 +2667,10 @@ TABLE_3D_CSS = """<style>
 </style>"""
 
 
-COLOR_CSS = """<style>
-  #oc th{background:#1e293b;color:#fff;}
-  #oc th.calls{background:linear-gradient(90deg,#991b1b,#ef4444);color:#fff;}
-  #oc th.puts{background:linear-gradient(90deg,#16a34a,#166534);color:#fff;}
-  #oc:not(.dk) td[style*="background-color:#ffe0e3"]{background-color:#fecdd3 !important;}
-  #oc:not(.dk) td[style*="background-color:#fff5f6"]{background-color:#fff1f2 !important;}
-  #oc:not(.dk) td[style*="background-color:#d9f8e3"]{background-color:#bbf7d0 !important;}
-  #oc:not(.dk) td[style*="background-color:#f3fdf6"]{background-color:#ecfdf5 !important;}
-  #oc td[style*="background-color:#c7d2fe"]{background:linear-gradient(135deg,#1e3a8a,#4f46e5) !important;color:#fff !important;}
-  #oc td{border-right:1px solid rgba(148,163,184,.35);}
-</style>"""
-
-
 def table_shell_html():
     """Ye hissa kabhi badalta nahi, isliye refresh par iframe reload nahi hota (Full Screen bana rehta hai)."""
     return (
-        DARK_CSS + TABLE_CSS + (TABLE_3D_CSS if chain_3d_on else "") + COLOR_CSS
+        DARK_CSS + TABLE_CSS + (TABLE_3D_CSS if chain_3d_on else "")
         + '<div id="oc" class="' + _wc() + '"><div class="bar"><div id="wallbar" title="सबसे बड़ी OI वॉल"></div><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo">🔀 Shifting</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
         + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + BLEED_JS
