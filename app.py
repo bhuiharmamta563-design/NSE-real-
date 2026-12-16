@@ -8203,6 +8203,259 @@ def _o3d_surface(go, df, value, title, colorscale, template, agg="mean"):
     return fig
 
 
+def _o3d_tower(go, df, spot, template, gap=2.6):
+    """Exploded tower: har cheez alag parat. Uunchai = strike, CE baayin pankh, PE daayin."""
+    strikes = sorted(df.strike.unique())
+    parts = (("OI", "oi", "#ef4444", "#22c55e"), ("Volume", "volume", "#f97316", "#06b6d4"),
+             ("OI Change", "oi_change", "#ec4899", "#84cc16"), ("IV", "iv", "#a855f7", "#3b82f6"))
+    g = df.groupby(["type", "strike"])[["oi", "volume", "oi_change", "iv"]].sum()
+    fig = go.Figure()
+
+    def box(x0, x1, y0, y1, z0, z1, color, name, hover="", op=1.0):
+        fig.add_trace(go.Mesh3d(
+            x=[x0 + v * (x1 - x0) for v in _O3D_CUBE["x"]], y=[y0 + v * (y1 - y0) for v in _O3D_CUBE["y"]],
+            z=[z0 + v * (z1 - z0) for v in _O3D_CUBE["z"]], i=_O3D_CUBE["i"], j=_O3D_CUBE["j"], k=_O3D_CUBE["k"],
+            color=color, opacity=op, flatshading=True, name=name, showlegend=False,
+            text=hover, hoverinfo="text" if hover else "skip",
+            lighting=dict(ambient=0.6, diffuse=0.85, specular=0.08, roughness=0.8)))
+
+    for m, (title, col, ce_c, pe_c) in enumerate(parts):
+        y = m * gap
+        top = float(g[col].abs().max() or 1)
+        for side, sign, color in (("CE", -1, ce_c), ("PE", 1, pe_c)):
+            vals = [float(g[col].get((side, k), 0) or 0) for k in strikes]
+            big = max(vals, key=abs) if vals else 0
+            for z, (k, v) in enumerate(zip(strikes, vals)):
+                if v == 0 or v != v:
+                    continue
+                c = "#facc15" if v == big else ("#94a3b8" if v < 0 else color)   # sona = sabse bada, grey = ghata
+                box(sign * 0.15, sign * (0.15 + abs(v) / top), y, y + 0.55, z - 0.32, z + 0.32, c,
+                    f"{side} {title}", f"{side} {k:g}<br>{title}: {v:,.2f}")
+            peak = max((abs(v) for v in vals if v == v), default=0)       # is parat mein is taraf ka sabse bada = 100%
+            if peak:
+                zs = [z for z, v in enumerate(vals) if v == v and v != 0]
+                fig.add_trace(go.Scatter3d(
+                    x=[sign * (0.34 + abs(vals[z]) / top) for z in zs], y=[y] * len(zs), z=zs, mode="text",
+                    text=[f"{vals[z] / peak * 100:.0f}%" for z in zs], name=f"{side} {title}",
+                    textfont=dict(size=12, color="#facc15" if template == "plotly_dark" else "#111827"),
+                    showlegend=False, hoverinfo="skip"))
+        box(-0.05, 0.05, y, y + 0.55, -0.5, len(strikes) - 0.5, "#64748b", title)          # beech ki reedh
+        fig.add_trace(go.Scatter3d(x=[0], y=[y], z=[len(strikes) + 0.6], mode="text", name=title, text=[f"<b>{title}</b>" + (f"<br>PCR {g[col].get('PE', pd.Series(dtype=float)).sum() / g[col].get('CE', pd.Series(dtype=float)).sum():.2f}"
+                                                               if col in ("oi", "volume") and g[col].get("CE", pd.Series(dtype=float)).sum() else "")],
+                                   textfont=dict(size=14), showlegend=False, hoverinfo="skip"))
+    if spot:                                                                                # spot ki sheeshe wali parat
+        z = float(np.interp(spot, strikes, range(len(strikes))))
+        box(-1.2, 1.2, -0.3, 3 * gap + 0.85, z - 0.03, z + 0.03, "#fb923c", "Spot", f"Spot {spot:,.2f}", 0.3)
+    ce = [float(g["oi"].get(("CE", k), 0) or 0) for k in strikes]
+    pe = [float(g["oi"].get(("PE", k), 0) or 0) for k in strikes]
+    pain = min(range(len(strikes)), key=lambda t: sum(c * max(0, strikes[t] - k) + p * max(0, k - strikes[t])
+                                                      for k, c, p in zip(strikes, ce, pe)))
+    end = 3 * gap + 0.85
+    for z, x0, x1, color, label in ((int(np.argmax(ce)), -1.2, -0.08, "#ef4444", "Call wall"),
+                                    (int(np.argmax(pe)), 0.08, 1.2, "#22c55e", "Put wall"),
+                                    (pain, -0.6, 0.6, "#e879f9", "Max Pain")):
+        box(x0, x1, -0.3, end, z + 0.4, z + 0.45, color, label, f"{label} {strikes[z]:g}", 0.35)
+        fig.add_trace(go.Scatter3d(x=[1.45], y=[0], z=[z + (0.9 if label == "Max Pain" else 0.4)], mode="text",
+                                   text=[f"<b>{label} {strikes[z]:g}</b>"], textfont=dict(color=color, size=12), name=label,
+                                   showlegend=False, hoverinfo="skip"))
+    step = max(1, len(strikes) // 10)
+    fig.update_layout(
+        template=template, height=640, margin=dict(l=45, r=0, t=0, b=0),
+        scene=dict(xaxis=dict(title="← CE | PE →", showticklabels=False), yaxis=dict(visible=False),
+                   zaxis=dict(title="Strike", tickvals=list(range(0, len(strikes), step)),
+                              ticktext=[f"{k:g}" for k in strikes[::step]]),
+                   aspectmode="manual", aspectratio=dict(x=1.3, y=1.7, z=1.5),
+                   camera=dict(eye=dict(x=2.8, y=-2.25, z=0.82))))
+    return fig
+
+
+# Ungli ke ishare: koi button nahi
+_O3D_TOUCH = r"""
+<div id="o3d_msg" style="position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:9;background:rgba(226,232,240,.95);color:#111;
+font:600 13px Arial;padding:5px 12px;border-radius:99px;white-space:nowrap;pointer-events:none;transition:opacity .4s">2 tap: parat · 3 tap: ghumao · 2 ungli tap: CE/PE · dabaye rakho: walls</div>
+<script>
+(function(){
+  var g=document.getElementById('o3d_fig'), msg=document.getElementById('o3d_msg');
+  var parts=['OI','Volume','OI Change','IV'], layer=0, side=0, walls=true, spin=null, ang=0.89;
+  var down={}, n=0, fingers=0, moved=false, t0=0, taps=0, tmr=null, hold=null, hide=null;
+  function say(t){ msg.textContent=t; msg.style.opacity=1; clearTimeout(hide); hide=setTimeout(function(){msg.style.opacity=0;},1600); }
+  hide=setTimeout(function(){msg.style.opacity=0;},6000);
+  function apply(){
+    var vis=[], op=[], ids=[];
+    g.data.forEach(function(t,i){
+      var nm=t.name||'', sd=nm.slice(0,3), p=(sd==='CE '||sd==='PE ')?nm.slice(3):nm, v=true, o=t.opacity==null?1:t.opacity;
+      if(parts.indexOf(p)>=0) v=layer<0||parts[layer]===p;
+      if(t.mode==='text'&&(sd==='CE '||sd==='PE ')) v=layer>=0&&parts[layer]===p;   // % sirf akeli parat mein, warna bheed
+      else if(['Call wall','Put wall','Max Pain','Spot'].indexOf(nm)>=0) v=walls;
+      if(sd==='CE ') o=side===2?0:1;
+      if(sd==='PE ') o=side===1?0:1;
+      ids.push(i); vis.push(v); op.push(o);
+    });
+    Plotly.restyle(g,{visible:vis,opacity:op},ids);
+  }
+  function face(){ ang=layer<0?0.89:0.2; Plotly.relayout(g,{'scene.camera.eye':{x:3.6*Math.sin(ang),y:-3.6*Math.cos(ang),z:0.82}}); }
+  function rotate(){
+    if(spin){ clearInterval(spin); spin=null; say('Ruka'); return; }
+    say('Ghoom raha hai');
+    spin=setInterval(function(){ ang+=0.05; Plotly.relayout(g,{'scene.camera.eye':{x:3.6*Math.sin(ang),y:-3.6*Math.cos(ang),z:0.82}}); },120);
+  }
+  function act(){
+    if(taps===2){ layer=layer===3?-1:layer+1; apply(); face(); say(layer<0?'Saari paratein':'Sirf '+parts[layer]); }
+    else if(taps>=3) rotate();
+    taps=0;
+  }
+  apply(); face();
+  window.addEventListener('pointerdown',function(e){
+    if(!n){ fingers=0; moved=false; t0=Date.now(); clearTimeout(hold);
+      hold=setTimeout(function(){ if(n===1&&!moved){ walls=!walls; apply(); say(walls?'Walls ON':'Walls OFF'); moved=true; taps=0; } },650); }
+    down[e.pointerId]=[e.clientX,e.clientY]; n=Object.keys(down).length; fingers=Math.max(fingers,n);
+  },true);
+  window.addEventListener('pointermove',function(e){
+    var d=down[e.pointerId]; if(d&&Math.hypot(e.clientX-d[0],e.clientY-d[1])>12) moved=true;
+  },true);
+  function up(e){
+    if(!down[e.pointerId]) return;
+    delete down[e.pointerId]; n=Object.keys(down).length; if(n) return;
+    clearTimeout(hold);
+    if(moved||e.type==='pointercancel'||Date.now()-t0>500) return;
+    clearTimeout(tmr);
+    if(fingers===2){ taps=0; side=(side+1)%3; apply(); say(['CE + PE','Sirf CE','Sirf PE'][side]); return; }
+    taps++; tmr=setTimeout(act,350);
+  }
+  window.addEventListener('pointerup',up,true);
+  window.addEventListener('pointercancel',up,true);
+})();
+</script>"""
+
+
+def _o3d_touch_html(fig, js_source="cdn"):
+    fig.update_layout(scene_uirevision="o3d")          # parat badalne par ghumaya hua nazariya bana rahe
+    chart = fig.to_html(full_html=False, include_plotlyjs=js_source, div_id="o3d_fig",
+                        config=dict(displayModeBar=False, responsive=True, doubleClick=False))
+    return "<style>body{margin:0}#o3d_fig{touch-action:none}</style>" + chart + _O3D_TOUCH
+
+
+def _o3d_war(go, df, spot, template):
+    """Ranbhoomi: Put OI zameen se pahaad, Call OI chhat se ulta pahaad, beech mein Spot."""
+    g = df.groupby(["type", "strike"])["oi"].sum()
+    strikes = sorted(df.strike.unique())
+    n = len(strikes)
+    fig = go.Figure()
+    xs = np.linspace(0, n - 1, (n - 1) * 8 + 1)
+    ys = np.linspace(0, 1, 21)
+    for side, base, sign, scale, word in (("PE", 0.0, 1, [[0, "#052e16"], [1, "#22c55e"]], "Put"), ("CE", 3.8, -1, [[0, "#450a0a"], [1, "#ef4444"]], "Call")):
+        vals = np.array([float(g.get((side, k), 0) or 0) for k in strikes])
+        peak = float(vals.max()) or 1.0
+        h = np.interp(xs, range(n), vals / peak * 1.25)
+        z = base + sign * np.outer(np.sin(np.pi * ys) ** 0.8, h)
+        fig.add_trace(go.Surface(x=xs, y=ys, z=z, surfacecolor=np.abs(z - base), colorscale=scale,
+                                 cmin=0, cmax=1.25, showscale=False, hoverinfo="skip",
+                                 lighting=dict(ambient=0.55, diffuse=0.9, specular=0.08, roughness=0.8)))
+        top = int(vals.argmax())
+        fig.add_trace(go.Scatter3d(
+            x=list(range(n)), y=[-0.12] * n, z=[base + sign * (v / peak * 1.25 + (0.42 if i == top else 0.18)) for i, v in enumerate(vals)], mode="text",
+            text=[f"<b>{word} wall {strikes[i]:g} · 100%</b>" if i == top else f"{v / peak * 100:.0f}%"
+                  for i, v in enumerate(vals)],
+            textfont=dict(size=11, color="#4ade80" if side == "PE" else "#f87171"), showlegend=False,
+            hovertext=[f"{word} OI {k:g}: {v:,.2f}" for k, v in zip(strikes, vals)], hoverinfo="text"))
+    if spot:
+        x = float(np.interp(spot, strikes, range(n)))
+        for size, op in ((34, 0.25), (16, 1.0)):                                   # chamak + gend
+            fig.add_trace(go.Scatter3d(x=[x], y=[0.5], z=[1.9], mode="markers", showlegend=False, hoverinfo="skip",
+                                       marker=dict(size=size, color="#facc15", opacity=op)))
+        fig.add_trace(go.Scatter3d(x=[x], y=[0.5], z=[1.62], mode="text", text=[f"<b>Spot {spot:,.0f}</b>"],
+                                   textfont=dict(size=13, color="#facc15"), showlegend=False, hoverinfo="skip"))
+    step = max(1, n // 7)
+    fig.update_layout(
+        template=template, height=600, margin=dict(l=0, r=0, t=0, b=0),
+        scene=dict(xaxis=dict(title="Strike", tickvals=list(range(0, n, step)), ticktext=[f"{k:g}" for k in strikes[::step]]),
+                   yaxis=dict(visible=False), zaxis=dict(visible=False, range=[-0.2, 4.0]),
+                   aspectmode="manual", aspectratio=dict(x=2.0, y=0.8, z=1.5),
+                   camera=dict(eye=dict(x=0.5, y=-3.0, z=0.25))))
+    return fig
+
+
+def _o3d_chakra(go, df, spot, template):
+    """Chakravyuh: strikes gol ghere mein. Andar Put ke minar, bahar Call ke minar, Spot ek sui."""
+    g = df.groupby(["type", "strike"])["oi"].sum()
+    strikes = sorted(df.strike.unique())
+    n = len(strikes)
+    ang = lambda i: math.radians(230 - 280 * i / max(1, n - 1))            # ghadi ki tarah, neeche khula
+    at = lambda i, r: (r * math.cos(ang(i)), r * math.sin(ang(i)))
+    fig = go.Figure()
+    for side, r, color, name in (("PE", 1.5, "#22c55e", "Put"), ("CE", 2.3, "#ef4444", "Call")):
+        vals = [float(g.get((side, k), 0) or 0) for k in strikes]
+        peak = max(vals) or 1.0
+        w = min(0.16, 2.6 / n)
+        for i, v in enumerate(vals):
+            (x, y), h = at(i, r), max(0.02, v / peak * 1.6)
+            fig.add_trace(go.Mesh3d(
+                x=[x + (c - 0.5) * 2 * w for c in _O3D_CUBE["x"]], y=[y + (c - 0.5) * 2 * w for c in _O3D_CUBE["y"]],
+                z=[c * h for c in _O3D_CUBE["z"]], i=_O3D_CUBE["i"], j=_O3D_CUBE["j"], k=_O3D_CUBE["k"],
+                color="#facc15" if v == peak else color, flatshading=True, hoverinfo="text",
+                text=f"{name} {strikes[i]:g}: {v:,.2f}"))
+        fig.add_trace(go.Scatter3d(
+            x=[at(i, r)[0] for i in range(n)], y=[at(i, r)[1] for i in range(n)],
+            z=[v / peak * 1.6 + 0.14 for v in vals], mode="text", text=[f"{v / peak * 100:.0f}%" for v in vals],
+            textfont=dict(size=10, color="#86efac" if side == "PE" else "#fca5a5"), showlegend=False, hoverinfo="skip"))
+    fig.add_trace(go.Scatter3d(x=[at(i, 2.85)[0] for i in range(n)], y=[at(i, 2.85)[1] for i in range(n)], z=[0] * n,
+                               mode="text", text=[f"<b>{k:g}</b>" for k in strikes], textfont=dict(size=11),
+                               showlegend=False, hoverinfo="skip"))
+    if spot:
+        x, y = at(float(np.interp(spot, strikes, range(n))), 2.6)
+        fig.add_trace(go.Scatter3d(x=[0, x], y=[0, y], z=[0.05, 0.05], mode="lines", line=dict(color="#facc15", width=10),
+                                   showlegend=False, hoverinfo="skip"))
+        fig.add_trace(go.Scatter3d(x=[0], y=[0], z=[0.7], mode="text", text=[f"<b>Spot<br>{spot:,.0f}</b>"],
+                                   textfont=dict(size=15, color="#facc15"), showlegend=False, hoverinfo="skip"))
+    fig.update_layout(template=template, height=600, margin=dict(l=0, r=0, t=0, b=0), showlegend=False,
+                      scene=dict(xaxis=dict(visible=False), yaxis=dict(visible=False), zaxis=dict(visible=False),
+                                 aspectmode="data", camera=dict(eye=dict(x=0, y=-1.55, z=1.65))))
+    return fig
+
+
+def _o3d_tree(go, df, spot, template):
+    """Ped: tana = strike, baayin daali Call OI, daayin daali Put OI, phal ka aakaar = Volume."""
+    g = df.groupby(["type", "strike"])[["oi", "volume"]].sum()
+    strikes = sorted(df.strike.unique())
+    n = len(strikes)
+    fig = go.Figure()
+    line = lambda x, y, z, color, width: fig.add_trace(go.Scatter3d(x=x, y=y, z=z, mode="lines", showlegend=False,
+                                                                    hoverinfo="skip", line=dict(color=color, width=width)))
+    line([0, 0], [0, 0], [-1.5, n - 0.5], "#92400e", 24)                                      # tana
+    t = np.linspace(0, 1, 12)
+    for side, sign, color, name in (("CE", -1, "#ef4444", "Call"), ("PE", 1, "#22c55e", "Put")):
+        oi = [float(g["oi"].get((side, k), 0) or 0) for k in strikes]
+        vol = [float(g["volume"].get((side, k), 0) or 0) for k in strikes]
+        top, vtop = max(oi) or 1.0, max(vol) or 1.0
+        tips = []
+        for i, v in enumerate(oi):
+            reach = 0.4 + 3.6 * v / top
+            yy = 0.55 * math.sin(i * 2.4)                                                     # daaliyan alag-alag disha mein
+            line(sign * reach * t, yy * t, i + 0.55 * t ** 2, "#facc15" if v == top else color, 9)
+            tips.append((sign * reach, yy, i + 0.55))
+        x, y, z = map(list, zip(*tips))
+        fig.add_trace(go.Scatter3d(
+            x=x, y=y, z=z, mode="markers", showlegend=False, hoverinfo="text",
+            marker=dict(size=[6 + 20 * v / vtop for v in vol], color=["#facc15" if v == top else color for v in oi]),
+            text=[f"{name} {k:g}<br>OI {a:,.2f}<br>Volume {b:,.2f}" for k, a, b in zip(strikes, oi, vol)]))
+        fig.add_trace(go.Scatter3d(
+            x=[a + sign * 0.55 for a in x], y=y, z=z, mode="text", showlegend=False, hoverinfo="skip",
+            text=[f"{v / top * 100:.0f}%" for v in oi], textfont=dict(size=11, color=color)))
+    fig.add_trace(go.Scatter3d(x=[0] * n, y=[-0.25] * n, z=list(range(n)), mode="text", showlegend=False,
+                               hoverinfo="skip", text=[f"<b>{k:g}</b>" for k in strikes], textfont=dict(size=11)))
+    if spot:
+        z = float(np.interp(spot, strikes, range(n)))
+        a = np.linspace(0, 2 * math.pi, 60)
+        line(0.75 * np.cos(a), 0.75 * np.sin(a), [z] * 60, "#38bdf8", 10)                     # spot ka chhalla
+        fig.add_trace(go.Scatter3d(x=[0], y=[0], z=[n + 0.3], mode="text", showlegend=False, hoverinfo="skip",
+                                   text=[f"<b>Spot {spot:,.0f}</b>"], textfont=dict(size=15, color="#38bdf8")))
+    fig.update_layout(template=template, height=640, margin=dict(l=0, r=0, t=0, b=0),
+                      scene=dict(xaxis=dict(visible=False), yaxis=dict(visible=False), zaxis=dict(visible=False),
+                                 aspectmode="manual", aspectratio=dict(x=1.8, y=0.7, z=1.9),
+                                 camera=dict(eye=dict(x=0.25, y=-2.5, z=0.25))))
+    return fig
+
+
 def _o3d_body():
     try:
         import plotly.graph_objects as go
@@ -8216,7 +8469,7 @@ def _o3d_body():
     c1, c2 = st.columns(2)
     n_exp = c1.slider("Expiry ki sankhya", 1, max_e, min(3, max_e), key="o3d_nexp") if max_e > 1 else 1
     n_st = c2.slider("ATM ke dono taraf strikes", 5, 25, 12, key="o3d_nst")
-    style = st.radio("Style", ["3D Bars (dibbe)", "Surface (satah)"], horizontal=True, key="o3d_style")
+    style = st.radio("Style", ["Option Ped", "Chakravyuh", "Ranbhoomi", "Exploded Tower", "3D Bars (dibbe)", "Surface (satah)"], horizontal=True, key="o3d_style")
     with st.spinner("3D ka data aa raha hai..."):
         frames, spot0 = [], 0
         for ex in expiry_options[:n_exp]:
@@ -8232,7 +8485,28 @@ def _o3d_body():
     keep = set(strikes[max(0, i0 - n_st): i0 + n_st + 1])
     df = _o3d_long(frames)
     df = df[df.strike.isin(keep)]
-    if style.startswith("3D Bars"):
+    if style == "Option Ped":
+        ex = st.selectbox("Expiry", [str(e) for e, _ in frames], key="o3d_tree_ex")
+        fig = _o3d_tree(go, df[df.expiry == ex], float(spot0 or 0), template)
+        components.html(fig.to_html(full_html=False, include_plotlyjs="cdn", config=dict(displayModeBar=False)), height=660)
+        st.caption("Laal daali = Call OI, hari = Put OI, sona = sabse badi (100%). Phal bada = Volume zyada. Neela chhalla = Spot.")
+    elif style == "Chakravyuh":
+        ex = st.selectbox("Expiry", [str(e) for e, _ in frames], key="o3d_chakra_ex")
+        fig = _o3d_chakra(go, df[df.expiry == ex], float(spot0 or 0), template)
+        components.html(fig.to_html(full_html=False, include_plotlyjs="cdn", config=dict(displayModeBar=False)), height=620)
+        st.caption("Andar hara = Put OI, bahar laal = Call OI, sona = sabse bada (100%). Peeli sui = Spot.")
+    elif style == "Ranbhoomi":
+        ex = st.selectbox("Expiry", [str(e) for e, _ in frames], key="o3d_war_ex")
+        fig = _o3d_war(go, df[df.expiry == ex], float(spot0 or 0), template)
+        components.html(fig.to_html(full_html=False, include_plotlyjs="cdn", config=dict(displayModeBar=False)), height=620)
+        st.caption("Neeche se Put OI, upar se Call OI. Har taraf ka sabse bada = 100%. Ungli se ghumao.")
+    elif style == "Exploded Tower":
+        ex = st.selectbox("Expiry", [str(e) for e, _ in frames], key="o3d_tower_ex")
+        gap = st.slider("Paraton ke beech doori (kholo / jodo)", 0.8, 5.0, 2.6, 0.2, key="o3d_tower_gap")
+        components.html(_o3d_touch_html(_o3d_tower(go, df[df.expiry == ex], float(spot0 or 0), template, gap)), height=660)
+        st.caption("Sona = sabse bada, grey = ghataav. Har parat ki lambai apne hi sabse bade number ke hisaab se hai. "
+                   "PCR, Wall aur Max Pain sirf dikh rahe strikes se nikle hain.")
+    elif style.startswith("3D Bars"):
         names, cols = ["OI", "Volume", "OI Change", "IV"], ["oi", "volume", "oi_change", "iv"]
         for tab, nm, col in zip(st.tabs(names), names, cols):
             with tab:
