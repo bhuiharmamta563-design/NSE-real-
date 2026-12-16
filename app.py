@@ -8413,47 +8413,415 @@ def _o3d_chakra(go, df, spot, template):
     return fig
 
 
-def _o3d_tree(go, df, spot, template):
-    """Ped: tana = strike, baayin daali Call OI, daayin daali Put OI, phal ka aakaar = Volume."""
-    g = df.groupby(["type", "strike"])[["oi", "volume"]].sum()
+# 3D Pillar: saaf design, phone ke liye. Plotly / internet ki zaroorat nahi, sirf HTML + CSS.
+_O3D_PILLAR_CSS = """<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,Roboto,Arial,sans-serif;background:transparent;-webkit-tap-highlight-color:transparent}
+.card{max-width:640px;margin:auto;padding:10px 8px 12px;border-radius:18px;color:#e2e8f0;
+  background:radial-gradient(120% 60% at 50% 0,#1e2a47,#0b1020 70%)}
+.chips{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.chip{height:46px;border-radius:12px;text-align:center;padding-top:6px;background:#ffffff0d;border:1px solid #ffffff1a}
+.chip small{display:block;font-size:10px;color:#94a3b8}
+.chip b{font-size:15px}
+.info{height:34px;margin-top:6px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;line-height:13px;overflow:hidden;padding:0 6px;
+  border-radius:10px;background:#ffffff0d;color:#cbd5e1}
+.row,.head{display:grid;grid-template-columns:44px 1fr 72px 1fr 44px;align-items:center}
+.head{height:24px;font-size:11px;font-weight:700;letter-spacing:.5px}
+.row{height:32px;cursor:pointer}
+.row.on{background:#ffffff14;border-radius:8px}
+.pct{font-size:11px;font-weight:700;line-height:12px}
+.pct small{display:block;font-size:9px;font-weight:500;color:#94a3b8}
+.lane{height:18px;position:relative;margin:0 8px}
+.bar{position:absolute;top:2px;height:16px;min-width:3px;background:var(--f);animation:grow .7s ease-out}
+.bar:before{content:"";position:absolute;left:0;top:-5px;width:100%;height:5px;background:var(--t);transform-origin:bottom}
+.bar:after{content:"";position:absolute;top:0;width:5px;height:100%;background:var(--s)}
+.ce .bar{right:0;transform-origin:right}
+.pe .bar{left:0;transform-origin:left}
+.ce .bar:before{transform:skewX(45deg)}
+.ce .bar:after{right:100%;transform-origin:right;transform:skewY(45deg)}
+.pe .bar:before{transform:skewX(-45deg)}
+.pe .bar:after{left:100%;transform-origin:left;transform:skewY(-45deg)}
+.vol{position:absolute;bottom:2px;height:2px;border-radius:2px;background:#ffffffb3}
+.ce .vol{right:2px}.pe .vol{left:2px}
+@keyframes grow{from{transform:scaleX(0)}}
+.ce .bar{--f:linear-gradient(#fb7185,#e11d48);--t:#fda4af;--s:#9f1239}
+.pe .bar{--f:linear-gradient(#34d399,#059669);--t:#a7f3d0;--s:#065f46}
+.row .lane .bar.max{--f:linear-gradient(#fde047,#f59e0b);--t:#fef9c3;--s:#b45309;box-shadow:0 0 12px #facc1599}
+.k{height:29px;line-height:29px;text-align:center;font-size:13px;font-weight:700;
+  background:linear-gradient(90deg,#1e293b,#475569 50%,#1e293b);border-bottom:2px solid #0f172a;border-top:1px solid #64748b}
+.row.atm .k{background:linear-gradient(90deg,#0369a1,#38bdf8 50%,#0369a1);color:#06121f}
+.spot{height:24px;display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#38bdf8}
+.spot:before,.spot:after{content:"";flex:1;height:2px;background:#38bdf8;box-shadow:0 0 8px #38bdf8}
+.foot{font-size:10px;color:#94a3b8;text-align:center;margin-top:8px;line-height:15px}
+</style>"""
+
+
+_O3D_TREE_CSS = """<style>
+.row{height:36px}.row.on{background:#ffffff14}
+.lane{height:36px;margin:0}
+.br{position:absolute;top:0;height:36px}
+.br svg{display:block;width:100%;height:36px}
+.ce .br{right:-1px}.pe .br{left:-1px}
+.pe .br svg{transform:scaleX(-1)}
+.fruit{position:absolute;border-radius:50%;transform:translateY(-50%);top:12px;
+  box-shadow:0 3px 5px #0009;background:radial-gradient(circle at 32% 28%,var(--l),var(--m) 45%,var(--d))}
+.ce{--l:#ffe4e6;--m:#f43f5e;--d:#881337}.pe{--l:#d1fae5;--m:#10b981;--d:#064e3b}
+.lane .max{--l:#fefce8;--m:#facc15;--d:#a16207}
+.fruit.max{box-shadow:0 0 14px 3px #facc1599}
+.k{height:36px;line-height:36px;border:0;position:relative;z-index:1;
+  background:linear-gradient(90deg,#3b1d0a,#8b5a2b 35%,#a9713a 50%,#6b3f1a 75%,#2e1606)}
+.k span{display:inline-block;line-height:20px;width:54px;border-radius:6px;color:#fde9c8;background:#2b1707d9;border:1px solid #d6a46655}
+.row.atm .k{background:linear-gradient(90deg,#3b1d0a,#8b5a2b 35%,#a9713a 50%,#6b3f1a 75%,#2e1606);color:#fff}
+.row.atm .k span{background:#38bdf8;color:#06121f}
+.spot{position:relative}
+.spot:before,.spot:after{height:2px}
+.crown{height:44px;margin:4px auto -4px;width:190px;background:
+  radial-gradient(circle at 50% 60%,#22c55e 0 24px,transparent 25px),
+  radial-gradient(circle at 32% 76%,#16a34a 0 20px,transparent 21px),
+  radial-gradient(circle at 68% 76%,#15803d 0 20px,transparent 21px),
+  radial-gradient(circle at 18% 94%,#166534 0 14px,transparent 15px),
+  radial-gradient(circle at 82% 94%,#14532d 0 14px,transparent 15px)}
+.roots{height:18px;margin:0 auto;width:150px;background:linear-gradient(#6b3f1a,#3b1d0a);
+  clip-path:polygon(26% 0,74% 0,80% 55%,100% 100%,66% 70%,50% 100%,34% 70%,0 100%,20% 55%)}
+.grp{height:28px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:11px;font-weight:700;color:#e2e8f0}
+.grp:before,.grp:after{content:"";flex:1;height:1px;background:#ffffff33}
+.row .k span.res{background:#e11d48;color:#fff;border-color:#fda4af}
+.row .k span.sup{background:#059669;color:#fff;border-color:#a7f3d0}
+.row .k span.both{background:linear-gradient(90deg,#e11d48 50%,#059669 50%);color:#fff}
+</style>"""
+
+
+def _o3d_branch(gold, side):
+    """Trunk se bahar jaati moti, patli hoti daali (CE ke liye baayen)."""
+    color = "#eab308" if gold else ("#e11d48" if side == "CE" else "#059669")
+    return ('<svg viewBox="0 0 100 36" preserveAspectRatio="none">'
+            f'<path d="M100 16 C70 20 35 20 0 10 L0 14 C35 27 70 31 100 32 Z" fill="{color}"/></svg>')
+
+
+def _o3d_num(v):
+    a, sg = abs(v), "-" if v < 0 else ""
+    for size, unit in ((1e7, "Cr"), (1e5, "L"), (1e3, "K")):
+        if a >= size:
+            return f"{sg}{a / size:.1f}{unit}"
+    return f"{sg}{a:.0f}"
+
+
+def _o3d_pillar(df, spot, tree=False):
+    """Beech mein strike ka pillar, baayen Call OI aur daayen Put OI ke 3D dibbe. (html, height) lautata hai."""
+    g = df.groupby(["type", "strike"])[["oi", "volume", "oi_change"]].sum().fillna(0)
     strikes = sorted(df.strike.unique())
-    n = len(strikes)
-    fig = go.Figure()
-    line = lambda x, y, z, color, width: fig.add_trace(go.Scatter3d(x=x, y=y, z=z, mode="lines", showlegend=False,
-                                                                    hoverinfo="skip", line=dict(color=color, width=width)))
-    line([0, 0], [0, 0], [-1.5, n - 0.5], "#92400e", 24)                                      # tana
-    t = np.linspace(0, 1, 12)
-    for side, sign, color, name in (("CE", -1, "#ef4444", "Call"), ("PE", 1, "#22c55e", "Put")):
-        oi = [float(g["oi"].get((side, k), 0) or 0) for k in strikes]
-        vol = [float(g["volume"].get((side, k), 0) or 0) for k in strikes]
-        top, vtop = max(oi) or 1.0, max(vol) or 1.0
-        tips = []
-        for i, v in enumerate(oi):
-            reach = 0.4 + 3.6 * v / top
-            yy = 0.55 * math.sin(i * 2.4)                                                     # daaliyan alag-alag disha mein
-            line(sign * reach * t, yy * t, i + 0.55 * t ** 2, "#facc15" if v == top else color, 9)
-            tips.append((sign * reach, yy, i + 0.55))
-        x, y, z = map(list, zip(*tips))
-        fig.add_trace(go.Scatter3d(
-            x=x, y=y, z=z, mode="markers", showlegend=False, hoverinfo="text",
-            marker=dict(size=[6 + 20 * v / vtop for v in vol], color=["#facc15" if v == top else color for v in oi]),
-            text=[f"{name} {k:g}<br>OI {a:,.2f}<br>Volume {b:,.2f}" for k, a, b in zip(strikes, oi, vol)]))
-        fig.add_trace(go.Scatter3d(
-            x=[a + sign * 0.55 for a in x], y=y, z=z, mode="text", showlegend=False, hoverinfo="skip",
-            text=[f"{v / top * 100:.0f}%" for v in oi], textfont=dict(size=11, color=color)))
-    fig.add_trace(go.Scatter3d(x=[0] * n, y=[-0.25] * n, z=list(range(n)), mode="text", showlegend=False,
-                               hoverinfo="skip", text=[f"<b>{k:g}</b>" for k in strikes], textfont=dict(size=11)))
-    if spot:
-        z = float(np.interp(spot, strikes, range(n)))
-        a = np.linspace(0, 2 * math.pi, 60)
-        line(0.75 * np.cos(a), 0.75 * np.sin(a), [z] * 60, "#38bdf8", 10)                     # spot ka chhalla
-        fig.add_trace(go.Scatter3d(x=[0], y=[0], z=[n + 0.3], mode="text", showlegend=False, hoverinfo="skip",
-                                   text=[f"<b>Spot {spot:,.0f}</b>"], textfont=dict(size=15, color="#38bdf8")))
-    fig.update_layout(template=template, height=640, margin=dict(l=0, r=0, t=0, b=0),
-                      scene=dict(xaxis=dict(visible=False), yaxis=dict(visible=False), zaxis=dict(visible=False),
-                                 aspectmode="manual", aspectratio=dict(x=1.8, y=0.7, z=1.9),
-                                 camera=dict(eye=dict(x=0.25, y=-2.5, z=0.25))))
-    return fig
+    data = {s: {k: (g.loc[(s, k)] if (s, k) in g.index else {"oi": 0, "volume": 0, "oi_change": 0}) for k in strikes}
+            for s in ("CE", "PE")}
+    peak = {s: {c: max(float(data[s][k][c]) for k in strikes) for c in ("oi", "volume")} for s in data}
+    wall = {s: max(strikes, key=lambda k: float(data[s][k]["oi"])) for s in data}
+    total = {s: sum(float(data[s][k]["oi"]) for k in strikes) for s in data}
+    atm = min(strikes, key=lambda k: abs(k - spot)) if spot else None
+
+    def cells(side, k):
+        r = data[side][k]
+        oi, chg = float(r["oi"]), float(r["oi_change"])
+        frac = oi / (peak[side]["oi"] or 1)
+        vol = float(r["volume"]) / (peak[side]["volume"] or 1)
+        gold = " max" if oi and k == wall[side] else ""
+        arrow = "▲" if chg > 0 else ("▼" if chg < 0 else "")
+        label = (f'<div class="pct" style="text-align:{"left" if side == "CE" else "right"}">{frac * 100:.0f}%'
+                 f'<small>{_o3d_num(oi)} {arrow}</small></div>')
+        if tree:                                                   # daali ki lambai = OI, phal ka aakaar = Volume
+            size = 9 + 17 * vol
+            reach = f"calc((100% - 30px) * {frac:.3f} + 18px)"
+            edge = "right" if side == "CE" else "left"
+            lane = (f'<div class="lane {side.lower()}"><div class="br" style="width:{reach}">{_o3d_branch(gold, side)}</div>'
+                    f'<div class="fruit{gold}" style="width:{size:.0f}px;height:{size:.0f}px;'
+                    f'{edge}:calc({reach} - {size / 2:.1f}px)"></div></div>')
+        else:
+            lane = (f'<div class="lane {side.lower()}"><div class="bar{gold}" style="width:{frac * 100:.1f}%"></div>'
+                    f'<div class="vol" style="width:{vol * 90:.1f}%"></div></div>')
+        return label, lane
+
+    def row(k):
+        (cl, cb), (pl, pb) = cells("CE", k), cells("PE", k)
+        info = " &nbsp;|&nbsp; ".join(
+            f"{name} {_o3d_num(float(data[s][k]['oi']))} (chg {_o3d_num(float(data[s][k]['oi_change']))}, "
+            f"vol {_o3d_num(float(data[s][k]['volume']))})" for s, name in (("CE", "C"), ("PE", "P")))
+        mark = ""
+        if tree:
+            res, sup = k == wall["CE"], k == wall["PE"]
+            mark = "both" if res and sup else ("res" if res else ("sup" if sup else ""))
+        return (f'<div class="row{" atm" if k == atm else ""}" data-i="{info}">'
+                f'{cl}{cb}<div class="k"><span class="{mark}">{k:g}</span></div>{pb}{pl}</div>')
+
+    rows, groups = [], 0
+    if tree:
+        def score(k):                                       # dono taraf mein se bada %
+            return max(round(float(data[s][k]["oi"]) / (peak[s]["oi"] or 1) * 100) for s in data)
+        top = list(dict.fromkeys([wall["CE"], wall["PE"]]))          # Resistance pehle, phir Support
+        rest = [k for k in strikes if k not in top]
+        for title, keys in (("RESISTANCE aur SUPPORT", top),
+                            ("75% se upar", sorted((k for k in rest if score(k) >= 75), key=score, reverse=True)),
+                            ("60% se 75%", sorted((k for k in rest if 60 <= score(k) < 75), key=score, reverse=True)),
+                            ("Baaki strike", [k for k in rest if score(k) < 60])):
+            if keys:
+                rows.append(f'<div class="grp">{title}</div>')
+                rows += [row(k) for k in keys]
+                groups += 1
+    else:
+        spot_done = not spot
+        spot_html = f'<div class="spot">Spot {spot:,.2f}</div>'
+        for k in strikes:
+            if not spot_done and k > spot:
+                rows.append(spot_html)
+                spot_done = True
+            rows.append(row(k))
+        if not spot_done:
+            rows.append(spot_html)
+
+    pcr = f'{total["PE"] / total["CE"]:.2f}' if total["CE"] else "-"
+    body = (
+        '<div class="card"><div class="chips">'
+        f'<div class="chip"><small>Call wall (Resistance)</small><b style="color:#fb7185">{wall["CE"]:g}</b></div>'
+        f'<div class="chip"><small>PCR</small><b>{pcr}</b></div>'
+        f'<div class="chip"><small>Put wall (Support)</small><b style="color:#34d399">{wall["PE"]:g}</b></div>'
+        '</div><div class="info" id="info">' + (f"Spot {spot:,.2f} · " if tree and spot else "") + 'Kisi strike ko chhuo, poori detail yahan dikhegi</div>'
+        + ('<div class="crown"></div>' if tree else "") +
+        '<div class="head"><span></span><span style="color:#fb7185;text-align:right;padding-right:8px">CALL OI</span>'
+        '<span></span><span style="color:#34d399;padding-left:8px">PUT OI</span><span></span></div>'
+        + "".join(rows) +
+        ('<div class="roots"></div>' if tree else "") +
+        '<div class="foot">Sona = sabse bada OI (100%) · ' + ("bada phal" if tree else "safed patti") + ' = Volume · ▲▼ = OI badha / ghata<br>'
+        'PCR aur Wall sirf dikh rahe strikes se</div></div>'
+        "<script>document.querySelectorAll('.row').forEach(function(r){r.onclick=function(){"
+        "document.querySelectorAll('.row.on').forEach(function(o){o.classList.remove('on')});r.classList.add('on');"
+        "document.getElementById('info').textContent=r.querySelector('.k').textContent.trim()+':  '+r.dataset.i.replace(/&nbsp;/g,' ');};});</script>")
+    height = 10 + 46 + 40 + 24 + (36 if tree else 32) * len(strikes) + (24 if spot and not tree else 0) + 28 * groups + 38 + 12 + 22 + (62 if tree else 0)
+    return _O3D_PILLAR_CSS + (_O3D_TREE_CSS if tree else "") + body, height
+
+
+# Rocket view: baayen Call, daayen Put. % badhe to 3D strike block upar (peeche lakeer), ghate to neeche.
+_O3D_BUBBLE_CSS = """<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,Roboto,Arial,sans-serif}
+.card{max-width:520px;margin:auto;padding:10px 8px;border-radius:18px;color:#e2e8f0;background:linear-gradient(160deg,#312e81,#4c1d95 35%,#831843 65%,#0c4a6e)}
+.head{display:grid;grid-template-columns:1fr 1fr;text-align:center;font-weight:700;font-size:13px;height:40px}
+.head small{display:block;font-size:11px;color:#fff;font-weight:700}
+.head>div{margin:0 3px;border-radius:10px;padding-top:3px;color:#fff;background:linear-gradient(90deg,#e11d48,#f97316)}
+.head>div+div{background:linear-gradient(90deg,#059669,#06b6d4)}
+.ev{margin-bottom:6px;border-radius:10px;padding:4px 8px;background:#0008;text-align:center;font-size:12px;line-height:19px}
+.ev>b{display:block;font-size:10px;line-height:14px;color:#fde047;letter-spacing:1px}
+.ev div{white-space:nowrap}.ev strong{color:#fde047}
+.t span{display:block}
+.t.sh{background:#dc2626;color:#fff;border-color:#fff}
+.spotbar{height:52px;margin-bottom:6px;border-radius:12px;text-align:center;color:#111;background:linear-gradient(90deg,#fde047,#fbbf24);
+  box-shadow:0 0 14px #facc1577;padding-top:4px}
+.spotbar b{display:block;font-size:25px;line-height:29px}
+.spotbar small{display:block;font-size:10px;font-weight:700;line-height:13px}
+.board{position:relative;height:640px;overflow:hidden;margin-top:6px;border-radius:12px;background:linear-gradient(
+  #facc1555 0,#f9731640 290px,#ec489940 290px,#a855f733 500px,#0ea5e933 500px,#22d3ee14)}
+.mid{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#94a3b8}
+.ln{position:absolute;left:0;right:0;border-top:2px dashed #ffffffaa;font-size:11px;font-weight:700;color:#111}
+.ln span{position:absolute;left:50%;transform:translate(-50%,-50%);background:#fde047;border-radius:99px;padding:1px 8px}
+.b{position:absolute;width:46px;height:34px;margin:-17px 0 0 -26px;z-index:2;
+  animation:move 1.4s cubic-bezier(.3,1.2,.5,1) both}
+.f{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(var(--m),var(--d))}
+.b:before{content:"";position:absolute;left:0;bottom:100%;width:100%;height:8px;background:var(--l);transform-origin:bottom;transform:skewX(-45deg)}
+.b:after{content:"";position:absolute;left:100%;top:0;width:8px;height:100%;background:var(--s);transform-origin:left;transform:skewY(-45deg)}
+.f b{font-size:14px;line-height:15px;color:#fff;text-shadow:0 1px 0 #0009,1px 2px 0 #0007,2px 3px 3px #0009}
+.f small{font-size:10px;line-height:11px;font-weight:700;color:#fff}
+.t{position:absolute;top:36px;left:-3px;width:56px;text-align:center;font-size:9px;line-height:13px;font-weight:700;white-space:nowrap;
+  color:#fde047;background:#000c;border:1px solid #facc1588;border-radius:5px}
+.tr{position:absolute;width:22px;margin-left:-14px;bottom:0;z-index:1;border-radius:11px 11px 0 0;animation:grow 1.4s cubic-bezier(.3,1.2,.5,1) both;
+  background:linear-gradient(var(--m),transparent)}
+.tr:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(transparent 0 8px,#ffffff55 8px 11px);
+  animation:flow .7s linear infinite;-webkit-mask:linear-gradient(#000,transparent);mask:linear-gradient(#000,transparent)}
+.ce{--l:#fda4af;--m:#f43f5e;--d:#be123c;--s:#881337}.pe{--l:#a7f3d0;--m:#10b981;--d:#047857;--s:#064e3b}
+.max{--l:#fef9c3;--m:#eab308;--d:#a16207;--s:#713f12}
+.b.max .f{box-shadow:0 0 16px 4px #facc1577}
+@keyframes move{from{top:var(--from)}}
+@keyframes grow{from{top:var(--from)}}
+@keyframes flow{from{transform:translateY(0)}to{transform:translateY(11px)}}
+.low{display:grid;grid-template-columns:1fr 1fr;border-top:2px solid #94a3b8;padding-top:6px}
+.low>div{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;align-content:flex-start;padding:0 3px}
+.low>div+div{border-left:2px solid #94a3b8}
+.c{font-size:11px;line-height:13px;text-align:center;width:48px;padding:3px 0;border-radius:8px;font-weight:700;color:#fff;background:linear-gradient(var(--m),var(--d));box-shadow:0 3px 0 var(--s)}
+.c small{display:block;font-size:9px;color:#ffffffdd}
+.cap{text-align:center;font-size:10px;color:#e2e8f0;margin:8px 0 4px}
+</style>"""
+
+
+# har strike ka apna rang: (chamak, asli, gehra, side)
+_O3D_RANG = [("#fbcfe8", "#ec4899", "#be185d", "#831843"), ("#bae6fd", "#0ea5e9", "#0369a1", "#0c4a6e"),
+             ("#fed7aa", "#f97316", "#c2410c", "#7c2d12"), ("#ddd6fe", "#8b5cf6", "#6d28d9", "#4c1d95"),
+             ("#d9f99d", "#65a30d", "#4d7c0f", "#365314"), ("#fecaca", "#ef4444", "#b91c1c", "#7f1d1d"),
+             ("#99f6e4", "#14b8a6", "#0f766e", "#134e4a"), ("#f5d0fe", "#d946ef", "#a21caf", "#701a75"),
+             ("#c7d2fe", "#6366f1", "#4338ca", "#312e81")]
+
+
+def _o3d_bubble(df, spot, prev, times=None, events=(), basis="oi", sup=None):
+    """(html, height, nayi_jagah) lautata hai. prev = pichhli baar har bubble ki (top, column)."""
+    g = df.groupby(["type", "strike"])[basis].sum()
+    res = df[df.type == "CE"].groupby("strike")[["oi", "volume"]].sum()
+    res_oi, res_vol = res["oi"].idxmax(), res["volume"].idxmax()
+    strikes = sorted(df.strike.unique())
+    y_of = lambda p: float(np.interp(p, [0, 60, 75, 100], [610, 500, 290, 40]))     # 60-100 ko zyada jagah
+    now, halves, lows, walls = {}, [], [], {}
+    rang = {k: "--l:%s;--m:%s;--d:%s;--s:%s;" % _O3D_RANG[i % len(_O3D_RANG)] for i, k in enumerate(strikes)}
+    for side, x0 in (("CE", 0), ("PE", 50)):
+        vals = {k: float(g.get((side, k), 0) or 0) for k in strikes}
+        peak = max(vals.values()) or 1.0
+        walls[side] = max(vals, key=vals.get)
+        pct = {k: round(v / peak * 100) for k, v in vals.items()}
+        placed, chips = [], []
+        for k in sorted(strikes, key=lambda k: -pct[k]):
+            key = f"{side}{k:g}"
+            old = prev.get(key)
+            if pct[k] < 60:
+                chips.append(k)
+                now[key] = (640, None)                        # neeche: dobara upar aaye to yahin se uthe
+                continue
+            y = y_of(pct[k])
+            last = old[1] if old and old[1] is not None else 1
+            order = sorted(range(3), key=lambda c: (c != last, abs(c - 1)))
+            gap = lambda c: min((abs(y - py) for py, pc in placed if pc == c), default=999)
+            col = next((c for c in order if gap(c) >= 74), None)
+            while col is None:                                # teeno jagah bhari: thoda neeche
+                y += 6
+                col = next((c for c in order if gap(c) >= 74), None)
+            placed.append((y, col))
+            now[key] = (y, col)
+            gold = " max" if k == walls[side] else ""
+            tint = "" if gold else rang[k]                      # sabse bada hamesha sona
+            x, start = x0 + (col * 2 + 1) * 50 / 6, (old[0] if old else 640)
+            stamp = ""
+            at = (times or {}).get(key)
+            if at:                                             # 75% hua ya SHIFT, aur kab
+                what, clock, epoch = at
+                stamp = (f'<div class="t{" sh" if what == "SHIFT" else ""}">{what}'
+                         f'<span data-since="{epoch:.0f}" data-c="{clock}">{clock}</span></div>')
+            halves.append(f'<div class="tr {side.lower()}{gold}" style="{tint}left:{x:.2f}%;top:{y:.0f}px;--from:{start:.0f}px"></div>'
+                          f'<div class="b {side.lower()}{gold}" style="{tint}left:{x:.2f}%;top:{y:.0f}px;--from:{start:.0f}px">'
+                          f'<div class="f"><b>{k:g}</b><small>{pct[k]}%</small></div>{stamp}</div>')
+        lows.append("<div>" + "".join(f'<div class="c" style="{rang[k]}">{k:g}<small>{pct[k]}%</small></div>' for k in sorted(chips)) + "</div>")
+    low_rows = max((sum(1 for k in strikes if now[f"{s}{k:g}"][1] is None) for s in ("CE", "PE")), default=0)
+    lines = "".join(f'<div class="ln" style="top:{y_of(v):.0f}px"><span>{v}%</span></div>' for v in (100, 75, 60))
+    below = max((k for k in strikes if k <= spot), default=None)
+    above = min((k for k in strikes if k > spot), default=None)
+    where = f"{below:g} aur {above:g} ke beech" if below is not None and above is not None else ""
+    body = ('<div class="card">'
+            f'<div class="spotbar"><b>{spot:,.2f}</b><small>MARKET PRICE · {where}</small></div>'
+            '<div class="ev"><b>SHIFT</b>' + ("".join(
+                f'<div>{c} · {"CALL" if sd == "CE" else "PUT"} {what}: {a:g} → <strong>{b:g}</strong></div>'
+                for c, sd, what, a, b in events) or "<div>Abhi tak koi shift nahi hua</div>") + '</div>'
+            '<div class="head">'
+            f'<div>CALL · Resistance<small>OI {res_oi:g} · Vol {res_vol:g}</small></div>'
+            f'<div>PUT · Support<small>{(sup if sup is not None else walls["PE"]):g}</small></div></div>'
+            f'<div class="board"><div class="mid"></div>{lines}{"".join(halves)}</div>'
+            f'<div class="cap">Peela dabba = kab 75% hua · Laal dabba = kab SHIFT hua</div>'
+            f'<div class="cap">60% se kam</div><div class="low">{lows[0]}{lows[1]}</div></div>'
+            "<script>function tick(){document.querySelectorAll('.t span').forEach(function(t){"
+            "var m=Math.max(0,Math.floor((Date.now()/1000-t.dataset.since)/60));"
+            "t.textContent=t.dataset.c+(m<60?' · '+m+'m':'');});}tick();setInterval(tick,15000);</script>")
+    height = 10 + 28 + 19 * max(1, len(events)) + 58 + 40 + 640 + 50 + 40 * math.ceil(low_rows / 2) + 40          # patle phone par 2 chip ek line mein
+    return _O3D_BUBBLE_CSS + body, height, now
+
+
+@st.cache_resource
+def _o3d_times():
+    return {}                                            # server chalne tak yaad rehta hai
+
+
+def _o3d_mark(ex, df):
+    """OI aur Volume dono par 75% ka time aur SHIFT likhta hai. (dabbe, events, support) lautata hai.
+    Niyam: PUT mein support se neeche ki taraf kuch bhi tabhi dikhta hai jab OI aur Volume DONO neeche jayein."""
+    store, t = _o3d_times(), ist_now()
+    clock, epoch = f"{t:%H:%M}", time.time()
+    base = (t.date(), inst_key, str(ex))
+    events = store.setdefault(base + ("events",), [])
+    strikes = sorted(df.strike.unique())
+    info = {}                                                  # (basis, side) -> (pct, 100% wala, 75% wala)
+    for basis in ("oi", "volume"):
+        g = df.groupby(["type", "strike"])[basis].sum()
+        for side in ("CE", "PE"):
+            vals = {k: float(g.get((side, k), 0) or 0) for k in strikes}
+            peak = max(vals.values(), default=0)
+            if not peak:
+                continue
+            pct = {k: round(v / peak * 100) for k, v in vals.items()}
+            wall = max(vals, key=vals.get)
+            second = max((k for k in vals if k != wall and pct[k] >= 75), key=vals.get, default=None)
+            info[basis, side] = (pct, wall, second)
+
+    sup = store.get(base + ("support",))                       # pakka support
+    if ("oi", "PE") in info:
+        o = info["oi", "PE"][1]
+        v = info.get(("volume", "PE"), info["oi", "PE"])[1]
+        if sup is None or o >= sup:
+            sup = o
+        elif v < sup:                                          # dono neeche gaye
+            sup = max(o, v)
+        store[base + ("support",)] = sup
+
+    out = {"oi": {}, "volume": {}}
+    for (basis, side), (pct, wall, second) in info.items():
+        other = info.get(("volume" if basis == "oi" else "oi", side))
+        below = lambda k: side == "PE" and sup is not None and k is not None and k < sup
+        for k in strikes:
+            rec = store.setdefault(base + (basis, side, k), {"low": False, "at": None})
+            if pct[k] < 75 or (below(k) and not (other and other[0][k] >= 75)):   # support ke neeche: dono 75 chahiye
+                rec["low"], rec["at"] = True, None
+            elif rec["at"] is None:
+                rec["at"] = (clock, epoch, rec["low"])
+            if rec["at"] and rec["at"][2] and k != wall:
+                out[basis][f"{side}{k:g}"] = ("75% HUA", rec["at"][0], rec["at"][1])
+        last = store.setdefault(base + ("kahan", basis, side), {"wall": wall, "second": second, "tag": {}})
+        naam = "OI" if basis == "oi" else "VOL"
+        ruko_wall = below(wall) and not (other and below(other[1]))
+        ruko_second = below(second) and not (other and below(other[2]))
+        if wall != last["wall"] and not ruko_wall:
+            events.append((clock, side, f"{naam} 100%", last["wall"], wall))
+            last["wall"], last["tag"]["wall"] = wall, (wall, clock, epoch)
+        elif wall == last["wall"] and second is not None and not ruko_second:
+            if last["second"] is not None and second != last["second"]:
+                events.append((clock, side, f"{naam} 75%", last["second"], second))
+                last["tag"]["second"] = (second, clock, epoch)
+        if second is not None and not ruko_second:
+            last["second"] = second
+        for name, now_k in (("wall", wall), ("second", second)):
+            tag = last["tag"].get(name)
+            if tag and tag[0] == now_k:
+                out[basis][f"{side}{now_k:g}"] = ("SHIFT", tag[1], tag[2])
+    return out, events[-6:][::-1], sup
+
+
+def _o3d_window(ex, n_st):
+    d, spot = fetch_option_chain(inst_key, ex)
+    if d is None or d.empty:
+        return None, 0
+    df = _o3d_long([(ex, d)])
+    strikes = sorted(df.strike.unique())
+    i0 = min(range(len(strikes)), key=lambda i: abs(strikes[i] - float(spot or strikes[0])))
+    return df[df.strike.isin(strikes[max(0, i0 - n_st): i0 + n_st + 1])], float(spot or 0)
+
+
+def _o3d_track():
+    """Popup band ho tab bhi (app khuli ho) sabse paas ki expiry ka 75% time likhta rahe."""
+    try:
+        df, _ = _o3d_window(expiry_options[0], st.session_state.get("o3d_nst", 10))
+        if df is not None:
+            _o3d_mark(expiry_options[0], df)
+    except Exception as _hx:
+        _dbg("o3d_track", _hx)
+
+
+def _o3d_bubble_live(ex, n_st):
+    df, spot = _o3d_window(ex, n_st)
+    if df is None:
+        st.warning("Data nahi mila.")
+        return
+    basis = "volume" if st.session_state.get("o3d_basis") == "Volume" else "oi"
+    stamps, events, sup = _o3d_mark(ex, df)
+    state = f"o3d_bubble_{inst_key}_{ex}_{basis}"
+    html, height, now = _o3d_bubble(df, spot, st.session_state.get(state, {}), stamps[basis], events, basis, sup)
+    st.session_state[state] = now
+    components.html(html, height=height)
 
 
 def _o3d_body():
@@ -8468,8 +8836,8 @@ def _o3d_body():
     max_e = min(5, len(expiry_options))
     c1, c2 = st.columns(2)
     n_exp = c1.slider("Expiry ki sankhya", 1, max_e, min(3, max_e), key="o3d_nexp") if max_e > 1 else 1
-    n_st = c2.slider("ATM ke dono taraf strikes", 5, 25, 12, key="o3d_nst")
-    style = st.radio("Style", ["Option Ped", "Chakravyuh", "Ranbhoomi", "Exploded Tower", "3D Bars (dibbe)", "Surface (satah)"], horizontal=True, key="o3d_style")
+    n_st = c2.slider("ATM ke dono taraf strikes", 5, 25, 10, key="o3d_nst")
+    style = st.radio("Style", ["Rocket 3D", "Option Ped", "3D Pillar", "Chakravyuh", "Ranbhoomi", "Exploded Tower", "3D Bars (dibbe)", "Surface (satah)"], horizontal=True, key="o3d_style")
     with st.spinner("3D ka data aa raha hai..."):
         frames, spot0 = [], 0
         for ex in expiry_options[:n_exp]:
@@ -8485,11 +8853,18 @@ def _o3d_body():
     keep = set(strikes[max(0, i0 - n_st): i0 + n_st + 1])
     df = _o3d_long(frames)
     df = df[df.strike.isin(keep)]
-    if style == "Option Ped":
+    if style == "Rocket 3D":
+        ex = st.selectbox("Expiry", [str(e) for e, _ in frames], key="o3d_bubble_ex")
+        ex = next(e for e, _ in frames if str(e) == ex)
+        st.radio("Block kis aadhar par", ["OI", "Volume"], horizontal=True, key="o3d_basis")
+        if hasattr(st, "fragment"):
+            st.fragment(run_every=3)(_o3d_bubble_live)(ex, n_st)     # har 3 second mein taaza
+        else:
+            _o3d_bubble_live(ex, n_st)
+    elif style in ("Option Ped", "3D Pillar"):
         ex = st.selectbox("Expiry", [str(e) for e, _ in frames], key="o3d_tree_ex")
-        fig = _o3d_tree(go, df[df.expiry == ex], float(spot0 or 0), template)
-        components.html(fig.to_html(full_html=False, include_plotlyjs="cdn", config=dict(displayModeBar=False)), height=660)
-        st.caption("Laal daali = Call OI, hari = Put OI, sona = sabse badi (100%). Phal bada = Volume zyada. Neela chhalla = Spot.")
+        html, height = _o3d_pillar(df[df.expiry == ex], float(spot0 or 0), tree=style == "Option Ped")
+        components.html(html, height=height)
     elif style == "Chakravyuh":
         ex = st.selectbox("Expiry", [str(e) for e, _ in frames], key="o3d_chakra_ex")
         fig = _o3d_chakra(go, df[df.expiry == ex], float(spot0 or 0), template)
@@ -8553,6 +8928,8 @@ if st.sidebar.button("🧊 3D Option Chain", key="o3d_open_btn", use_container_w
                 _o3d_panel()
     except Exception as _hx:
         _dbg("o3d_open", _hx)
+if hasattr(st, "fragment"):
+    st.fragment(run_every=10)(_o3d_track)()
 # ==================== 3D OPTION CHAIN khatam ====================
 
 
