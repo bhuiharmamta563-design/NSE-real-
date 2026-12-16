@@ -2184,7 +2184,7 @@ def pdf_cell(text, value, strike, col, side, itm_bg, call):
 
 
 def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT", shift=None, marks=None, vm_txt=None, compact=False,
-                     pdf=None, slim=False):
+                     pdf=None, slim=False, erev=None):
     marks = marks or {}
     if compact:                       # sirf OI / Volume / OI Chg: summary (zone, PCR) bhi band
         show_summary = False
@@ -2282,7 +2282,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             zone_td = f'<td style="background-color:{sbg}">{"".join(tags.get(fs(s), [])) or "-"}</td>'
 
         _p = r["Put OI"] / r["Call OI"] if r["Call OI"] else 0
-        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])))
+        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])) + ((erev or {}).get(float(s), "")))
         rows.append(
             f'<tr class="{"atm" if is_atm else ""}">'
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
@@ -4976,6 +4976,46 @@ def render_vix_range(spot):
     return vix_range_html(base, vix, name)
 
 
+def erev_map(df, spot, bias=0, minutes=5):
+    """{strike: html} -- har strike ke neeche E-Rev: Put side = K - x (support tuta to), Call side = K + x (resistance paar hua to).
+    x us strike ki taakat se badalta hai: s = Gamma x OI 40% + OI 30% + Volume 30% (0..1). x = sigma x (0.6 - 0.35 s):
+    taakatwar strike par x chhota (bhav wahin chipakta hai), kamzor par bada."""
+    out = {}
+    try:
+        d = df.reindex(columns=["Strike", "Call LTP", "Put LTP", "Call Gamma", "Put Gamma", "Call IV", "Put IV",
+                                "Call OI", "Put OI", "Call Vol", "Put Vol"]
+                       ).apply(pd.to_numeric, errors="coerce").dropna(subset=["Strike"]).fillna(0.0)
+        d = d.sort_values("Strike").drop_duplicates("Strike").reset_index(drop=True)
+        ivs = [iv_pct(v_) for v_ in pd.concat([d["Call IV"], d["Put IV"]])]
+        a_iv = float(np.median([v_ for v_ in ivs if v_ > 0] or [12.0]))
+        ok = np.abs(d["Strike"] - spot) <= 0.06 * spot
+        def nz(z):                                   # percentile (rank) -- ek bada wall baaki sab ko 0 na kar de
+            r_ = z.where(ok & (z > 0)).rank(pct=True)
+            return r_.fillna(0.0)
+        st_ = {}
+        for sd in ("Put", "Call"):
+            live = d[f"{sd} LTP"] > 0
+            g = (d[f"{sd} Gamma"].abs() * d[f"{sd} OI"]).where(live, 0.0)
+            st_[sd] = (0.4 * nz(g) + 0.3 * nz(d[f"{sd} OI"].where(live, 0.0)) + 0.3 * nz(d[f"{sd} Vol"].where(live, 0.0))).clip(0, 1)
+        for i in range(len(d)):
+            k = float(d.at[i, "Strike"])
+            parts = []
+            for sd, up in (("Put", False), ("Call", True)):
+                if d.at[i, f"{sd} LTP"] <= 0:
+                    continue
+                v = iv_pct(d.at[i, f"{sd} IV"]) or a_iv
+                sig = float(spot) * v / 100.0 * math.sqrt(minutes / 93750.0)
+                x = round(sig * (0.6 - 0.35 * float(st_[sd].iloc[i])), 1)
+                parts.append((f'<span style="color:#15803d">C↑{_pfmt(k + x)}</span>' if up else f'<span style="color:#b91c1c">P↓{_pfmt(k - x)}</span>')
+                             + f'<span style="opacity:.6;font-weight:600"> ({x:g})</span>')
+            if parts:
+                out[k] = ('<div style="font-size:9px;font-weight:700;background:#fff;color:#475569;border-radius:4px;padding:0 3px;'
+                          'margin:2px auto 0;width:max-content;line-height:1.25">' + " · ".join(parts[::-1] if False else parts) + '</div>')
+    except Exception as e_:
+        _dbg("erev_map", e_)
+    return out
+
+
 def render_table(df, spot, n, ana, show_summary, label, height):
     _vix_html = None
     try:
@@ -5009,8 +5049,14 @@ def render_table(df, spot, n, ana, show_summary, label, height):
             vm_txt = " · ".join(x for x in [vm_txt, _pl] if x)
     except Exception:
         pass
+    try:
+        _mn = st.sidebar.selectbox("E-Reversal x (minute)", [0.5, 1, 2, 5], index=3, key="erev_min")
+        _erv_ = erev_map(df, spot, ana.get("bias"), _mn)
+    except Exception as _e:
+        _dbg("erev_table", _e)
+        _erv_ = None
     _tbl = build_table_body(df, spot, n, ana, show_summary, label, current_shift(), _marks, vm_txt,
-                            pdf=st.session_state.get("pdf_sr") if pdf_sr_on else None, slim=True)
+                            pdf=st.session_state.get("pdf_sr") if pdf_sr_on else None, slim=True, erev=_erv_)
     st.session_state["oc_levels"] = {"inst": inst_name, "exp": expiry_date,
                                      "sup": float(_lv_out["demand"]) if _lv_out.get("demand") is not None else None,
                                      "res": float(_lv_out["supply"]) if _lv_out.get("supply") is not None else None}
