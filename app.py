@@ -8135,6 +8135,153 @@ with st.sidebar.expander("📲 Telegram alert"):
     else:
         st.caption("Secrets mein TELEGRAM_BOT_TOKEN aur TELEGRAM_CHAT_ID daalein.")
 
+# ==================== 🧊 3D OPTION CHAIN: alag button (baaki app ko chhua nahi gaya) ====================
+# Sirf nayi cheezein: neeche ke _o3d_* functions + sidebar ka ek button. Data wahi purane fetch_expiries / fetch_option_chain se aata hai.
+# Zaroorat: requirements.txt mein `plotly` jodein.
+_O3D_CUBE = dict(
+    x=[0, 0, 1, 1, 0, 0, 1, 1], y=[0, 1, 1, 0, 0, 1, 1, 0], z=[0, 0, 0, 0, 1, 1, 1, 1],
+    i=[7, 0, 0, 0, 4, 4, 2, 6, 4, 0, 3, 7], j=[3, 4, 1, 2, 5, 6, 5, 5, 0, 1, 6, 2],
+    k=[0, 7, 2, 3, 6, 7, 1, 2, 5, 5, 7, 6])
+
+
+def _o3d_long(frames):
+    rows = []
+    for ex, d in frames:
+        for _, r in d.iterrows():
+            for side, p in (("CE", "Call"), ("PE", "Put")):
+                rows.append({"expiry": str(ex), "strike": float(r["Strike"]), "type": side,
+                             "oi": float(r[f"{p} OI"]), "volume": float(r[f"{p} Vol"]),
+                             "oi_change": float(r[f"{p} OI Chg"]), "iv": float(r[f"{p} IV"])})
+    return pd.DataFrame(rows)
+
+
+def _o3d_bars(go, df, value, title, template):
+    """Asli 3D dibbe (Mesh3d, roshni ke saath): CE laal, PE hara."""
+    base = df.pivot_table(index="expiry", columns="strike", values=value, aggfunc="sum").sort_index()
+    strikes, exps = list(base.columns), [str(e) for e in base.index]
+    fig = go.Figure()
+    for side, color, off in (("CE", "#e5534b", -0.2), ("PE", "#2ea043", 0.2)):
+        pv = (df[df.type == side].pivot_table(index="expiry", columns="strike", values=value, aggfunc="sum")
+              .reindex(index=base.index, columns=base.columns).fillna(0))
+        X, Y, Z, I, J, K = [], [], [], [], [], []
+        for yi in range(pv.shape[0]):
+            for xi in range(pv.shape[1]):
+                h = float(pv.iat[yi, xi])
+                if h == 0 or h != h:
+                    continue
+                n = len(X)
+                X += [xi + off + (v - 0.5) * 0.36 for v in _O3D_CUBE["x"]]
+                Y += [yi + (v - 0.5) * 0.6 for v in _O3D_CUBE["y"]]
+                Z += [v * h for v in _O3D_CUBE["z"]]
+                I += [a + n for a in _O3D_CUBE["i"]]
+                J += [a + n for a in _O3D_CUBE["j"]]
+                K += [a + n for a in _O3D_CUBE["k"]]
+        fig.add_trace(go.Mesh3d(
+            x=X, y=Y, z=Z, i=I, j=J, k=K, color=color, opacity=1.0, flatshading=True,
+            name=side, showlegend=True,
+            lighting=dict(ambient=0.55, diffuse=0.9, specular=0.4, roughness=0.5),
+            lightposition=dict(x=100, y=200, z=300)))
+    step = max(1, len(strikes) // 8)
+    fig.update_layout(
+        template=template, title=title, height=520, margin=dict(l=0, r=0, t=40, b=0),
+        legend=dict(orientation="h", y=1.02),
+        scene=dict(
+            xaxis=dict(title="Strike", tickvals=list(range(0, len(strikes), step)),
+                       ticktext=[f"{strikes[i]:g}" for i in range(0, len(strikes), step)]),
+            yaxis=dict(title="Expiry", tickvals=list(range(len(exps))), ticktext=exps),
+            zaxis_title=value, aspectmode="manual", aspectratio=dict(x=2.2, y=1, z=0.8)))
+    return fig
+
+
+def _o3d_surface(go, df, value, title, colorscale, template, agg="mean"):
+    pv = df.pivot_table(index="expiry", columns="strike", values=value, aggfunc=agg).sort_index()
+    pv = pv.interpolate(axis=1, limit_direction="both")
+    fig = go.Figure(go.Surface(x=list(pv.columns), y=[str(e) for e in pv.index], z=pv.values,
+                               colorscale=colorscale, colorbar=dict(title=value)))
+    fig.update_layout(template=template, title=title, height=520, margin=dict(l=0, r=0, t=40, b=0),
+                      scene=dict(xaxis_title="Strike", yaxis_title="Expiry", zaxis_title=value))
+    return fig
+
+
+def _o3d_body():
+    try:
+        import plotly.graph_objects as go
+    except ImportError:
+        st.error("requirements.txt mein `plotly` jodein, phir app reboot karein.")
+        return
+    template = "plotly_dark" if st.session_state.get("theme_dark", True) else "plotly_white"
+    st.caption(f"{inst_name}: sabse paas ki expiry ka 3D. Ungli se ghumao, do ungli se zoom. "
+               "Chart ke upar camera button se image save hoti hai.")
+    max_e = min(5, len(expiry_options))
+    c1, c2 = st.columns(2)
+    n_exp = c1.slider("Expiry ki sankhya", 1, max_e, min(3, max_e), key="o3d_nexp") if max_e > 1 else 1
+    n_st = c2.slider("ATM ke dono taraf strikes", 5, 25, 12, key="o3d_nst")
+    style = st.radio("Style", ["3D Bars (dibbe)", "Surface (satah)"], horizontal=True, key="o3d_style")
+    with st.spinner("3D ka data aa raha hai..."):
+        frames, spot0 = [], 0
+        for ex in expiry_options[:n_exp]:
+            d, sp = fetch_option_chain(inst_key, ex)
+            if d is not None and not d.empty:
+                frames.append((ex, d))
+                spot0 = spot0 or sp
+    if not frames:
+        st.warning("3D ke liye data nahi mila. Market band ho sakta hai ya token check karein.")
+        return
+    strikes = sorted(float(x) for x in frames[0][1]["Strike"].dropna())
+    i0 = min(range(len(strikes)), key=lambda k: abs(strikes[k] - float(spot0 or strikes[0])))
+    keep = set(strikes[max(0, i0 - n_st): i0 + n_st + 1])
+    df = _o3d_long(frames)
+    df = df[df.strike.isin(keep)]
+    if style.startswith("3D Bars"):
+        names, cols = ["OI", "Volume", "OI Change", "IV"], ["oi", "volume", "oi_change", "iv"]
+        for tab, nm, col in zip(st.tabs(names), names, cols):
+            with tab:
+                st.plotly_chart(_o3d_bars(go, df, col, f"{nm} (CE laal / PE hara)", template),
+                                use_container_width=True, key=f"o3d_bar_{col}")
+    else:
+        if len(frames) < 2:
+            st.info("Surface ke liye kam se kam 2 expiry chahiye. Upar 'Expiry ki sankhya' badhao.")
+            return
+        names = ["IV", "CE OI", "PE OI", "Volume", "OI Change"]
+        tabs = st.tabs(names)
+        with tabs[0]:
+            st.plotly_chart(_o3d_surface(go, df, "iv", "IV Surface", "Viridis", template),
+                            use_container_width=True, key="o3d_s_iv")
+        with tabs[1]:
+            st.plotly_chart(_o3d_surface(go, df[df.type == "CE"], "oi", "CE OI", "Greens", template),
+                            use_container_width=True, key="o3d_s_ce")
+        with tabs[2]:
+            st.plotly_chart(_o3d_surface(go, df[df.type == "PE"], "oi", "PE OI", "Reds", template),
+                            use_container_width=True, key="o3d_s_pe")
+        with tabs[3]:
+            st.plotly_chart(_o3d_surface(go, df, "volume", "Volume", "Blues", template, "sum"),
+                            use_container_width=True, key="o3d_s_vol")
+        with tabs[4]:
+            st.plotly_chart(_o3d_surface(go, df, "oi_change", "OI Change", "RdYlGn", template, "sum"),
+                            use_container_width=True, key="o3d_s_chg")
+
+
+def _o3d_panel():
+    try:
+        _o3d_body()
+    except Exception as _hx:
+        _dbg("o3d", _hx)
+        st.error(f"3D mein dikkat: {str(_hx)[:200]}")
+
+
+_o3d_dlg = getattr(st, "dialog", None) or getattr(st, "experimental_dialog", None)
+if st.sidebar.button("🧊 3D Option Chain", key="o3d_open_btn", use_container_width=True):
+    try:
+        if _o3d_dlg:
+            _o3d_dlg("🧊 3D Option Chain", width="large")(_o3d_panel)()
+        else:                                           # purane Streamlit mein popup nahi hota
+            with st.expander("🧊 3D Option Chain", expanded=True):
+                _o3d_panel()
+    except Exception as _hx:
+        _dbg("o3d_open", _hx)
+# ==================== 3D OPTION CHAIN khatam ====================
+
+
 if auto_refresh and hasattr(st, "fragment"):
     st.fragment(run_every=float(refresh_secs))(render_page)()
 elif st.session_state.get("play_on") and hasattr(st, "fragment"):
