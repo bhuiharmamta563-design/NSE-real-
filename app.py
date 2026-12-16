@@ -8258,6 +8258,51 @@ def _o3d_pillars(go, df, spot, colors=None):
     return fig
 
 
+_O3D_GESTURE = r"""
+<style>body{margin:0;background:#0b1220}#wrap{position:relative}#pad{position:absolute;left:0;right:0;top:44px;bottom:48px;touch-action:none}
+#bar{position:absolute;left:0;right:0;bottom:4px;display:flex;gap:5px;justify-content:center}
+#bar button{background:#1e293b;color:#f1f5f9;border:1px solid #475569;border-radius:8px;padding:8px 12px;font:700 14px Arial}</style>
+<div id="pad"></div>
+<div id="bar"><button data-a="full">&#x26F6; Full</button><button data-a="in">+</button><button data-a="out">&minus;</button>
+<button data-a="up">&#9650;</button><button data-a="down">&#9660;</button><button data-a="reset">Reset</button></div></div>
+<script>(function(){
+var g=document.getElementById('o3d_fig'),pad=document.getElementById('pad'),wrap=document.getElementById('wrap');
+var home={r:1.82,az:0.09,el:0.49,cz:0},c=Object.assign({},home),pts={},wait=false;
+try{c=Object.assign(c,JSON.parse(sessionStorage.getItem('o3d_cam')||'{}'));}catch(e){}
+function draw(){ if(wait)return; wait=true; requestAnimationFrame(function(){ wait=false;
+  c.r=Math.min(5,Math.max(.5,c.r)); c.el=Math.min(1.55,Math.max(.02,c.el)); c.cz=Math.min(1,Math.max(-1,c.cz));
+  Plotly.relayout(g,{'scene.camera.eye':{x:c.r*Math.cos(c.el)*Math.sin(c.az),y:-c.r*Math.cos(c.el)*Math.cos(c.az),z:c.cz+c.r*Math.sin(c.el)},
+                     'scene.camera.center':{x:0,y:0,z:c.cz}});
+  try{sessionStorage.setItem('o3d_cam',JSON.stringify(c));}catch(e){} });}
+function two(){var k=Object.values(pts);return {d:Math.hypot(k[0][0]-k[1][0],k[0][1]-k[1][1]),y:(k[0][1]+k[1][1])/2};}
+pad.addEventListener('pointerdown',function(e){pad.setPointerCapture(e.pointerId);pts[e.pointerId]=[e.clientX,e.clientY];});
+pad.addEventListener('pointermove',function(e){
+  var o=pts[e.pointerId]; if(!o)return; var n=Object.keys(pts).length,a=n>1?two():null;
+  pts[e.pointerId]=[e.clientX,e.clientY];
+  if(n===1){c.az-=(e.clientX-o[0])*.008;c.el+=(e.clientY-o[1])*.008;}
+  else{var b=two(); if(b.d>0)c.r*=a.d/b.d; c.cz+=(b.y-a.y)*.004;}
+  draw();});
+function end(e){delete pts[e.pointerId];} pad.addEventListener('pointerup',end); pad.addEventListener('pointercancel',end);
+document.getElementById('bar').addEventListener('click',function(e){
+  var a=e.target.getAttribute('data-a'); if(!a)return;
+  if(a==='full'){ if(document.fullscreenElement){document.exitFullscreen();}
+    else if(wrap.requestFullscreen){wrap.requestFullscreen().catch(function(){alert('Is browser mein full screen nahi chalta. Chrome mein kholiye.');});}
+    else{alert('Is browser mein full screen nahi chalta.');} return; }
+  if(a==='in')c.r*=.85; if(a==='out')c.r*=1.18; if(a==='up')c.cz-=.15; if(a==='down')c.cz+=.15; if(a==='reset')c=Object.assign({},home);
+  draw();});
+document.addEventListener('fullscreenchange',function(){ var h=document.fullscreenElement?window.innerHeight:640;
+  wrap.style.height=h+'px'; Plotly.relayout(g,{height:h}); });
+draw();
+})();</script>"""
+
+
+def _o3d_show(fig):
+    fig.update_layout(updatemenus=[], margin=dict(l=0, r=0, t=0, b=40))
+    chart = fig.to_html(full_html=False, include_plotlyjs="cdn", div_id="o3d_fig",
+                        config=dict(displayModeBar=False, responsive=True))
+    components.html('<div id="wrap" style="background:#0b1220">' + chart + _O3D_GESTURE, height=645)
+
+
 def _o3d_side(raw, side, atm):
     head = ["Strike", "OI (L)", "OI Chg%", "Vol", "IV", "Delta", "Theta", "Bid / Ask", "LTP"]
     rows = ""
@@ -8304,7 +8349,7 @@ def _o3d_dashboard(go, raw, df, spot):
              box("ATM IV (CE / PE)", f"{iv_pct(a['Call IV']):.1f}% / {iv_pct(a['Put IV']):.1f}%"),
              box("Resistance (Call OI)", f"{res:,.0f}", "#22e584"), box("Support (Put OI)", f"{sup:,.0f}", "#1ea7ff")]
     st.markdown(f"<div style='display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px'>{''.join(cards)}</div>", unsafe_allow_html=True)
-    st.plotly_chart(_o3d_pillars(go, df, spot), use_container_width=True, key="o3d_pillars")
+    _o3d_show(_o3d_pillars(go, df, spot))
     st.caption(f"ATM {atm:,.0f} sona rang mein. Volume ke halke pillar alag scale par hain (asli number dabane par). "
                f"Total CE OI {ce / 1e5:.1f} L vs PE OI {pe / 1e5:.1f} L.")
     left, right = st.columns(2)
@@ -8355,7 +8400,8 @@ def _o3d_desk(go, df, spot):
         st.caption("5 minute candle. Laal box = Supply, hara box = Demand (swing se bane).")
     fig = _o3d_pillars(go, df, spot, {"ce": ("#115e59", "#5eead4"), "pe": ("#881337", "#fb7185")})
     st.markdown("**CALLS (hare) · PUTS (laal)**")
-    st.plotly_chart(fig, use_container_width=True, key="o3d_desk_bars")
+    fig.update_layout(height=640)
+    _o3d_show(fig)
 
 
 def _o3d_lite(ex, n_st):
@@ -8432,6 +8478,8 @@ div[role="dialog"] h1,div[role="dialog"] h2,div[role="dialog"] [data-testid="stW
 div[role="dialog"] [data-testid="stCaptionContainer"] *{color:#e2e8f0 !important;background-color:transparent !important;}
 div[role="dialog"] [role="radiogroup"]{gap:6px;flex-wrap:wrap;}
 div[role="dialog"] [role="radiogroup"] label{border:1px solid #334155;border-radius:999px;padding:4px 10px;margin:0;background:#111c2e;}
+[data-testid="stDialog"] [role="dialog"]{width:100vw !important;max-width:100vw !important;background:#0b1220 !important;}
+[data-testid="stDialog"] :is(h1,h2,label,label p,label span,[data-testid="stCaptionContainer"] p){color:#f1f5f9 !important;-webkit-text-fill-color:#f1f5f9 !important;opacity:1 !important;background:transparent !important;}
 </style>"""
 
 
@@ -8445,7 +8493,8 @@ def _o3d_body():
     c1, c2 = st.columns(2)
     ex = c1.selectbox("Expiry", expiry_options[:5], key="o3d_ex")
     n_st = c2.slider("ATM ke dono taraf strikes", 5, 25, 10, key="o3d_nst")
-    if st.toggle("⚡ Lite mode (halka, tez)", key="o3d_lite"):
+    if st.session_state.get("o3d_lite"):
+        st.caption("⚡ Lite mode chalu hai. Poora 3D dekhne ke liye sidebar mein ise band karein.")
         if hasattr(st, "fragment"):
             st.fragment(run_every=30)(_o3d_lite)(ex, n_st)
         else:
@@ -8454,7 +8503,7 @@ def _o3d_body():
     style = st.radio("3D chart", ["Dashboard", "Chart + 3D", "Surface Mesh", "Multi-Metric", "Curved Lines"], horizontal=True, key="o3d_style")
     label = "OI" if style in ("Dashboard", "Chart + 3D", "Multi-Metric") else st.selectbox("Metric", list(_O3D_METRIC), key="o3d_metric")
     if hasattr(st, "fragment"):
-        st.fragment(run_every=10)(_o3d_live)(ex, n_st, style, label)     # har 10 second mein taaza
+        st.fragment(run_every=None if st.session_state.get("o3d_pause") else 10)(_o3d_live)(ex, n_st, style, label)     # har 10 second mein taaza
     else:
         _o3d_live(ex, n_st, style, label)
 
@@ -8467,6 +8516,8 @@ def _o3d_panel():
         st.error(f"3D mein dikkat: {str(_hx)[:200]}")
 
 
+st.sidebar.checkbox("⚡ 3D Lite mode (halka, tez)", key="o3d_lite")
+st.sidebar.checkbox("⏸ 3D refresh roko (zoom / full screen)", key="o3d_pause")
 _o3d_dlg = getattr(st, "dialog", None) or getattr(st, "experimental_dialog", None)
 if st.sidebar.button("🧊 3D Option Chain", key="o3d_open_btn", use_container_width=True):
     try:
