@@ -2171,7 +2171,7 @@ def pdf_cell(text, value, strike, col, side, itm_bg, call):
     pct = min(value / col["max"] * 100, 100.0) if col["max"] > 0 else 0.0     # 100% se upar kabhi nahi
     pb = "pb q100" if pct >= 99.95 else "pb q75" if pct > 75 else "pb"        # 100% aur 75%+ ke alag gol badge
     if col["max"] > 0 and float(strike) == col["top"]:
-        bg, fg = {"Vol": ("#1d4ed8", "#ffffff"), "Put OI": ("#15803d", "#ffffff"), "Call OI": ("#f9a8d4", "#111111")}[side]
+        bg, fg = {"Vol": ("#93c5fd", "#111111"), "Put OI": ("#86efac", "#111111"), "Call OI": ("#f9a8d4", "#111111")}[side]
     elif col["yellow"] is not None and float(strike) == col["yellow"]:
         bg, fg = "#fde047", "#111111"
     else:
@@ -2268,6 +2268,9 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             pbg = "#d9f8e3" if s > spot else "#f3fdf6"
         is_atm = s == atm_strike
         mk = marks.get(fs(s))
+        _soft = {"#15803d": "#86efac", "#b91c1c": "#fca5a5"}     # Support / Resistance: halka rang, kaala text
+        if mk and mk.get("bg") in _soft:
+            mk = {**mk, "bg": _soft[mk["bg"]], "fg": "#111111", "numfg": "#111111"}
         strike_bg = mk["bg"] if (mk and mk.get("bg")) else "#c7d2fe"          # support/resistance strike ka rang, baaki ek hi color
         if mk and mk.get("dual"):
             bg_css = "background-image:linear-gradient(to bottom,#b91c1c 50%,#15803d 50%)"
