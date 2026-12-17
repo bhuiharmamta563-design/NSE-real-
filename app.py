@@ -2749,11 +2749,30 @@ TABLE_3D_CSS = """<style>
 </style>"""
 
 
+CTL_CSS = """<style>
+#oc .bar{flex-wrap:nowrap;align-items:flex-start;gap:6px;padding:4px 4px 6px 4px;}
+#oc #lft{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:6px;}
+#oc #wallbar{margin:0;}
+#oc #wallbar>span{white-space:normal !important;font-size:11.5px !important;padding:4px 7px !important;}
+#oc #wallbar>span b{font-size:13px !important;}
+#oc #ctl{flex:0 0 118px;display:grid;grid-template-columns:1fr 1fr;gap:8px 6px;}
+#oc #ctl button{width:100%;min-width:0;height:36px;margin:0;padding:0 2px;font-size:12px;white-space:nowrap;}
+#oc #shrow{display:flex;gap:6px;align-items:center;}
+#oc #shrow #shtime{flex:1 1 0;min-width:0;height:36px;margin:0;padding:2px 6px;box-sizing:border-box;}
+#oc #shrow button{flex:none;height:36px;margin:0;padding:0 12px;font-size:12px;white-space:nowrap;}
+/* Full Screen button ka lamba naam chhota dikhe */
+#oc #ctl #fsbtn{font-size:0;}
+#oc #ctl #fsbtn::after{content:"⛶ Full";font-size:12px;}
+#oc:fullscreen #ctl #fsbtn::after{content:"✖ Exit";}
+#oc:-webkit-full-screen #ctl #fsbtn::after{content:"✖ Exit";}
+</style>"""
+
+
 def table_shell_html():
     """Ye hissa kabhi badalta nahi, isliye refresh par iframe reload nahi hota (Full Screen bana rehta hai)."""
     return (
-        DARK_CSS + TABLE_CSS + (TABLE_3D_CSS if chain_3d_on else "")
-        + '<div id="oc" class="' + _wc() + '"><div class="bar"><div id="wallbar" title="सबसे बड़ी OI वॉल"></div><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo">🔀 Shifting</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div>'
+        DARK_CSS + TABLE_CSS + (TABLE_3D_CSS if chain_3d_on else "") + CTL_CSS
+        + '<div id="oc" class="' + _wc() + '"><div class="bar"><div id="lft"><div id="wallbar"></div><div id="shrow"><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo" title="Shifting">🔀 Shift</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button></div></div><div id="ctl"><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()" title="Full Screen">⛶ Full Screen</button></div></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
         + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + BLEED_JS
     )
@@ -4946,8 +4965,6 @@ def coa_panel(df, spot, lv, wkr=None):
                                                   min(pct(sup, "Put")) >= 75, min(pct(res, "Call")) >= 75)
     except Exception as _sx:
         _dbg("soc", _sx)
-    if erev:
-        st.session_state["coa_badge"] += erev_badge(erev)
     h.append(f"<div style='margin:6px 0'><span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:16px'>COA {PDF_NO[n]}: {nm}</span></div>")
     h.append(f"<div style='font-size:13px;margin-bottom:4px'>Support: <b>{fs(sup)}</b> ({sn[ss]}{'' if sk is None else f' → {fs(sk)} {sp:.0f}%'}) · Resistance: <b>{fs(res)}</b> ({sn[rs]}{'' if rk is None else f' → {fs(rk)} {rp:.0f}%'})</div>")
     h.append(f"<div style='font-size:14px;font-weight:700;margin:6px 0'>🎯 {COA_PLAN[n]}</div>")
