@@ -347,7 +347,7 @@ chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
 refresh_secs = 1
 if auto_refresh:
-    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.5, 0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=2)
+    refresh_secs = st.sidebar.selectbox("Refresh kitne second mein", [0.2, 0.3, 0.5, 0.8, 1, 2, 3, 4, 5, 10, 15, 30, 60], index=4)
 break_step = 3.0                             # break ke baad OI/Volume % itna badhe to bole
 
 
