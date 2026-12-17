@@ -2183,7 +2183,7 @@ def shift_step(s, side, k, y, p, now):
     old_k, old_y, done_now = s.get("k"), s.get("y"), False
     if old_k is None:
         if y is not None:
-            s["t"] = now
+            s["t"], s["tries"] = now, {y: 1}
             log(f"{name} {k:g}: {y:g} par 75%+ ({p:.0f}%), pehli baar dekha")
     elif k != old_k:
         if k == s.get("from"):
@@ -2198,8 +2198,10 @@ def shift_step(s, side, k, y, p, now):
         done_now = True
     if s.get("from") is None and old_k is not None:
         if y is not None and (y != old_y or k != old_k):
-            s["t"] = now
-            log(f"{y:g} par 75% paar ({p:.0f}%), {name} {k:g} par dabav")
+            s["t"], s["note"] = now, None                 # har baar 75% paar hone par ginti naye sire se
+            n = s.setdefault("tries", {})
+            n[y] = n.get(y, 0) + 1
+            log(f"{y:g} par 75% paar ({p:.0f}%), {name} {k:g} par dabav (baar {n[y]})")
         elif y is None and old_y is not None and k == old_k and not done_now:
             log(f"❌ Shift nahi hua: {old_y:g} 75% se neeche")
             s["note"] = (old_y, "❌", now)
@@ -2236,7 +2238,7 @@ def shift_badges(pdf):
             put(frm, f"⚠ {p:.0f}%", "#facc15", "#111")
         elif y is not None:
             arrow = "⬆" if y > k else "⬇"
-            put(k, f"{arrow}{p:.0f}%{'' if s.get('closed') else ' ' + str(int((s['seen'] - s['t']).total_seconds() // 60)) + 'm'}", color, "#fff")
+            put(k, f"{arrow}{p:.0f}%{'' if s.get('closed') else '<br>' + str(int((s['seen'] - s['t']).total_seconds() // 60)) + 'm (' + s['t'].strftime('%H:%M') + ')'}", color, "#fff")
             put(y, f"{arrow}{p:.0f}%", "#fff", color)
         note = s.get("note")
         if note and frm is None and (s["seen"] - note[2]).total_seconds() < 300:
