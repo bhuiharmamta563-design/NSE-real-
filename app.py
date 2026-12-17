@@ -2750,21 +2750,21 @@ TABLE_3D_CSS = """<style>
 
 
 CTL_CSS = """<style>
-#oc .bar{flex-wrap:nowrap;align-items:flex-start;gap:6px;padding:4px 4px 6px 4px;}
-#oc #lft{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:6px;}
-#oc #wallbar{margin:0;}
-#oc #wallbar>span{white-space:normal !important;font-size:11.5px !important;padding:4px 7px !important;}
+/* Header: upar COA + SOC poori chaudai mein, neeche saare button ek hi line mein */
+#oc .bar{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;padding:4px 4px 9px 4px;}
+#oc #wallbar{margin:0;display:flex;flex-direction:column;gap:5px;}
+#oc #wallbar>*{margin:0;}
+#oc #wallbar>span{display:block;text-align:center;white-space:normal !important;font-size:12px !important;padding:4px 7px !important;}
 #oc #wallbar>span b{font-size:13px !important;}
-#oc #ctl{flex:0 0 118px;display:grid;grid-template-columns:1fr 1fr;gap:8px 6px;}
-#oc #ctl button{width:100%;min-width:0;height:36px;margin:0;padding:0 2px;font-size:12px;white-space:nowrap;}
-#oc #shrow{display:flex;gap:6px;align-items:center;}
-#oc #shrow #shtime{flex:1 1 0;min-width:0;height:36px;margin:0;padding:2px 6px;box-sizing:border-box;}
-#oc #shrow button{flex:none;height:36px;margin:0;padding:0 12px;font-size:12px;white-space:nowrap;}
+#oc #tools{display:flex;gap:4px;align-items:center;}
+#oc #tools button{flex:1 1 0;min-width:0;height:34px;margin:0;padding:0 2px;font-size:12px;white-space:nowrap;}
+#oc #tools #shgo{flex:1.7 1 0;}
+#oc #tools #shtime{flex:2.2 1 0;min-width:0;height:34px;margin:0;padding:2px 4px;box-sizing:border-box;}
 /* Full Screen button ka lamba naam chhota dikhe */
-#oc #ctl #fsbtn{font-size:0;}
-#oc #ctl #fsbtn::after{content:"⛶ Full";font-size:12px;}
-#oc:fullscreen #ctl #fsbtn::after{content:"✖ Exit";}
-#oc:-webkit-full-screen #ctl #fsbtn::after{content:"✖ Exit";}
+#oc #tools #fsbtn{font-size:0;flex:1.5 1 0;}
+#oc #tools #fsbtn::after{content:"⛶ Full";font-size:12px;}
+#oc:fullscreen #tools #fsbtn::after{content:"✖ Exit";}
+#oc:-webkit-full-screen #tools #fsbtn::after{content:"✖ Exit";}
 </style>"""
 
 
@@ -2772,7 +2772,10 @@ def table_shell_html():
     """Ye hissa kabhi badalta nahi, isliye refresh par iframe reload nahi hota (Full Screen bana rehta hai)."""
     return (
         DARK_CSS + TABLE_CSS + (TABLE_3D_CSS if chain_3d_on else "") + CTL_CSS
-        + '<div id="oc" class="' + _wc() + '"><div class="bar"><div id="lft"><div id="wallbar"></div><div id="shrow"><input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo" title="Shifting">🔀 Shift</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button></div></div><div id="ctl"><button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button id="fsbtn" onclick="toggleFS()" title="Full Screen">⛶ Full Screen</button></div></div>'
+        + '<div id="oc" class="' + _wc() + '"><div class="bar"><div id="wallbar"></div><div id="tools">'
+        + '<input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo" title="Shifting">🔀 Shift</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button>'
+        + '<button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button>'
+        + '<button id="fsbtn" onclick="toggleFS()" title="Full Screen">⛶ Full Screen</button></div></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
         + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + BLEED_JS
     )
@@ -4811,9 +4814,8 @@ def soc_html(sup, res, ss, rs, sk, rk, sup_full, res_full):
     note = f"{rec['at']} से तुलना" if rec["at"] else "पिछला शिफ्ट रिकॉर्ड नहीं: सिर्फ़ अभी का WTT / WTB"
     return ("<div><details class='soc'>"
             f"<summary style='background:{col};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:13px;cursor:pointer'>{head} ▾</summary>"
-            "<div style='max-height:220px;overflow:auto;padding:5px 8px;font-size:11px;line-height:1.5'>" + SOC_GUIDE + "</div></details>"
-            f"<div style='font-size:11px;padding:2px 6px'>{side('S', rec['sup'], float(sup), ss, sk)} · {side('R', rec['res'], float(res), rs, rk)}<br>"
-            f"<span style='opacity:.7'>{note}</span></div></div>")
+            "<div style='max-height:220px;overflow:auto;padding:5px 8px;font-size:11px;line-height:1.5'>" + SOC_GUIDE + f"<br>{note}</div></details>"
+            f"<div style='font-size:11px;padding:2px 6px'>{side('S', rec['sup'], float(sup), ss, sk)} · {side('R', rec['res'], float(res), rs, rk)}</div></div>")
 
 
 def coa_panel(df, spot, lv, wkr=None):
