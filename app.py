@@ -2205,6 +2205,12 @@ def shift_step(s, side, k, y, p, now):
         elif y is None and old_y is not None and k == old_k and not done_now:
             log(f"❌ Shift nahi hua: {old_y:g} 75% se neeche")
             s["note"] = (old_y, "❌", now)
+    if y is None or y != old_y or k != old_k:                  # naya dabav: teer khali
+        s["dir"] = ""
+    elif p > s.get("p", p) + 0.05:
+        s["dir"] = "▲"
+    elif p < s.get("p", p) - 0.05:
+        s["dir"] = "▼"
     s.update({"k": k, "y": y, "p": p, "seen": now})
     return s
 
@@ -2227,6 +2233,7 @@ def shift_badges(pdf):
         if not s or st.session_state.get("_is_past"):
             continue
         k, y, p, frm = s["k"], s["y"], s["p"], s.get("from")
+        d_ = s.get("dir", "")
         letter, color = ("R", "#b91c1c") if col == 0 else ("S", "#15803d")
         story = "&#10;".join(s.get("log", [])).replace('"', "'")
         def put(strike, text, bg, fg):
@@ -2235,11 +2242,11 @@ def shift_badges(pdf):
                 f'border-radius:6px;padding:0 3px;white-space:nowrap;cursor:pointer">{letter} {text}</span>')
         if frm is not None:
             put(k, f"⚠ {s['t']:%H:%M}", "#facc15", "#111")
-            put(frm, f"⚠ {p:.0f}%", "#facc15", "#111")
+            put(frm, f"⚠ {p:.0f}%{d_}", "#facc15", "#111")
         elif y is not None:
             arrow = "⬆" if y > k else "⬇"
-            put(k, f"{arrow}{p:.0f}%{'' if s.get('closed') else '<br>' + str(int((s['seen'] - s['t']).total_seconds() // 60)) + 'm (' + s['t'].strftime('%H:%M') + ')'}", color, "#fff")
-            put(y, f"{arrow}{p:.0f}%", "#fff", color)
+            put(k, f"{arrow}{p:.0f}%{d_}{'' if s.get('closed') else '<br>' + str(int((s['seen'] - s['t']).total_seconds() // 60)) + 'm (' + s['t'].strftime('%H:%M') + ')'}", color, "#fff")
+            put(y, f"{arrow}{p:.0f}%{d_}", "#fff", color)
         note = s.get("note")
         if note and frm is None and (s["seen"] - note[2]).total_seconds() < 300:
             put(note[0], note[1], "#fff", color)
