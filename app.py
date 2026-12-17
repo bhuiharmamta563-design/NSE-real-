@@ -2590,6 +2590,7 @@ function endPtr(e){ delete pts[e.pointerId]; if (Object.keys(pts).length < 2) pi
 wrapEl.addEventListener('pointerup', endPtr); wrapEl.addEventListener('pointercancel', endPtr);
 function dist(k){ var a = pts[k[0]], b = pts[k[1]]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }
 window.addEventListener('resize', function(){ if (fitMode) applyZoom(); });
+document.addEventListener('toggle', function(e){ if (e.target.className === 'soc') { barMax = 0; applyZoom(); } }, true);
 function onTableFS(){ fitMode = !!(document.fullscreenElement || document.webkitFullscreenElement); setTimeout(applyZoom, 120); }
 document.addEventListener('fullscreenchange', onTableFS);
 document.addEventListener('webkitfullscreenchange', onTableFS);
@@ -2607,7 +2608,11 @@ function morphKids(a, b){
   for (i = y.length; i < x.length; i++) a.removeChild(x[i]);
 }
 window.__update = function(p){
-  if (p.wall !== undefined) { var wb = document.getElementById('wallbar'); if (wb) wb.innerHTML = p.wall; }
+  if (p.wall !== undefined) { var wb = document.getElementById('wallbar'); if (wb) {
+    var od = wb.querySelector('details.soc'), wasOpen = od && od.open;
+    wb.innerHTML = p.wall;
+    var nd = wb.querySelector('details.soc'); if (nd && wasOpen) nd.open = true;
+  } }
   if (p.v === lastV) return;
   var first = (lastV === null); lastV = p.v;
   if (first) wrapEl.innerHTML = p.html;
@@ -4720,6 +4725,78 @@ def coa_scenario_plans(df, spot, sup, res):
     return {"BUY": dict(buy_safe, alt=buy_risky), "SELL": dict(sell_safe, alt=sell_risky), "_scn": (n, nm, ncol)}
 
 
+# ---------------- SOC (Shift Of Chart): 1 / 2 / 3 ghanta (LTP Calculator Bullish / Bearish SOC study notes) ----------------
+@st.cache_resource(show_spinner=False)
+def soc_store():
+    """Din mein pehli baar dekhe gaye Support / Resistance (server ki memory; app restart par saaf)."""
+    return {}
+
+
+def soc_classify(sup, res, base_sup, base_res, ss, rs, sup_full, res_full):
+    """ss / rs: "S" Strong, "T" WTT (upar), "B" WTB (neeche). *_full: level par Volume aur OI dono 75%+.
+    Wapas (disha, ghanta): disha +1 Bullish, -1 Bearish, 0 SOC nahi; ghanta None = ulte sanket."""
+    lean = {"S": 0, "T": 1, "B": -1}
+    mv_s, mv_r = (sup > base_sup) - (sup < base_sup), (res > base_res) - (res < base_res)
+    sig = {v for v in (mv_s, mv_r, lean[ss], lean[rs]) if v}
+    if not sig:
+        return 0, 0
+    if len(sig) > 1:                     # ek taraf upar, doosri taraf neeche
+        return 0, None
+    d = sig.pop()
+    if mv_s == d and mv_r == d and sup_full and res_full:
+        return d, 3
+    main, other = (mv_s, mv_r == d or lean[rs] == d) if d > 0 else (mv_r, mv_s == d or lean[ss] == d)
+    return d, (2 if main == d and other else 1)
+
+
+SOC_GUIDE = (
+    "<b>Bullish SOC (तेज़ी)</b><br>"
+    "1 घंटा: कोई एक स्तर ऊपर शिफ्ट / WTT। हल्का दबाव।<br>"
+    "2 घंटा: सपोर्ट ऊपर शिफ्ट हो चुका और रेजिस्टेंस भी WTT।<br>"
+    "3 घंटा: दोनों ऊपर शिफ्ट, नए स्तर पर Volume और OI मज़बूत।<br>"
+    "<b>Bearish SOC (मंदी)</b><br>"
+    "1 घंटा: कोई एक स्तर नीचे शिफ्ट / WTB। हल्का दबाव।<br>"
+    "2 घंटा: रेजिस्टेंस नीचे शिफ्ट हो चुका और सपोर्ट भी WTB।<br>"
+    "3 घंटा: दोनों नीचे शिफ्ट, Volume और OI नीचे हावी।<br>"
+    "<b>ट्रेड से पहले</b><br>"
+    "☐ WTT / WTB SOC साफ़ बना है?<br>☐ 1, 2 या 3 घंटे में से कौन सा?<br>"
+    "☐ Volume और OI एक ही दिशा में?<br>☐ Stop-Loss और Risk-Reward तय?<br>"
+    "<i>केवल शैक्षिक उद्देश्य के लिए।</i>"
+)
+
+
+def soc_html(sup, res, ss, rs, sk, rk, sup_full, res_full):
+    now = ist_now()
+    past = bool(st.session_state.get("_is_past"))
+    live = not past and now.weekday() < 5 and "09:15" <= now.strftime("%H:%M") <= "15:30"
+    key = (inst_name, str(expiry_date), str(now.date()))
+    rec = None if past else soc_store().get(key)
+    if rec is None:
+        rec = {"sup": float(sup), "res": float(res), "at": now.strftime("%H:%M")}
+        if live:
+            soc_store()[key] = rec
+        else:
+            rec["at"] = None
+    d, hrs = soc_classify(float(sup), float(res), rec["sup"], rec["res"], ss, rs, sup_full, res_full)
+    if d:
+        head = f"SOC: {hrs} घंटा {'Bullish ⬆' if d > 0 else 'Bearish ⬇'}"
+        col = "#15803d" if d > 0 else "#b91c1c"
+    else:
+        head = "SOC: साफ़ नहीं (उलटे संकेत)" if hrs is None else "SOC: नहीं (दोनों स्तर स्थिर)"
+        col = "#475569"
+
+    def side(name, base, cur, state, other):
+        t = f"{name} " + (f"{fs(base)}→{fs(cur)}" if base != cur else f"{fs(cur)}")
+        return t + ("" if state == "S" or other is None else f" {'WTT' if state == 'T' else 'WTB'} {fs(other)}")
+
+    note = f"{rec['at']} से तुलना" if rec["at"] else "पिछला शिफ्ट रिकॉर्ड नहीं: सिर्फ़ अभी का WTT / WTB"
+    return ("<div><details class='soc'>"
+            f"<summary style='background:{col};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:13px;cursor:pointer'>{head} ▾</summary>"
+            "<div style='max-height:220px;overflow:auto;padding:5px 8px;font-size:11px;line-height:1.5'>" + SOC_GUIDE + "</div></details>"
+            f"<div style='font-size:11px;padding:2px 6px'>{side('S', rec['sup'], float(sup), ss, sk)} · {side('R', rec['res'], float(res), rs, rk)}<br>"
+            f"<span style='opacity:.7'>{note}</span></div></div>")
+
+
 def coa_panel(df, spot, lv, wkr=None):
     """Option chain ke abhi ke data se: support/resistance ki state, 9 scenarios mein se kaun sa, 4 magical lines, checklist, risk."""
     sup, res = lv.get("demand"), lv.get("supply")
@@ -4864,6 +4941,11 @@ def coa_panel(df, spot, lv, wkr=None):
     st.session_state["coa_badge"] = (f"<span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;"
                                      f"font-weight:800;font-size:13px;white-space:nowrap;display:inline-block'>COA {PDF_NO[n]}: {nm}"
                                      f" &nbsp;|&nbsp; S {_ar[ss]} &nbsp;R {_ar[rs]}</span>")
+    try:                                   # SOC box: COA badge ke theek neeche (Full Screen mein bhi)
+        st.session_state["coa_badge"] += soc_html(sup, res, ss, rs, sk, rk,
+                                                  min(pct(sup, "Put")) >= 75, min(pct(res, "Call")) >= 75)
+    except Exception as _sx:
+        _dbg("soc", _sx)
     if erev:
         st.session_state["coa_badge"] += erev_badge(erev)
     h.append(f"<div style='margin:6px 0'><span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:16px'>COA {PDF_NO[n]}: {nm}</span></div>")
