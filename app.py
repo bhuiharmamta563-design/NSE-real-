@@ -1620,20 +1620,6 @@ def strike_extra_tags(strikes, ana):
             continue
         seen.add((k, cls))
         out.setdefault(k, []).append(f'<div class="cz {cls}">⭐{word} {z["n"]}/5</div>')
-    dol = (ana or {}).get("dol") or {}
-    for q in (ana or {}).get("liq") or []:
-        k = float(q["strike"])
-        if k not in ks:
-            continue
-        bits = []
-        if q.get("tap"):
-            bits.append("Untapped" if q["tap"] == "Untapped" else "Tapped")
-        if q.get("depth") == "Thin":
-            bits.append("Thin")
-        if q.get("slip"):
-            bits.append("Slip")
-        isdol = any(v is not None and float(v["strike"]) == k for v in dol.values())
-        out.setdefault(k, []).append(f'<div class="cz l">{"🎯DOL " if isdol else "💧"}{q["score"]:.0f}%{(" · " + " · ".join(bits)) if bits else ""}</div>')
     for side, w in ((ana or {}).get("walls") or {}).items():
         if w["from"] is not None:
             out.setdefault(w["k"], []).append(f'<div class="cz w">{side[0]}-WALL {"▲" if w["k"] > w["from"] else "▼"}</div>')
@@ -2183,6 +2169,79 @@ def pdf_cell(text, value, strike, col, side, itm_bg, call):
     return f'<td style="background-color:{bg};color:{fg} !important"><div class="v">{text}</div><div class="{pb}">{pct_s(pct)}</div></td>'
 
 
+@st.cache_resource
+def shift_track_store():
+    return {}
+
+
+def shift_step(s, side, k, y, p, now):
+    """Shifting ki kahani: LTP Calculator wale level (k) aur 75%+ wale dusre strike (y) se."""
+    hm = now.strftime("%H:%M")
+    name = "Support" if side == "demand" else "Resistance"
+    def log(t):
+        s["log"] = (s.get("log", []) + [f"{hm}  {t}"])[-8:]
+    old_k, old_y, done_now = s.get("k"), s.get("y"), False
+    if old_k is None:
+        if y is not None:
+            s["t"] = now
+            log(f"{name} {k:g}: {y:g} par 75%+ ({p:.0f}%), pehli baar dekha")
+    elif k != old_k:
+        if k == s.get("from"):
+            log(f"❌ Shift nahi hua: {name} wapas {k:g}")
+            s.update({"from": None, "note": (old_k, "❌", now), "t": now})
+        else:
+            s.update({"from": old_k, "t": s.get("t") if old_y == k else now, "note": None})
+            log(f"{k:g} 100% hokar aage nikla ({old_k:g} se)")
+    if s.get("from") is not None and y != s["from"]:
+        log(f"✅ Shift poora: {s['from']:g} 75% se neeche, {name} ab {k:g}")
+        s.update({"from": None, "note": (k, "✅ " + hm, now), "t": now})
+        done_now = True
+    if s.get("from") is None and old_k is not None:
+        if y is not None and (y != old_y or k != old_k):
+            s["t"] = now
+            log(f"{y:g} par 75% paar ({p:.0f}%), {name} {k:g} par dabav")
+        elif y is None and old_y is not None and k == old_k and not done_now:
+            log(f"❌ Shift nahi hua: {old_y:g} 75% se neeche")
+            s["note"] = (old_y, "❌", now)
+    s.update({"k": k, "y": y, "p": p, "seen": now})
+    return s
+
+
+def shift_badges(pdf):
+    """Strike -> badge HTML. Bayan = R (Call), dayan = S (Put)."""
+    now = ist_now()
+    live = not st.session_state.get("_is_past") and now.weekday() < 5 and "09:15" <= now.strftime("%H:%M") <= "15:30"
+    cells = {}
+    for side, col in (("supply", 0), ("demand", 1)):
+        r = (pdf or {}).get(side)
+        key = (inst_name, str(expiry_date), str(now.date()), side)
+        s = shift_track_store().get(key, {})
+        if live and r:
+            s = shift_step(s, side, float(r["k"]), None if r["y"] is None else float(r["y"]), float(r["ypct"]), now)
+            shift_track_store()[key] = s
+        if not s or st.session_state.get("_is_past"):
+            continue
+        k, y, p, frm = s["k"], s["y"], s["p"], s.get("from")
+        letter, color = ("R", "#b91c1c") if col == 0 else ("S", "#15803d")
+        story = "&#10;".join(s.get("log", [])).replace('"', "'")
+        def put(strike, text, bg, fg):
+            cells.setdefault(strike, ["", ""])[col] = (
+                f'<span data-story="{story}" style="background:{bg};color:{fg};border:1.5px solid {color if bg == "#fff" else bg};'
+                f'border-radius:6px;padding:0 3px;white-space:nowrap;cursor:pointer">{letter} {text}</span>')
+        if frm is not None:
+            put(k, f"⚠ {s['t']:%H:%M}", "#facc15", "#111")
+            put(frm, f"⚠ {p:.0f}%", "#facc15", "#111")
+        elif y is not None:
+            arrow = "⬆" if y > k else "⬇"
+            put(k, f"{arrow}{p:.0f}% {int((s['seen'] - s['t']).total_seconds() // 60)}m", color, "#fff")
+            put(y, f"{arrow}{p:.0f}%", "#fff", color)
+        note = s.get("note")
+        if note and frm is None and (s["seen"] - note[2]).total_seconds() < 300:
+            put(note[0], note[1], "#fff", color)
+    return {k: ('<div style="display:flex;justify-content:space-between;gap:2px;font-size:10px;font-weight:800;margin-top:2px">'
+                f'<span>{v[0]}</span><span>{v[1]}</span></div>') for k, v in cells.items()}
+
+
 def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT", shift=None, marks=None, vm_txt=None, compact=False,
                      pdf=None, slim=False, erev=None):
     marks = marks or {}
@@ -2242,6 +2301,11 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
     ITM, NORM = "#fff7cc", "#ffffff"
     ncols = 7 if compact else ((6 if show_summary else 5) if slim else (12 if show_summary else 11))
     rows, spot_done = [], False
+    try:
+        _shb = shift_badges(pdf)
+    except Exception as e_:
+        _dbg("shift_badges", e_)
+        _shb = {}
     pcr_tags = []
     _ps = build_table_body.__dict__.get("_prev_spot")            # pichhle refresh ke bhav se tulna: upar 🐂, neeche 🐻, barabar 😐
     _toon = "😐" if _ps is None or float(spot) == _ps else ("🐂" if float(spot) > _ps else "🐻")
@@ -2285,7 +2349,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             zone_td = f'<td style="background-color:{sbg}">{"".join(tags.get(fs(s), [])) or "-"}</td>'
 
         _p = r["Put OI"] / r["Call OI"] if r["Call OI"] else 0
-        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])) + ((erev or {}).get(float(s), "")))
+        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])) + ((erev or {}).get(float(s), "")) + _shb.get(float(s), ""))
         rows.append(
             f'<tr class="{"atm" if is_atm else ""}">'
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
@@ -2927,6 +2991,16 @@ def level_lines(ana, spot):
 FS_JS = """
 <script>
   var oc = document.getElementById('oc'), btn = document.getElementById('fsbtn');
+  document.addEventListener('click', function(e){          // Shifting badge dabane par poori kahani
+    var b = e.target.closest ? e.target.closest('[data-story]') : null;
+    var pop = document.getElementById('shstory');
+    if (pop) pop.remove();
+    if (!b) return;
+    pop = document.createElement('div'); pop.id = 'shstory';
+    pop.textContent = '✖  (band karne ke liye kahin bhi dabayein)\\n\\n' + b.getAttribute('data-story');
+    pop.style.cssText = 'position:fixed;left:5%;right:5%;top:25%;z-index:99999;background:#fff;color:#111;border:2px solid #1e293b;border-radius:14px;padding:12px;font:700 13px sans-serif;white-space:pre-wrap;box-shadow:0 8px 30px rgba(0,0,0,.35)';
+    oc.appendChild(pop);
+  });
   function isFS(){ return document.fullscreenElement || document.webkitFullscreenElement; }
   function toggleFS(){
     try {
@@ -5009,9 +5083,6 @@ def erev_map(df, spot, bias=0, minutes=5):
                 x = round(sig * (0.6 - 0.35 * float(st_[sd].iloc[i])), 1)
                 parts.append((f'<span style="color:#15803d">C↑{_pfmt(k + x)}</span>' if up else f'<span style="color:#b91c1c">P↓{_pfmt(k - x)}</span>')
                              + f'<span style="opacity:.6;font-weight:600"> ({x:g})</span>')
-            if parts:
-                out[k] = ('<div style="font-size:9px;font-weight:700;background:#fff;color:#475569;border-radius:4px;padding:0 3px;'
-                          'margin:2px auto 0;width:max-content;line-height:1.25">' + " · ".join(parts[::-1] if False else parts) + '</div>')
     except Exception as e_:
         _dbg("erev_map", e_)
     return out
