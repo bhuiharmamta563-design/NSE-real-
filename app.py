@@ -2219,6 +2219,9 @@ def shift_badges(pdf):
         if live and r:
             s = shift_step(s, side, float(r["k"]), None if r["y"] is None else float(r["y"]), float(r["ypct"]), now)
             shift_track_store()[key] = s
+        if not s and r and not st.session_state.get("_is_past"):     # bazaar band: sirf abhi ki sthiti (save nahi)
+            s = shift_step({}, side, float(r["k"]), None if r["y"] is None else float(r["y"]), float(r["ypct"]), now)
+            s["log"], s["closed"] = ["Bazaar band: sirf aakhri sthiti, samay ki ginti khule bazaar mein"], True
         if not s or st.session_state.get("_is_past"):
             continue
         k, y, p, frm = s["k"], s["y"], s["p"], s.get("from")
@@ -2233,7 +2236,7 @@ def shift_badges(pdf):
             put(frm, f"⚠ {p:.0f}%", "#facc15", "#111")
         elif y is not None:
             arrow = "⬆" if y > k else "⬇"
-            put(k, f"{arrow}{p:.0f}% {int((s['seen'] - s['t']).total_seconds() // 60)}m", color, "#fff")
+            put(k, f"{arrow}{p:.0f}%{'' if s.get('closed') else ' ' + str(int((s['seen'] - s['t']).total_seconds() // 60)) + 'm'}", color, "#fff")
             put(y, f"{arrow}{p:.0f}%", "#fff", color)
         note = s.get("note")
         if note and frm is None and (s["seen"] - note[2]).total_seconds() < 300:
