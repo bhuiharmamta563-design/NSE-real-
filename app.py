@@ -335,7 +335,7 @@ show_oi_zones = st.sidebar.checkbox("📈 OI zones chart par dikhao", value=True
 show_vi = st.sidebar.checkbox("🎯 Volume + IV Level (chart par)", value=True)
 vi_mode = st.sidebar.radio("Level ki doori", ["Fixed (20-40 / 60-80)", "IV ke hisaab se"], index=0)
 chart_gap_pct = st.sidebar.slider("📐 Chart ke upar/niche khali jagah (%)", 0, 30, 10, step=5,
-                                  help="Zone charts (MILA ZONE, COMBO, MEGA, PROB, GEX...) mein candle ke upar-niche kitni khali jagah rahe. Kam = candle bade dikhengi. Badalne par chart ka zoom reset hota hai.")
+                                  help="Zone charts (VEER ZONE, COMBO, MEGA, PROB, GEX...) mein candle ke upar-niche kitni khali jagah rahe. Kam = candle bade dikhengi. Badalne par chart ka zoom reset hota hai.")
 CHART_GAP = chart_gap_pct / 100.0
 fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minute)", value=False)
 pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
@@ -6790,7 +6790,7 @@ def adv_greeks(df, spot, step):
 
 
 def adv_chart_zones(df, spot, step, hist30):
-    """🧩 MILA ZONE: saare tarikon ko milakar chart ke liye zyada se zyada 2 Supply aur 2 Demand zone.
+    """🧩 VEER ZONE: saare tarikon ko milakar chart ke liye zyada se zyada 2 Supply aur 2 Demand zone.
     Ek jaise tarikon (jaise chaaron Greek) ka ek hi vote ginte hain."""
     ds, gr, lv = adv_demand_supply(df, spot, step), adv_greeks(df, spot, step), adv_methods(df, spot, step, hist30)
     zones = []
@@ -6818,6 +6818,23 @@ def adv_chart_zones(df, spot, step, hist30):
     return zones
 
 
+
+
+def veer_lines(df, spot):
+    """Veer Level (chart par): POC (top volume) + PCR + Gamma x Volume, 3 mein se kam se kam 2."""
+    tv = df["Call Vol"] + df["Put Vol"]
+    gv = df["Call Gamma"] * df["Call Vol"] + df["Put Gamma"] * df["Put Vol"] if {"Call Gamma", "Put Gamma"} <= set(df.columns) else tv * 0
+    poc = set(df.loc[tv[tv > 0].nlargest(2).index, "Strike"])
+    top = set(df.loc[gv[gv > 0].nlargest(3).index, "Strike"])
+    out = []
+    for k, coi, poi in zip(df["Strike"], df["Call OI"], df["Put OI"]):
+        sup = k < spot
+        pcr = poi / coi if coi > 0 else 0
+        n = (k in poc) + (k in top) + ((pcr >= 1.5) if sup else (0 < pcr <= 0.67))
+        if n >= 2:
+            out.append({"lab": f'{"Very STR" if n == 3 else "STR"} {"S" if sup else "R"}', "val": float(k),
+                        "color": "#15803d" if sup else "#b91c1c", "dash": "" if n == 3 else "8 4"})
+    return out
 
 
 def render_charts(df, spot, ana, n_strikes, height=1250):
@@ -6884,6 +6901,9 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
         vol_sets[str(t_)] = vi_only(price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|v", False, True, False, br, False),
                                     sd_levels(_sd_df, spot, vi_mode.startswith("IV")))
     oi_data = oi_chart_data(df, spot, min(n_strikes, 15), ana, inst_name, show_vol_zones, show_oi_zones)
+    veer = veer_lines(df, spot)
+    for d_ in list(price_sets.values()) + [oi_data]:
+        d_["lines"] = d_["lines"] + veer
     months_s, sw_on, bos_on = render_structure_controls()
     sp_, sv_ = structure_chart_sets_cached(inst_key, months_s, sw_on, bos_on)
     price_sets.update(sp_)
@@ -6965,14 +6985,14 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                     _pb = method_chart_data(_liq, _pz, _ptitle + f" · {_day:%d %b}", "pb")
             except Exception as _e2:
                 st.caption(f"PROB view nahi bana: {_e2}")
-            try:                                          # 🧩 MILA ZONE: saare tarike ek chart par
+            try:                                          # 🧩 VEER ZONE: saare tarike ek chart par
                 _stp = float(df["Strike"].astype(float).sort_values().diff().dropna().min() or 50.0)
                 _h30 = fetch_hist_range(inst_key, "30minute", today_ist() - timedelta(days=12), today_ist())
                 _azz = adv_chart_zones(df, float(spot), _stp, _h30)
                 if _azz:
-                    _az = method_chart_data(_liq, _azz, f"🧩 MILA ZONE · 5 mein se kitne mile · {_day:%d %b}", "az")
+                    _az = method_chart_data(_liq, _azz, f"🧩 VEER ZONE · 5 mein se kitne mile · {_day:%d %b}", "az")
             except Exception as _eaz:
-                st.caption(f"Mila zone nahi bana: {_eaz}")
+                st.caption(f"Veer zone nahi bana: {_eaz}")
             try:                                          # ⚡ GEX: dealer gamma map
                 _gxz, _gxt, _gxi = gex_map(df, float(spot), expiry_date)
                 _gx_info = _gxi
