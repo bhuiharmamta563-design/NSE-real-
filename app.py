@@ -2610,7 +2610,10 @@ function morphKids(a, b){
 window.__update = function(p){
   if (p.wall !== undefined) { var wb = document.getElementById('wallbar'); if (wb) {
     var od = wb.querySelector('details.soc'), wasOpen = od && od.open;
-    wb.innerHTML = p.wall;
+    var tmp = document.createElement('div'); tmp.innerHTML = p.wall || '';
+    var out = '';
+    for (var ci = 0; ci < tmp.children.length; ci++) out += '<div class="wbox">' + tmp.children[ci].outerHTML + '</div>';
+    wb.innerHTML = out;
     var nd = wb.querySelector('details.soc'); if (nd && wasOpen) nd.open = true;
   } }
   if (p.v === lastV) return;
@@ -2754,24 +2757,24 @@ CTL_CSS = """<style>
 #oc .bar{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;padding:4px 4px 9px 4px;}
 #oc #wallbar{margin:0;display:flex;flex-direction:column;gap:5px;}
 #oc #wallbar>*{margin:0;}
-#oc #wallbar .coab{white-space:normal !important;font-size:19px !important;padding:8px 10px !important;}
-#oc #wallbar .coab b{font-size:21px !important;}
-#oc #wallbar .socs{font-size:18px !important;padding:7px 10px !important;}
-#oc #wallbar .socl{font-size:16px !important;padding:3px 6px !important;}
-#oc:fullscreen #wallbar .coab, #oc:-webkit-full-screen #wallbar .coab{font-size:12px !important;padding:4px 7px !important;}
-#oc:fullscreen #wallbar .coab b, #oc:-webkit-full-screen #wallbar .coab b{font-size:13px !important;}
-#oc:fullscreen #wallbar .socs, #oc:-webkit-full-screen #wallbar .socs{font-size:13px !important;padding:4px 10px !important;}
-#oc:fullscreen #wallbar .socl, #oc:-webkit-full-screen #wallbar .socl{font-size:11px !important;padding:2px 6px !important;}
+#oc #wallbar>span{display:block;text-align:center;white-space:normal !important;font-size:12px !important;padding:4px 7px !important;}
+#oc #wallbar>span b{font-size:13px !important;}
+/* COA ka alag box, SOC (S/R line ke saath) ka alag box */
+#oc #wallbar .wbox{display:flex;flex-direction:column;gap:5px;width:100%;box-sizing:border-box;padding:6px 6px 8px 6px;overflow:visible;
+  background:#fff;border:1.5px solid #cbd5e1;border-radius:12px;box-shadow:0 2px 6px rgba(0,0,0,.18);}
+.dk #oc #wallbar .wbox{background:#161b26;border-color:#2a3342;}
+#oc #wallbar .wbox>span{display:block;box-sizing:border-box;max-width:100%;text-align:center;white-space:normal !important;font-size:12px !important;padding:4px 7px !important;}
+#oc #wallbar .wbox>span b{font-size:13px !important;}
+#oc #wallbar .wbox>div{box-sizing:border-box;max-width:100%;}
+#oc #wallbar .wbox details.soc>summary{box-sizing:border-box;max-width:100%;}
+#oc #wallbar .wbox>div>div{white-space:normal;word-break:break-word;line-height:1.4;padding:3px 6px 2px 6px;}
 #oc #tools{display:flex;gap:4px;align-items:center;}
-#oc #tools button{flex:1 1 0;min-width:0;height:44px;margin:0;padding:0 2px;font-size:16px;white-space:nowrap;}
+#oc #tools button{flex:1 1 0;min-width:0;height:34px;margin:0;padding:0 2px;font-size:12px;white-space:nowrap;}
 #oc #tools #shgo{flex:1.7 1 0;}
-#oc #tools #shtime{flex:2.2 1 0;min-width:0;height:44px;font-size:16px;margin:0;padding:2px 4px;box-sizing:border-box;}
-#oc:fullscreen #tools button, #oc:-webkit-full-screen #tools button{height:34px;font-size:12px;}
-#oc:fullscreen #tools #shtime, #oc:-webkit-full-screen #tools #shtime{height:34px;font-size:13px;}
+#oc #tools #shtime{flex:2.2 1 0;min-width:0;height:34px;margin:0;padding:2px 4px;box-sizing:border-box;}
 /* Full Screen button ka lamba naam chhota dikhe */
 #oc #tools #fsbtn{font-size:0;flex:1.5 1 0;}
-#oc #tools #fsbtn::after{content:"⛶ Full";font-size:16px;}
-#oc:fullscreen #tools #fsbtn::after, #oc:-webkit-full-screen #tools #fsbtn::after{font-size:12px;}
+#oc #tools #fsbtn::after{content:"⛶ Full";font-size:12px;}
 #oc:fullscreen #tools #fsbtn::after{content:"✖ Exit";}
 #oc:-webkit-full-screen #tools #fsbtn::after{content:"✖ Exit";}
 </style>"""
@@ -4822,9 +4825,9 @@ def soc_html(sup, res, ss, rs, sk, rk, sup_full, res_full):
 
     note = f"{rec['at']} से तुलना" if rec["at"] else "पिछला शिफ्ट रिकॉर्ड नहीं: सिर्फ़ अभी का WTT / WTB"
     return ("<div><details class='soc'>"
-            f"<summary class='socs' style='background:{col};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:13px;cursor:pointer'>{head} ▾</summary>"
+            f"<summary style='background:{col};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:13px;cursor:pointer'>{head} ▾</summary>"
             "<div style='max-height:220px;overflow:auto;padding:5px 8px;font-size:11px;line-height:1.5'>" + SOC_GUIDE + f"<br>{note}</div></details>"
-            f"<div class='socl' style='font-size:11px;padding:2px 6px'>{side('S', rec['sup'], float(sup), ss, sk)} · {side('R', rec['res'], float(res), rs, rk)}</div></div>")
+            f"<div style='font-size:11px;padding:2px 6px'>{side('S', rec['sup'], float(sup), ss, sk)} · {side('R', rec['res'], float(res), rs, rk)}</div></div>")
 
 
 def coa_panel(df, spot, lv, wkr=None):
@@ -4968,17 +4971,14 @@ def coa_panel(df, spot, lv, wkr=None):
     h.append(f"<div style='font-size:12px;color:{sub};font-weight:700'>COA 1.0 · LTP Calculator</div>")
     # badge mein teer: WTT = ⬆, WTB = ⬇, Strong = "Strong"
     _ar = {"S": "Strong", "T": "<b style='color:#fde047;font-size:18px'>⬆</b>", "B": "<b style='color:#fde047;font-size:18px'>⬇</b>"}
-    st.session_state["coa_badge"] = (f"<span class='coab' style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;"
-                                     f"font-weight:800;font-size:13px;white-space:nowrap;display:block;text-align:center'>COA {PDF_NO[n]}: {nm}"
+    st.session_state["coa_badge"] = (f"<span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;"
+                                     f"font-weight:800;font-size:13px;white-space:nowrap;display:inline-block'>COA {PDF_NO[n]}: {nm}"
                                      f" &nbsp;|&nbsp; S {_ar[ss]} &nbsp;R {_ar[rs]}</span>")
     try:                                   # SOC box: COA badge ke theek neeche (Full Screen mein bhi)
         st.session_state["coa_badge"] += soc_html(sup, res, ss, rs, sk, rk,
                                                   min(pct(sup, "Put")) >= 75, min(pct(res, "Call")) >= 75)
     except Exception as _sx:
         _dbg("soc", _sx)
-    _bx_bg, _bx_fg = ("#161b26", "#e5e7eb") if dk else ("#ffffff", "#111827")
-    st.session_state["coa_badge"] = (f"<div class='coabox' style='background:{_bx_bg};color:{_bx_fg};border-radius:12px;padding:6px;"
-                                     f"display:flex;flex-direction:column;gap:5px'>" + st.session_state["coa_badge"] + "</div>")
     h.append(f"<div style='margin:6px 0'><span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:16px'>COA {PDF_NO[n]}: {nm}</span></div>")
     h.append(f"<div style='font-size:13px;margin-bottom:4px'>Support: <b>{fs(sup)}</b> ({sn[ss]}{'' if sk is None else f' → {fs(sk)} {sp:.0f}%'}) · Resistance: <b>{fs(res)}</b> ({sn[rs]}{'' if rk is None else f' → {fs(rk)} {rp:.0f}%'})</div>")
     h.append(f"<div style='font-size:14px;font-weight:700;margin:6px 0'>🎯 {COA_PLAN[n]}</div>")
