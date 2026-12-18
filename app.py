@@ -7930,6 +7930,123 @@ def render_trade_tools(df, spot, ana, is_past=False):
         st.sidebar.caption(f"Trade band: {res['status']} · {res['pnl']:+,.1f} pts ({res['pnl'] / tm['risk']:+.2f}R)")
 
 
+# ---------------- Sandwich: spot kin deewaron ke beech hai (naya, chhota panel) ----------------
+def _side_ladder(d, spot, side, steps=10):
+    """Spot se bahar ki taraf `steps` strike dekho (res = upar Call OI, sup = neeche Put OI).
+    near = pehli 60%+ deewar, nxt = uske baad agli 60%+ deewar, big = sabse badi, thin = spot se big tak ke patle (<40%) strike."""
+    col = "Call OI" if side == "res" else "Put OI"
+    k = d["Strike"].astype(float).values
+    v = d[col].astype(float).values
+    order = np.argsort(k) if side == "res" else np.argsort(-k)
+    idx = [int(i) for i in order if (k[i] > spot if side == "res" else k[i] <= spot)][:steps]
+    if not idx or max(v[i] for i in idx) <= 0:
+        return None
+    top = max(v[i] for i in idx)
+    walls = [i for i in idx if v[i] >= 0.6 * top]
+    big = max(idx, key=lambda i: v[i])
+    near = walls[0]
+    nxt = walls[1] if len(walls) > 1 else None
+    thin = [fs(k[i]) for i in idx[: idx.index(big) + 1] if v[i] < 0.4 * top]
+    return {"near": (float(k[near]), float(v[near])), "nxt": (float(k[nxt]), float(v[nxt])) if nxt is not None else None,
+            "big": (float(k[big]), float(v[big])), "thin": thin, "col": col}
+
+
+def sandwich_view(df, spot, hist=None, now=None, secs=300):
+    """Option chain se: spot ke neeche/upar ka PCR, OI ka kendra, sabse paas ki deewarein aur unmein (live) OI badlav."""
+    d = df.sort_values("Strike").reset_index(drop=True)
+    k = d["Strike"].astype(float).values
+    c, p = d["Call OI"].astype(float).values, d["Put OI"].astype(float).values
+    if c.sum() <= 0 or p.sum() <= 0:
+        return None
+    lo, hi = k <= spot, k > spot
+    ratio = lambda a, b: float(a) / float(b) if float(b) > 0 else 0.0
+    out = {"pcr_below": ratio(p[lo].sum(), c[lo].sum()), "pcr_above": ratio(p[hi].sum(), c[hi].sum()),
+           "wc": float((k * c).sum() / c.sum()), "wp": float((k * p).sum() / p.sum())}
+    out["mid"] = (out["wc"] + out["wp"]) / 2
+    res, sup = _side_ladder(d, spot, "res"), _side_ladder(d, spot, "sup")
+    out["res"], out["sup"], out["mins"] = res, sup, None
+    base = snap_ago(hist, now, secs) if (hist and now) else None
+    if base:                                                   # pichhle `secs` second mein OI kitna badla
+        out["mins"] = max(1, int(round((now - base["t"]) / 60)))
+        for ld, i in ((res, 0), (sup, 1)):
+            if ld:
+                old = base["d"].get(ld["near"][0])
+                ld["chg"] = (ld["near"][1] - old[i]) if old else None
+    if res and sup and res["near"][0] > sup["near"][0]:
+        out["pos"] = max(0.0, min(100.0, (spot - sup["near"][0]) / (res["near"][0] - sup["near"][0]) * 100))
+        out["span"] = res["near"][0] - sup["near"][0]
+    else:
+        out["pos"] = out["span"] = None
+    if out["pcr_below"] >= 1.5 and 0 < out["pcr_above"] <= 0.67:
+        out["verdict"] = "नीचे Put का फ़र्श और ऊपर Call की छत: रेंज बनी है"
+    elif out["pcr_below"] >= 1.5:
+        out["verdict"] = "नीचे Put का फ़र्श मज़बूत, ऊपर की छत हल्की"
+    elif 0 < out["pcr_above"] <= 0.67:
+        out["verdict"] = "ऊपर Call की छत भारी, नीचे का फ़र्श हल्का"
+    else:
+        out["verdict"] = "दोनों तरफ़ का दबाव साफ़ नहीं"
+    return out
+
+
+def sandwich_html(sv, spot, ana):
+    """Sandwich panel ka HTML. CSS grid auto-fit: phone par 2 kaarD, bade screen par 4 (st.columns phone par seedha ek ke neeche ek ho jaata hai)."""
+    G, R = "#15803d", "#b91c1c"
+    _l = lambda x: f"{x / 1e5:,.1f}L"           # OI lakh mein (aapki table ke 'OI (L)' jaisa)
+
+    def _card(lbl, val, sub=""):
+        return ("<div style='border:1px solid rgba(128,128,128,.25);border-radius:8px;padding:6px 10px'>"
+                f"<div style='font-size:12px;opacity:.7'>{lbl}</div>"
+                f"<div style='font-size:20px;font-weight:600'>{val}</div>"
+                + (f"<div style='font-size:11px;opacity:.7'>{sub}</div>" if sub else "") + "</div>")
+
+    cards = [_card("PCR spot से नीचे", f"{sv['pcr_below']:.2f}"),
+             _card("PCR spot से ऊपर", f"{sv['pcr_above']:.2f}"),
+             _card("OI केंद्र (बीच)", f"{sv['mid']:,.0f}", f"Put {sv['wp']:,.0f} · Call {sv['wc']:,.0f}")]
+    try:
+        mp = float(str((ana or {}).get("max_pain")).replace(",", ""))
+        cards.append(_card("Max pain", f"{mp:,.0f}", f"spot से {spot - mp:+,.0f}"))
+    except Exception:
+        pass
+
+    def _line(icon, name, ld):
+        if not ld:
+            return ""
+        k0, o0 = ld["near"]
+        s = f"{icon} <b>{name} {fs(k0)}</b> ({_l(o0)})"
+        x = ld.get("chg")
+        if x is not None and sv["mins"]:
+            if abs(x) < 0.005 * max(o0, 1):
+                s += f"<br>{sv['mins']} मिनट में स्थिर"
+            else:
+                strong = x > 0                                   # OI badhe = deewar mazboot, ghate = kamzor (dono taraf)
+                s += (f"<br>{sv['mins']} मिनट में <b style='color:{G if strong else R}'>"
+                      f"{'+' if x > 0 else '−'}{_l(abs(x))} {'▲' if x > 0 else '▼'} {'मज़बूत' if strong else 'कमज़ोर'}</b>")
+        nx = []
+        if ld["nxt"]:
+            nx.append(f"अगली {fs(ld['nxt'][0])} ({_l(ld['nxt'][1])})")
+        if ld["big"][0] != k0:
+            nx.append(f"सबसे बड़ी {fs(ld['big'][0])} ({_l(ld['big'][1])})")
+        if nx:
+            s += "<br>" + " → ".join(nx)
+        if ld["thin"]:
+            s += f"<br>पतला रास्ता: {', '.join(str(t) for t in ld['thin'])}"
+        return ("<div style='border:1px solid rgba(128,128,128,.25);border-radius:8px;padding:6px 10px;"
+                f"margin-top:6px;font-size:13px;line-height:1.6'>{s}</div>")
+
+    pos = "" if sv["pos"] is None else f" · spot रेंज ({sv['span']:,.0f} अंक) में {sv['pos']:.0f}% पर"
+    return ("<div style='margin:4px 0 8px'>"
+            "<div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px'>" + "".join(cards) + "</div>"
+            + _line("🔴", "रेजिस्टेंस", sv["res"]) + _line("🟢", "सपोर्ट", sv["sup"])
+            + f"<div style='font-size:12px;opacity:.75;margin-top:6px'>🥪 {sv['verdict']}{pos}</div></div>")
+
+
+def render_sandwich(df, spot, ana, key, is_past=False):
+    hist = None if is_past else oi_history_store().get(key)
+    sv = sandwich_view(df, spot, hist, None if is_past else time.time())
+    if sv:
+        st.markdown(sandwich_html(sv, spot, ana), unsafe_allow_html=True)
+
+
 def render_page():
     # Fragment sirf yahi function dobara chalata hai, poori script nahi. Isliye `chart_day` purani (kal ki) tareekh par atka rehta tha
     # aur chart "pichhla din" maan kar refresh hona band kar deta tha. Ab har refresh par aaj ki tareekh li jaati hai.
@@ -8071,6 +8188,10 @@ def render_page():
             pb4.selectbox("Speed (sec/min)", [1, 2, 3, 5], index=2, key="play_secs")
             st.caption(f"📅 {chart_day:%d-%m-%Y} · {cur_past_t():%H:%M} tak (pichhla data)")
         st.session_state["chain_ctx"] = {"df": df, "spot": spot, "n": n_strikes, "inst": inst_name, "exp": expiry_date}
+        try:
+            render_sandwich(df, spot, ana, (inst_name, expiry_date), is_past)
+        except Exception as _e:
+            _dbg("sandwich", _e)
         render_table(df, spot, n_strikes, ana, show_summary, inst_name, TABLE_H)
 
         # ---- Charts with Supply / Demand zones ----
