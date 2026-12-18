@@ -1,15 +1,12 @@
 """
 Veer Zone Pro: Indices + Stocks (single file: app.py)
 
-Install : pip install -r requirements.txt   (streamlit pandas numpy requests python-dotenv google-genai)
+Install : pip install -r requirements.txt   (streamlit pandas numpy requests python-dotenv)
           upstox_feed.py isi folder mein app.py ke saath rakhein (FeedClient, change_pct)
 Run     : streamlit run app.py
 
 Secrets / .env keys:
   UPSTOX_ACCESS_TOKEN = "..."   (required, roz naya token)
-  GEMINI_API_KEY      = "..."   (optional, FREE AI - aistudio.google.com)
-  ANTHROPIC_API_KEY   = "..."   (optional, paid AI)
-  GEMINI_MODEL        = "..."   (optional, default gemini-flash-latest)
 """
 import collections
 import hashlib
@@ -509,12 +506,6 @@ def fs(x):
     return int(x) if x == int(x) else round(x, 2)
 
 
-
-
-
-
-
-
 NEAR_K = 10  # Zone 1 (Support/Resistance) spot ke sabse paas ke itne strikes mein se hi chuna jayega
 
 
@@ -857,12 +848,6 @@ def buildup_code(r, side):
         return ""
     up = ltp > pc
     return ("LB" if up else "SB") if oc > 0 else ("SC" if up else "LU")
-
-
-
-
-
-
 
 
 def fresh_vol_df(df, hist, now):
@@ -1557,8 +1542,6 @@ def deep_sources(df, spot, ana, n_strikes, wk=None, day=None):
     return extra, info
 
 
-
-
 def atm_straddle(df, spot):
     """ATM strike ka Call LTP + Put LTP: expiry tak ke move ki bazaar wali keemat."""
     r = df.loc[(df["Strike"] - spot).abs().idxmin()]
@@ -1606,10 +1589,6 @@ def wall_bar_html(walls):
         arrow = "" if w["from"] is None else (" ▲" if w["k"] > w["from"] else " ▼")
         out.append(f"<div>🧱 <b style='color:{col}'>{nm} {fs(w['k'])}{arrow}</b></div>")
     return "".join(out)
-
-
-
-
 
 
 def strike_extra_tags(strikes, ana):
@@ -1755,25 +1734,6 @@ def record_zone_results(zones, spot, c5, now, st_):
     return tests
 
 
-@st.cache_resource
-def background_recorder():
-    """Server par ek hi background thread: browser band ho tab bhi har 20 second mein zone record karta hai.
-    job har page run par naya diya jata hai (naya token / naya code apne aap lag jata hai)."""
-    reg = {"job": None, "status": "shuru ho raha hai", "hist": {}, "lock": threading.Lock()}
-
-    def loop():
-        while True:
-            try:
-                if reg["job"]:
-                    reg["status"] = reg["job"](reg)
-            except Exception as e:
-                reg["status"] = f"🔴 error: {str(e)[:120]}"
-            time.sleep(20)
-
-    threading.Thread(target=loop, daemon=True, name="zone-recorder").start()
-    return reg
-
-
 def purge_old_records(store, today):
     """Pichhle dinon ka record apne aap delete: sirf aaj ka rakho."""
     for key in list(store):
@@ -1783,47 +1743,6 @@ def purge_old_records(store, today):
 
 def ist_now():
     return pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
-
-
-def background_step(reg):
-    """Background ki ek jaanch. Wapas: status ki line."""
-    now = ist_now()
-    store = zone_record_store()
-    with reg["lock"]:
-        purge_old_records(store, now.date())
-    for key in list(reg["hist"]):
-        if not key.endswith(str(now.date())):
-            reg["hist"].pop(key, None)
-    tag = f"{inst_name} · {now:%H:%M}"
-    if now.weekday() >= 5 or not dt_time(9, 15) <= now.time() <= dt_time(15, 35):
-        return f"⚪ market band ({tag})"
-    c, src, _err = fetch_candles(inst_key)
-    if src != "intraday" or c.empty or c["time"].iloc[-1].date() != now.date():
-        return f"🟡 aaj ka candle data nahi ({tag}). Chhutti ya token check karein."
-    df, spot = fetch_option_chain(inst_key, expiry_date)
-    if df.empty or not spot:
-        return f"🔴 option chain nahi mila ({tag}). Token / expiry check karein."
-    _ct = c[c["time"].dt.date == now.date()]
-    ana = analyze(df, spot, zone_pts, None,
-                  float(_ct["high"].max()) if not _ct.empty else None, float(_ct["low"].min()) if not _ct.empty else None)
-    ana["vi"] = volume_iv_levels(df, spot, vi_mode.startswith("IV"))
-    c5 = day_5m_candles(c, src)
-    combo = build_combo(df, spot, ana, n_strikes, c5, hist=reg["hist"])
-    zones = [(src_, z["name"], float(z["full"][0]), float(z["full"][1]))
-             for src_, zs in (("COMBO", combo), ("M2", ana.get("m2") or [])) for z in zs]
-    state = reg.setdefault("alerts", {}).setdefault(f"{inst_name}|{expiry_date}|{now.date()}", {})
-    zone_alerts(zones, float(spot), c5, now, state)
-    with reg["lock"]:
-        record_zone_results(zones, float(spot), c5, now, store.setdefault(f"{inst_name}|{now.date()}", {}))
-    return f"🟢 chalu ({tag})"
-
-
-
-
-
-
-
-
 
 
 def trading_days_to(expiry):
@@ -1957,8 +1876,6 @@ def pcr_window(df, spot, n):
     return (ratio(v["Put OI"].sum(), v["Call OI"].sum()), ratio(v["Put Vol"].sum(), v["Call Vol"].sum()), rows)
 
 
-
-
 # ---------------- Colourful HTML table ----------------
 SCROLL_JS = """
 <script>
@@ -1996,8 +1913,6 @@ def iv_max_info(df, spot, n):
         return None
     r = view.loc[view["iv"].idxmax()]
     return {"strike": float(r["Strike"]), "iv": iv_pct(r["iv"])}
-
-
 
 
 def fmt_vol(v):
@@ -2056,8 +1971,6 @@ def ltp_cell(ltp, bg, is_call, strike, spot, delta=0.0, gamma=0.0):
     mv_txt = (f'<div class="mv" style="font-size:9px;font-weight:700;color:{"#15803d" if is_call else "#b91c1c"}">'
               f'{"▲" if is_call else "▼"}50: {float(ltp) + gain:.1f} (+{gain:.1f})</div>') if d_ > 0 and float(ltp) > 0 else ""
     return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}' + mv_txt + '</td>')
-
-
 
 
 def shift_header_html(sh, side):
@@ -2724,19 +2637,6 @@ BLEED_JS = r"""
 </script>"""
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 TABLE_3D_CSS = """<style>
   #oc table{border-collapse:separate !important;border-spacing:3px 4px !important;}
   #oc td{border-bottom:none !important;border-radius:14px !important;
@@ -2809,8 +2709,6 @@ def table_shell_html():
     )
 
 
-
-
 SHIFT_BRIDGE_JS = r"""
 <script>
 (function(){
@@ -2861,9 +2759,6 @@ def push_html(cid, payload):
     payload["v"] = hashlib.md5(raw.encode()).hexdigest()
     body = json.dumps(payload, default=float).replace("</", "<\\/")
     return PUSH_TEMPLATE.replace("__CID__", cid).replace("__PAYLOAD__", body)
-
-
-
 
 
 def _pfmt(v):
@@ -2927,8 +2822,6 @@ def breach_check(c, ana, need=BREACH_CANDLES):
             out.append({"side": "demand", "low": lo, "high": hi, "close": last[-1], "n": need,
                         "short": group_tag(z)[0], "dir": "neeche"})
     return out
-
-
 
 
 def zone_items(ana, show_vol=True, show_oi=True, breached=None, legacy=False):
@@ -3050,12 +2943,6 @@ def level_lines(ana, spot):
                 out.append((f"LIQ {lq['strike']}", float(lq["strike"]), "#0891b2"))
                 n_liq += 1
     return out
-
-
-
-
-
-
 
 
 FS_JS = """
@@ -3917,8 +3804,6 @@ def _zoom_shell_html_base(kind):
     return DARK_CSS + html + ZOOM_JS.replace("__CFG__", json.dumps(cfg)) + FS_JS + SCROLL_JS + BLEED_JS
 
 
-
-
 def smc_items(c):
     """SMC (Price mode): BOS/CHoCH lines aur Premium/Discount zones. Simple rules, anumaan."""
     c = c.reset_index(drop=True)
@@ -4094,163 +3979,20 @@ def resample_candles(c, minutes):
     return o
 
 
-# ---------------- AI Analyst (Google Antigravity agent, optional) ----------------
-AI_AGENT = "antigravity-preview-09-2026"
-AI_MODELS = {                                           # dropdown label -> model code (None = Antigravity agent)
-    "✨ Gemini 3.8 Flash (naya, tez)": "gemini-3.8-flash",
-    "🧠 Gemini 4 Neon (balanced)": "gemini-4-neon",
-}
-AI_SYSTEM = ("Tum ek anubhavi options analyst ho. Diye gaye option chain data ka hawala do, zaroorat ho to "
-             "Google Search se taaza khabar jancho, aur jawab Hinglish mein chhota aur seedha rakho. "
-             "Zaroorat padne par get_strike_data tool se kisi strike ka data maango. Yeh trading salah nahi hai.")
-
-
-def _gemini_key():
-    try:
-        k = str(st.secrets.get("GEMINI_API_KEY") or "").strip()
-    except Exception:                                   # secrets.toml hi na ho (sirf .env)
-        k = ""
-    return k or os.getenv("GEMINI_API_KEY", "").strip()
-
-
-def ask_ai_analyst(question, df, spot, name, expiry, n, max_rounds=4, model=None, image=None):
-    """Option chain ka ATM ke aas-paas ka hissa AI ko bhejta hai.
-    model=None -> Antigravity agent (sirf text). model="gemini-4-neon" jaisa naam -> seedha Gemini model (screenshot `image=(bytes, mime)` bhi le sakta hai)."""
-    from google import genai                             # sirf button dabane par import (google-genai install na ho to baaki app na ruke)
-    client = genai.Client(api_key=_gemini_key(), http_options={"api_version": "v1beta"})
-
-    d = df.sort_values("Strike").reset_index(drop=True)
-    i0 = int((d["Strike"].astype(float) - float(spot)).abs().idxmin())
-    cols = ["Strike", "Call OI", "Call OI Chg", "Call LTP", "Call Vol", "Put OI", "Put OI Chg", "Put LTP", "Put Vol"]
-    win = d.iloc[max(0, i0 - n): i0 + n + 1][[c for c in cols if c in d.columns]]
-    tot_c, tot_p = float(d["Call OI"].sum()), float(d["Put OI"].sum())
-    pcr = tot_p / tot_c if tot_c else 0.0
-
-    def get_strike_data(strike: float) -> dict:
-        """Option chain se ek strike ka Call/Put OI, OI change, LTP aur volume lautata hai.
-        strike: strike price, jaise 24500"""
-        r = d[d["Strike"].astype(float) == float(strike)]
-        if r.empty:
-            return {"error": f"strike {strike} nahi mila"}
-        return {k: (float(v) if isinstance(v, (int, float, np.integer, np.floating)) else str(v))
-                for k, v in r.iloc[0][[c for c in cols if c in d.columns]].items()}
-
-    tool = {
-        "type": "function", "name": "get_strike_data",
-        "description": "Option chain se kisi ek strike ka OI, OI change, LTP aur volume (Call aur Put) lautata hai.",
-        "parameters": {"type": "object",
-                       "properties": {"strike": {"type": "number", "description": "jaise 24500"}},
-                       "required": ["strike"]},
-    }
-    tools = [{"type": "google_search"}, tool]            # dono turns mein bilkul ek jaisi list
-
-    prompt = (f"{AI_SYSTEM}\n\nInstrument: {name} | Expiry: {expiry} | Spot: {float(spot):.2f} | "
-              f"Poore chain ka PCR (OI): {pcr:.2f}\n\nATM ke aas-paas option chain:\n{win.to_csv(index=False)}\n"
-              f"Sawal: {question}")
-
-    if model:                                            # seedha Gemini model (Neon / Carbon / Hydrogen), screenshot ke saath bhi chalta hai
-        from google.genai import types
-        if image:
-            prompt += "\n\nSath me screenshot bhi hai (chart / option chain). Use dekh kar bhi jawab do."
-        parts = [prompt]
-        if image:
-            parts.append(types.Part.from_bytes(data=image[0], mime_type=image[1]))
-        gs = types.Tool(google_search=types.GoogleSearch())
-        last_err = None
-        quota_hit = []                                    # (model, poora error) jin models par 429 aaya
-        _fallbacks = [m for m in ("gemini-3.5-flash-lite",) if m != model]   # quota har model ka alag hota hai
-        for _m in [model] + _fallbacks:
-            _quota = False
-            for tl in ([gs, get_strike_data], [gs], None):    # pehle tools ke saath, na chale to kam tools ke saath
-                try:
-                    cfg = types.GenerateContentConfig(tools=tl) if tl else None
-                    r = client.models.generate_content(model=_m, contents=parts, config=cfg)
-                    _txt = r.text or "Jawab nahi aaya (khali response)"
-                    return _txt if _m == model else f"_(Quota khatam tha, isliye `{_m}` se jawab aaya)_\n\n{_txt}"
-                except Exception as e:
-                    last_err = e
-                    _dbg("ai_analyst_model", e)
-                    if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
-                        quota_hit.append((_m, str(e)))
-                        _quota = True
-                        break                             # is model par quota khatam: agle model par jao
-                    if not any(w in str(e).lower() for w in ("tool", "function", "invalid_argument", "search")):
-                        break                             # key / model naam ki galti: dobara try karne ka fayda nahi
-            if not _quota:
-                break                                     # quota ke alawa koi galti: fallback model par bhi wahi hogi
-        if quota_hit:
-            raise RuntimeError("Gemini quota khatam (" + ", ".join(m for m, _ in quota_hit) + "). Poora error: "
-                               + quota_hit[-1][1][:500])
-        raise last_err
-
-    it = client.interactions.create(agent=AI_AGENT, input=prompt, environment="remote", tools=tools)
-    for _ in range(max_rounds):
-        if it.status != "requires_action":
-            break
-        done = {s.call_id for s in it.steps if s.type == "function_result"}
-        pending = [s for s in it.steps if s.type == "function_call" and s.id not in done and s.name == "get_strike_data"]
-        if not pending:
-            break
-        results = []
-        for s in pending:
-            try:
-                out = get_strike_data(**s.arguments)
-            except Exception as e:
-                out = {"error": str(e)[:100]}
-            results.append({"type": "function_result", "name": s.name, "call_id": s.id, "result": out})
-        it = client.interactions.create(agent=AI_AGENT, previous_interaction_id=it.id,
-                                        environment=it.environment_id, tools=tools, input=results)
-    return it.output_text or f"Jawab nahi aaya (status: {it.status})"
-
-
-# ---------------- Optional: Claude AI commentary ----------------
-
-
-
-
-
-
-
-
-
-
-
 # ---------------- Shifting: option ki intraday history (button dabane par) ----------------
-
-
 
 
 # ---------------- Pressure matrix (9:17 se 3 ghante, support/resistance ke tees) ----------------
 
 
-
-
-
-
-
-
 # Notes ke hisaab se: Resistance aur Support ka trend (volume %, pichle 30 min se) -> 9 column
-
-
-
-
-
-
 
 
 # ---------------- Price backtest: zone par price kitni baar ruka (sirf candles, koi alert nahi) ----------------
 
 
-
-
 # ---------------- Volume matrix (Volume + Zone wale notes ke hisaab se, sirf Volume, koi OI nahi) ----------------
 WTT, WTB = "Weak towards top (WTT)", "Weak towards bottom (WTB)"
-
-
-
-
-
-
 
 
 # ---------------- Candles (price chart ke liye) ----------------
@@ -4428,15 +4170,9 @@ def pdf_track(side, r):
     return dict(r, trend=trend, vanish=(vanish if y is None else None), shift=shift)
 
 
-
-
-
-
 def pdf_sr_tag(r):
     """Support / Resistance wali strike par: [Vol/OI], aur level mazboot ho to Strong."""
     return ""      # [Vol] / [OI] aur "· Strong" ab strike par nahi dikhte
-
-
 
 
 def pdf_line_txt():
@@ -4636,8 +4372,6 @@ PDF_TOPBOT = {1: ("EOR", "EOS"), 2: ("WTT-1", "EOS"), 3: ("EOR", "EOS-1"), 4: ("
 SHOW_COA_BOX = False   # True karo to COA 1.0 ka poora box (Magical Lines, Trade plan, rules) phir dikhega
 
 
-
-
 EREV_UNWIND_MIN = 5      # unwinding itne minute ke andar napi jaati hai
 EREV_UNWIND_PCT = 1.0    # itne % ya zyada OI ghate to "tez unwinding"
 
@@ -4722,18 +4456,6 @@ def erev_checks(d, spot, step, sup, res, eos, eor):
             checks.append(("OI filter", a < b, f"{fs(nxt)} ka {side} OI badlav {fs(main)} se {'kam' if a < b else 'kam nahi'}"))
         out[nm] = checks
     return out
-
-
-def erev_badge(chk):
-    """Upar wale Scenario badge ke neeche chhoti do line: EOS aur EOR ki teeno jaanch."""
-    mark = {True: "✅", False: "⚠️", None: "⏳"}
-    short = {"Unwinding": "Unwind", "Touch": "Touch", "OI filter": "ΔOI"}
-    rows = []
-    for nm, checks in chk.items():
-        tip = " | ".join(t for _, _, t in checks).replace("'", "")
-        rows.append(f"<span title='{tip}' style='white-space:nowrap'><b>{nm}</b> "
-                    + " · ".join(f"{short[k]}{mark[ok]}" for k, ok, _ in checks) + "</span>")
-    return "<br>" + "<br>".join(rows)
 
 
 def coa_pdf_plans(d, step, spot, sup, res, ss, sk, rs, rk):
@@ -5208,8 +4930,6 @@ def build_past_chain(df, day, t_clock, n):
     return out, spot_t, ""
 
 
-
-
 @st.cache_data(ttl=5, show_spinner=False)
 def fetch_india_vix():
     """India VIX ka abhi ka bhav (Upstox quote). Na mile to None."""
@@ -5257,8 +4977,6 @@ def day_range_now(spot):
     base = prev if prev else float(spot)
     r = vix_ranges(base, vix)[0]
     return float(r[2]), float(r[3])
-
-
 
 
 def weekly_range_alert(q, spot, ana=None):
@@ -5423,18 +5141,8 @@ def render_table(df, spot, n, ana, show_summary, label, height):
 # ---------------- Scoreboard: kaun sa tarika (GREEK / PROB / DEEP / Price / Confluence) sabse sahi ----------------
 
 
-
-
-
-
-
-
 def _ist_now():
     return ist_now()                       # ek hi jagah (upar wala ist_now) se India ka samay
-
-
-
-
 
 
 # ---------------- ⚡ GEX: Dealer Gamma Map (option chain se, baaki sab tarikon se alag) ----------------
@@ -6106,18 +5814,6 @@ def veer_book(df, spot):
         return {}
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 def poc_engine(df, spot, hist=None, n=12):
     """🎯 POC Magnet: footprint ke volume se POC + 70% Value Area, spot ki sthiti, POC ka khisakna (migration) aur uska paper-trade plan.
     Wapas: (info, plans). plans = {"BUY"/"SELL": {ent, sl, tg:[..], rr}} (plans_from_zones jaisa, scoreboard mein track hota hai)."""
@@ -6540,8 +6236,6 @@ def pv_engine(df, spot, hist, info, inst, day, live=True, n=12):
             "above": ab, "below": be, "lvn_up": lvn_up, "lvn_dn": lvn_dn, "step": step, "pos": pos, "days": len(prior)}
 
 
-
-
 def pv_level_status(L, step, c5, df, mdir, gex=None):
     """Level ka haal: TOOTA (candle close paar + 2 candle tike) / FAKEOUT (paar gaya par wapas andar) / TIKA (level ne roka) / None (abhi test nahi).
     Saath mein option chain se alignment: todne ki disha mein OI badlav (Call / Put) saath hai ya ulta, aur POC ki disha."""
@@ -6617,8 +6311,6 @@ def pv_greeks(df, lv, step):
         return None
 
 
-
-
 def _pv_pct(spot, lv, nx, iv, td):
     """'41% → 25,700 28%': aaj bache samay mein pehle is level tak pahunchne ka % (IV se), phir aage ke agle level tak ka %. Disha ki guarantee nahi."""
     p1 = touch_prob(float(spot), float(lv), iv, td)
@@ -6660,8 +6352,6 @@ def _pv_short(df, lv, step, g, stx):
         return (" · " + " · ".join(t)) if t else ""
     except Exception:
         return ""
-
-
 
 
 def poc_adv_score(info, spot):
@@ -7121,12 +6811,6 @@ def poc_chart_zones(info, spot):
     return zs, f"🎯 POC {info['poc']:,.0f} · VA {info['val']:,.0f}-{info['vah']:,.0f} · {pn}" + stx
 
 
-
-
-
-
-
-
 # ---------------- Advanced hisaab: har cheez alag-alag tarikon se ----------------
 def adv_swings(c, spot, step, pivot=3):
     """Price action: 30-min candles ke swing low/high; jis bhaav par sabse zyada swing, wahi level."""
@@ -7221,14 +6905,6 @@ def adv_probability(daily, spot, level, iv, td, sims=20000):
     return out
 
 
-
-
-
-
-
-
-
-
 def adv_demand_supply(df, spot, step):
     """Demand = spot ke niche Put side, Supply = spot ke upar Call side. 5 tarikon se har strike ko ank."""
     near = df[(df["Strike"] - spot).abs() <= step * TABLE_STRIKES]
@@ -7263,12 +6939,6 @@ def adv_demand_supply(df, spot, step):
     return out
 
 
-
-
-
-
-
-
 def adv_greeks(df, spot, step):
     """Har Greek x OI: demand (spot ke niche Put) aur supply (spot ke upar Call) ki sabse badi strike.
     Saath mein net Gamma (Call - Put), jo batata hai bazaar range mein rehne wala hai ya tez chalne wala."""
@@ -7293,8 +6963,6 @@ def adv_greeks(df, spot, step):
     if cross:
         out["flip"] = float(min(cross, key=lambda c: abs(c - spot)))
     return out
-
-
 
 
 def adv_chart_zones(df, spot, step, hist30):
@@ -7324,8 +6992,6 @@ def adv_chart_zones(df, spot, step, hist30):
                           "lab": f"{word} {mid - pad:.0f}-{mid + pad:.0f}"})
             pts = [p for p in pts if not (mid - pad - step * 0.5 <= p[0] <= mid + pad + step * 0.5)]
     return zones
-
-
 
 
 def veer_lines(df, spot):
@@ -7645,28 +7311,6 @@ def _advance_play():
     _shift_past(1)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def shift_analysis(view, hist, cutoff):
     """cutoff se pehle (jaise 9:20 tak) aur uske baad ka fark: volume kahan shift hua, OI kahan jama hua.
     view: chain ki rows (Strike, Call Key, Put Key); hist: {instrument_key: DataFrame[time, vol, oi]}"""
@@ -7807,8 +7451,6 @@ def get_nifty_feed_v2():
     return FeedClient(js["data"]["authorized_redirect_uri"], [FEED_NIFTY_KEY], mode="ltpc")
 
 
-
-
 def render_live_nifty_banner():
     """Phase 1: Nifty ka live LTP aur din ka change %."""
     try:
@@ -7883,16 +7525,6 @@ def live_option_overlay(df, spot, n):
     return out, f"live option: {len(got)}/{len(keys)} keys (WebSocket, OI Chg REST se)"
 
 
-
-
-
-
-
-
-
-
-
-
 def break_oi_alerts(df, spot, levels, step):
     """Support ke neeche ya Resistance ke upar nikalne par, us strike ka Call/Put OI% ya Volume% `step` point badhe to bolo."""
     if df is None or df.empty or not levels:
@@ -7928,8 +7560,6 @@ def break_oi_alerts(df, spot, levels, step):
             for c, _ in up:
                 w["base"][c] = pct[c]
     return out
-
-
 
 
 # ---------------- Advanced: OI speed, S/R shifting, Fake breakout ----------------
@@ -8061,30 +7691,10 @@ def advanced_alerts(df, key, now=None):
 # ---------------- Aaj ka option chain record (sirf ek din, naya din hote hi purana saaf) ----------------
 
 
-
-
-
-
-
-
 # ---------------- Backtest (record kiye gaye option chain CSV par) ----------------
 
 
-
-
-
-
-
-
 # ---------------- Secrets padhne ka helper ----------------
-def _secret(name):
-    try:
-        v = st.secrets.get(name)
-    except Exception:
-        v = None
-    return str(v or os.getenv(name) or "").strip()
-
-
 
 
 def market_open():
@@ -8093,21 +7703,6 @@ def market_open():
 
 
 # ---------------- Straddle chart, IV Smile, Payoff ----------------
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ---------------- Max Pain / Max Gain, Total PCR trend, Auto SL-Target-Trailing ----------------
@@ -8559,9 +8154,6 @@ def render_page():
             st.caption(f"Trade tools nahi bane: {_e}")
 
 
-
-
-
 @st.cache_data(ttl=600, show_spinner=False)
 def fetch_hist_range(inst_key, interval, start_d, end_d):
     """Upstox historical-candle (day / 30minute) ek range ke liye."""
@@ -8578,12 +8170,6 @@ def fetch_hist_range(inst_key, interval, start_d, end_d):
         return c.sort_values("time").reset_index(drop=True)
     except Exception:
         return pd.DataFrame()
-
-
-
-
-
-
 
 
 def daily_structure(d, pivot=2, keep=4):
@@ -8640,10 +8226,6 @@ def daily_structure(d, pivot=2, keep=4):
     return [], lines, events
 
 
-
-
-
-
 def swing_points(d, pivot):
     """Confirmed swing high / low: [(index, price), ...] dono lists, time order mein."""
     h = d["high"].astype(float).values
@@ -8694,8 +8276,6 @@ def structure_trend(inst_key, tf_pick, months):
     label, detail = trend_from_swings(sh, sl)
     return {"label": label, "detail": detail,
             "sh": sh[-1][1] if sh else None, "sl": sl[-1][1] if sl else None}
-
-
 
 
 def render_structure_controls():
@@ -8765,24 +8345,6 @@ def poi_levels(df, spot, ana, n=None):
             "fresh_call": fresh_c, "fresh_put": fresh_p}
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # Auto refresh: sirf data wala hissa dobara bante hai (fragment), poora page nahi, isliye screen smooth rehti hai
 # Nifty LIVE banner hata diya (user ki maang). Wapas chahiye to neeche ka block uncomment karein.
 # with _banner_slot:
@@ -8809,8 +8371,6 @@ if st.sidebar.button("🔌 Live feed reset", key="feed_reset_btn"):
     st.rerun()
 
 
-
-
 if auto_refresh and hasattr(st, "fragment"):
     st.fragment(run_every=float(refresh_secs))(render_page)()
 elif st.session_state.get("play_on") and hasattr(st, "fragment"):
@@ -8832,39 +8392,6 @@ st.markdown(
     unsafe_allow_html=True)
 st.text_input("shift_bridge", key="shift_bridge", label_visibility="collapsed", on_change=_shift_bridge_cb)
 components.html(ANTI_SHAKE_JS, height=0)
-
-
-# AI Analyst: sidebar mein, auto-refresh wale fragment ke bahar (button dabane par hi chalta hai)
-with st.sidebar.expander("🤖 AI Analyst (Gemini)"):
-    if not _gemini_key():
-        st.caption("GEMINI_API_KEY secrets ya .env mein daalein (aistudio.google.com).")
-    elif today_ist() != chart_day or st.session_state.get("_is_past"):
-        st.caption("AI Analyst abhi sirf aaj ke live data par chalta hai.")
-    else:
-        _aim_label = st.selectbox("Model", list(AI_MODELS.keys()), index=0, key="ai_model")
-        _aim = AI_MODELS[_aim_label]
-        _aiq = st.text_area("Sawal", "PCR, OI aur OI change ke hisaab se support/resistance aur trend batao", key="ai_q", height=90)
-        _aifile = st.file_uploader("📸 Screenshot (optional)", type=["png", "jpg", "jpeg", "webp"], key="ai_img")
-        _aiimg = None
-        if _aifile is not None:
-            _aiimg = (_aifile.getvalue(), _aifile.type or "image/jpeg")
-            if _aim is None:                              # agent text-only hai, isliye screenshot ke liye Neon par shift
-                _aim = "gemini-4-neon"
-                st.caption("Screenshot ke liye Antigravity agent nahi chalta, isliye Gemini 4 Neon use hoga.")
-        if st.button("Analyse karo", key="ai_btn"):
-            _adf, _aspot = fetch_option_chain(inst_key, expiry_date)
-            if _adf.empty:
-                st.session_state["ai_ans"] = "Option chain ka data nahi mila."
-            else:
-                with st.spinner("Agent soch raha hai..."):
-                    try:
-                        st.session_state["ai_ans"] = ask_ai_analyst(_aiq, _adf, _aspot, inst_name, expiry_date, n_strikes, model=_aim, image=_aiimg)
-                    except Exception as _hx:
-                        _dbg("ai_analyst", _hx)
-                        st.session_state["ai_ans"] = f"AI error: {str(_hx)[:700]}"
-        if st.session_state.get("ai_ans"):
-            st.markdown(st.session_state["ai_ans"])
-            st.caption("Sirf vishleshan hai, trading salah nahi.")
 
 
 # Chhupi galtiyan (pehle chup-chaap dab jaati thi): sirf dekhne ke liye, ginti = kitni baar aayi
