@@ -331,6 +331,7 @@ chart_day = today_ist()   # historical ab nahi; hamesha aaj ka data
 st.session_state.setdefault("past_t", dt_time(11, 0))   # pichhli date ka replay samay (page ke buttons se badalta hai)
 zone_pts = {"supply": 0.0, "demand": 0.0}   # zone ki chaudai: auto (spot ka 0.06%)
 show_vol_zones = st.sidebar.checkbox("📊 Volume zones chart par dikhao", value=True)
+sw_detail = st.sidebar.checkbox("🥪 Sandwich: zyada likha hua (OI, Volume, tag)", value=False)
 show_oi_zones = st.sidebar.checkbox("📈 OI zones chart par dikhao", value=True)
 show_vi = st.sidebar.checkbox("🎯 Volume + IV Level (chart par)", value=True)
 vi_mode = st.sidebar.radio("Level ki doori", ["Fixed (20-40 / 60-80)", "IV ke hisaab se"], index=0)
@@ -6775,6 +6776,7 @@ def pv_chart_zones(info, spot, c5=None, df=None):
 def sandwich_chart_zones(sv, spot, ana, df, expiry):
     """🥪 Sandwich chart view: sabse paas ki Call / Put deewar, agli aur sabse badi deewar, patle raste, OI kendra, Max Pain
     aur in sab se bani sambhavit range (kitne se kitna). Range deewaron se bana anumaan hai, guarantee nahi."""
+    DET = bool(globals().get("sw_detail", False))        # sidebar: zyada likha hua
     spot = float(spot)
     step = float(ana.get("step") or 50.0)
     pad = step * 0.12
@@ -6851,22 +6853,22 @@ def sandwich_chart_zones(sv, spot, ana, df, expiry):
         x = ld.get("chg")
         tag = "" if not x else (" ▲ मज़बूत" if x > 0 else " ▼ कमज़ोर")
         zs.append({"name": "SW " + nm, "sup": sup, "full": (k0 - pad, k0 + pad), "color": col, "alpha": 0.30,
-                   "lab": f"🥪 {nm} {f0(k0)} · {L(o0)}{vol(k0, sup)}{rank(k0, sup)}{ltp_tag(k0, sup)}{tag}{tp(k0)}"})
+                   "lab": (f"🥪 {nm} {f0(k0)} · {L(o0)}{vol(k0, sup)}{rank(k0, sup)}{ltp_tag(k0, sup)}{tag}{tp(k0)}" if DET else f"{f0(k0)}{tp(k0)}")})
         if ld["nxt"]:
             kn, on = ld["nxt"]
             zs.append({"name": "SW अगली", "sup": sup, "full": (kn - pad, kn + pad), "color": col, "alpha": 0.16,
-                       "lab": f"🥪 अगली {f0(kn)} · {L(on)}{vol(kn, sup)}{rank(kn, sup)}{ltp_tag(kn, sup)}{tp(kn)}"})
+                       "lab": (f"🥪 अगली {f0(kn)} · {L(on)}{vol(kn, sup)}{rank(kn, sup)}{ltp_tag(kn, sup)}{tp(kn)}" if DET else f"{f0(kn)}{tp(kn)}")})
         kb, ob = ld["big"]
         if kb != k0 and not (ld["nxt"] and kb == ld["nxt"][0]):
             zs.append({"name": "SW बड़ी", "sup": sup, "full": (kb - pad, kb + pad), "color": col, "alpha": 0.12,
-                       "lab": f"🥪 सबसे बड़ी {f0(kb)} · {L(ob)}{vol(kb, sup)}{rank(kb, sup)}{ltp_tag(kb, sup)}{tp(kb)}"})
+                       "lab": (f"🥪 सबसे बड़ी {f0(kb)} · {L(ob)}{vol(kb, sup)}{rank(kb, sup)}{ltp_tag(kb, sup)}{tp(kb)}" if DET else f"{f0(kb)}{tp(kb)}")})
         for t in ld["thin"][:3]:
             try:
                 tk = float(t)
             except Exception:
                 continue
             zs.append({"name": "SW पतला", "sup": sup, "full": (tk - pad * 0.6, tk + pad * 0.6), "color": "#6b7280", "alpha": 0.10,
-                       "lab": f"🥪 पतला रास्ता {f0(tk)}"})
+                       "lab": (f"🥪 पतला रास्ता {f0(tk)}" if DET else f"{f0(tk)}{tp(tk)}")})
     # LTP Calculator ke #1 aur #2 (peela) strike jo abhi tak nahi dikhe
     for sup, r_ in ltpc.items():
         for kv, nm in ((r_["k"], "#1"), (r_.get("y"), "#2 पीला")):
@@ -6878,7 +6880,7 @@ def sandwich_chart_zones(sv, spot, ana, df, expiry):
             side_nm = "Resistance" if sup else "Support"
             extra = f" · {r_['ypct']:.0f}%" if nm != "#1" else f" · {r_['basis']}"
             zs.append({"name": "SW LTP", "sup": sup, "full": (kv - pad * 0.8, kv + pad * 0.8), "color": col, "alpha": 0.12,
-                       "lab": f"🥪 🧮 LTP-Calc {side_nm} {nm} {f0(kv)}{extra}{tp(kv)}"})
+                       "lab": (f"🥪 🧮 LTP-Calc {side_nm} {nm} {f0(kv)}{extra}{tp(kv)}" if DET else f"{f0(kv)}{tp(kv)}")})
     # OI / Volume ke #1, #2 strike jo upar ki deewaron mein nahi aaye
     for (sup, tag_), lst in top.items():
         for n_, (kv, val) in enumerate(lst, 1):
@@ -6888,7 +6890,7 @@ def sandwich_chart_zones(sv, spot, ana, df, expiry):
             col = "#dc2626" if sup else "#16a34a"
             nm = ("Call" if sup else "Put") + (" OI" if tag_ == "OI" else " Volume")
             zs.append({"name": "SW Top", "sup": sup, "full": (kv - pad * 0.8, kv + pad * 0.8), "color": col, "alpha": 0.10,
-                       "lab": f"🥪 {nm} #{n_} {f0(kv)} · {val / 1e5:,.1f}L{tp(kv)}"})
+                       "lab": (f"🥪 {nm} #{n_} {f0(kv)} · {val / 1e5:,.1f}L{tp(kv)}" if DET else f"{f0(kv)}{tp(kv)}")})
     # sambhavit range
     lo = hi = None
     title = "🥪 SANDWICH"
@@ -6896,18 +6898,18 @@ def sandwich_chart_zones(sv, spot, ana, df, expiry):
         lo, hi = sv["sup"]["near"][0], sv["res"]["near"][0]
         pos = f" · spot रेंज में {sv['pos']:.0f}% पर" if sv.get("pos") is not None else ""
         zs.append({"name": "SW रेंज", "sup": False, "full": (lo, hi), "color": "#2563eb", "alpha": 0.08,
-                   "lab": f"🥪 संभावित रेंज {f0(lo)} – {f0(hi)} ({f0(hi - lo)} अंक){pos}"})
+                   "lab": (f"🥪 संभावित रेंज {f0(lo)} – {f0(hi)} ({f0(hi - lo)} अंक){pos}" if DET else f"रेंज {f0(lo)} – {f0(hi)}")})
         blo, bhi = sv["sup"]["big"][0], sv["res"]["big"][0]
         if (blo < lo or bhi > hi) and bhi > blo:
             zs.append({"name": "SW बड़ी रेंज", "sup": False, "full": (blo, bhi), "color": "#7c3aed", "alpha": 0.04,
-                       "lab": f"🥪 बड़ी रेंज (सबसे बड़ी दीवारें) {f0(blo)} – {f0(bhi)}"})
+                       "lab": (f"🥪 बड़ी रेंज (सबसे बड़ी दीवारें) {f0(blo)} – {f0(bhi)}" if DET else f"बड़ी रेंज {f0(blo)} – {f0(bhi)}")})
         title = f"🥪 SANDWICH · रेंज {f0(lo)}–{f0(hi)} ({f0(hi - lo)} अंक)"
     zs.append({"name": "SW OI केंद्र", "sup": sv["mid"] > spot, "full": (sv["mid"] - pad * 0.5, sv["mid"] + pad * 0.5), "color": "#0ea5e9",
-               "alpha": 0.25, "lab": f"🥪 OI केंद्र {f0(sv['mid'])} (Put {f0(sv['wp'])} · Call {f0(sv['wc'])})"})
+               "alpha": 0.25, "lab": (f"🥪 OI केंद्र {f0(sv['mid'])} (Put {f0(sv['wp'])} · Call {f0(sv['wc'])})" if DET else f"OI केंद्र {f0(sv['mid'])}")})
     try:
         mp = float(str(ana.get("max_pain")).replace(",", ""))
         zs.append({"name": "SW Max Pain", "sup": mp > spot, "full": (mp - pad * 0.5, mp + pad * 0.5), "color": "#8b5cf6", "alpha": 0.25,
-                   "lab": f"🥪 Max Pain {f0(mp)} · spot से {spot - mp:+,.0f}"})
+                   "lab": (f"🥪 Max Pain {f0(mp)} · spot से {spot - mp:+,.0f}" if DET else f"Max Pain {f0(mp)}")})
     except Exception as _hx:
         _dbg("sandwich_chart_zones", _hx)
     title += f" · PCR {sv['pcr_below']:.2f}/{sv['pcr_above']:.2f}"
