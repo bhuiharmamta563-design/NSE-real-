@@ -8421,7 +8421,6 @@ def render_page():
         # ---- Smart Analysis (heading, line aur Market Bias patti hata di gayi) ----
 
         # ---- Table ----
-        st.markdown("---")
         if is_past:
             pb1, pb2, pb3, pb4 = st.columns([1, 1, 1.4, 1.6])
             pb1.button("⏮ 1 min", on_click=_shift_past, args=(-1,))
