@@ -315,6 +315,8 @@ st.sidebar.header("Settings")
 expiry_date = st.sidebar.selectbox("Select Expiry Date", expiry_options)
 n_strikes = st.sidebar.slider("ATM ke upar/niche strikes", 5, 30, 10)
 show_summary = st.sidebar.checkbox("Strike ke baad PCR / Zone dikhao", value=False)
+sandwich_on = st.sidebar.checkbox("🥪 Sandwich ज़ोन चार्ट पर दिखाओ", value=True,
+                                  help="Spot ke sabse paas ki Call/Put deewar, badi deewar aur patle strike chart par patti ke roop mein")
 def last_trading_days(n=5):
     """Aaj se shuru karke pichhle n weekdays (holidays ka check nahi)."""
     out, d = [], today_ist()
@@ -3010,6 +3012,9 @@ def level_lines(ana, spot):
         except Exception:
             pass
         out.append((f"MP {ana['max_pain']}", float(ana["max_pain"]), "#8b5cf6"))
+        _sw = ana.get("sandwich")
+        if sandwich_on and _sw:                # Put-Call OI ka kendra (bichla bhav)
+            out.append((f"OI MID {_sw['mid']:,.0f}", float(_sw["mid"]), "#0ea5e9"))
         out += [x for x in (ana.get("merged") or []) if abs(x[1] - float(spot)) < float(spot) * 0.05]
         try:                                   # Max Gain (option buyers ka sabse zyada payout)
             _ctx = st.session_state.get("chain_ctx") or {}
@@ -3420,7 +3425,7 @@ function drawPrice(){
   var tg = LN.map(function(l){
     var y = Y(l.val), arrow = '';
     if (y < T) { y = T + 9; arrow = '\u25B2 '; } else if (y > T + ph) { y = T + ph - 9; arrow = '\u25BC '; }
-    return {l: l, y: y, t: arrow + ((LVRE.test(l.lab) || /PCR|^MP /.test(l.lab)) ? l.lab : pfmt(l.val))};
+    return {l: l, y: y, t: arrow + ((LVRE.test(l.lab) || /PCR|^MP |^OI MID/.test(l.lab)) ? l.lab : pfmt(l.val))};
   });
   ZS.forEach(function(z){                       // screen se bahar ke zone ka tag (▲ / ▼)
     var yc = Y((z.lo + z.hi) / 2);
@@ -3999,6 +4004,8 @@ def apply_zone_offset(items):
 
 def price_chart_data(c, spot, ana, xfmt="%H:%M", sig="", fit_all=False, show_vol=True, show_oi=True, breached=None, legacy=False, extra=None):
     items, lines = apply_zone_offset(zone_items(ana, show_vol, show_oi, breached, legacy)), level_lines(ana, spot)
+    if sandwich_on and legacy:                             # Sandwich deewarein: sirf main price chart par
+        items = items + sandwich_zone_items(ana, items)
     vi_z = []   # Supply 1/2 Zone aur Demand 1/2 Zone chart se hata diye
     vals = [z_[k_] for z_ in vi_z for k_ in ("lo", "hi")] + [c["low"].min(), c["high"].max()] + [v for _, v, _ in lines] + [i["lo"] for i in items] + [i["hi"] for i in items]
     flo, fhi = float(min(vals)), float(max(vals))
@@ -7988,6 +7995,40 @@ def sandwich_view(df, spot, hist=None, now=None, secs=300):
     return out
 
 
+def sandwich_zone_items(ana, existing=()):
+    """Sandwich ki deewarein chart par patti (zone) ke roop mein. Jis strike par pehle se usi taraf ka zone hai, wahan nayi patti nahi
+    judti (do labels takrayenge). Patle strike (tez chaal ka raasta) halke slate rang mein."""
+    sv = (ana or {}).get("sandwich")
+    if not sv:
+        return []
+    w = float((ana or {}).get("zone_width") or 15)
+    _l = lambda x: f"{x / 1e5:,.1f}L"
+    items = []
+
+    def covered(k, side):
+        return any(i["key"] == side and i["lo"] - 1e-6 <= k <= i["hi"] + 1e-6 for i in list(existing) + items)
+
+    def add(k, side, color, alpha, text, short):
+        items.append({"label": text, "main": text, "sec": "", "seccol": "", "short": short, "secK": None, "secT": "", "shortp": text,
+                      "lo": float(k) - w / 2, "hi": float(k) + w / 2, "color": color, "alpha": alpha, "level": fs(k), "key": side,
+                      "single": True, "broke": False, "pct": 0.0, "volonly": False})
+
+    for ld, side, col, nm in ((sv.get("res"), "supply", "#dc2626", "Sandwich R"), (sv.get("sup"), "demand", "#16a34a", "Sandwich S")):
+        if not ld:
+            continue
+        k0, o0 = ld["near"]
+        x = ld.get("chg")
+        tag = "" if not x else (" ▲" if x > 0 else " ▼")
+        if not covered(k0, side):
+            add(k0, side, col, 0.16, f"{nm} {fs(k0)} · {_l(o0)}{tag}", "SW")
+        kb, ob = ld["big"]
+        if kb != k0 and not covered(kb, side):
+            add(kb, side, col, 0.08, f"बड़ी {fs(kb)} · {_l(ob)}", "SW")
+        for t in ld["thin"][:2]:
+            add(t, side, "#6b7280", 0.10, f"पतला {t}", "SWT")
+    return items
+
+
 def sandwich_html(sv, spot, ana):
     """Sandwich panel ka HTML. CSS grid auto-fit: phone par 2 kaarD, bade screen par 4 (st.columns phone par seedha ek ke neeche ek ho jaata hai)."""
     G, R = "#15803d", "#b91c1c"
@@ -8041,8 +8082,10 @@ def sandwich_html(sv, spot, ana):
 
 
 def render_sandwich(df, spot, ana, key, is_past=False):
-    hist = None if is_past else oi_history_store().get(key)
-    sv = sandwich_view(df, spot, hist, None if is_past else time.time())
+    if "sandwich" in (ana or {}):
+        sv = ana["sandwich"]
+    else:
+        sv = sandwich_view(df, spot, None if is_past else oi_history_store().get(key), None if is_past else time.time())
     if sv:
         st.markdown(sandwich_html(sv, spot, ana), unsafe_allow_html=True)
 
@@ -8105,6 +8148,12 @@ def render_page():
         ana = liquidity_extras(df, spot, ana, None if is_past else veer_book(df, float(spot)),
                                None if is_past else st.session_state.get("day_hi"), None if is_past else st.session_state.get("day_lo"))
         ana["vi"] = volume_iv_levels(df, spot, vi_mode.startswith("IV")) if show_vi else None
+        try:                                   # Sandwich: ek baar hisaab, panel aur chart dono wahi use karte hain
+            ana["sandwich"] = sandwich_view(df, spot, None if is_past else oi_history_store().get((inst_name, expiry_date)),
+                                            None if is_past else time.time())
+        except Exception as _es:
+            ana["sandwich"] = None
+            _dbg("sandwich", _es)
         try:
             _mc = st.session_state.get("_merged_cache")        # bhaari hisaab har 60 second mein ek baar
             _same = bool(_mc) and _mc[0] == (inst_name, expiry_date)
