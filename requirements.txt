@@ -6,3 +6,4 @@ python-dotenv
 protobuf
 websocket-client
 plotly
+google-genai
