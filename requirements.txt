@@ -6,4 +6,4 @@ python-dotenv
 protobuf
 websocket-client
 plotly
-google-genai
+google-genai>=2.25.0
