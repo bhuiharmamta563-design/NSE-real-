@@ -2760,14 +2760,23 @@ CTL_CSS = """<style>
 #oc #wallbar>span{display:block;text-align:center;white-space:normal !important;font-size:12px !important;padding:4px 7px !important;}
 #oc #wallbar>span b{font-size:13px !important;}
 /* COA ka alag box, SOC (S/R line ke saath) ka alag box */
-#oc #wallbar .wbox{display:flex;flex-direction:column;gap:5px;width:100%;box-sizing:border-box;padding:6px 6px 8px 6px;overflow:visible;
-  background:#fff;border:1.5px solid #cbd5e1;border-radius:12px;box-shadow:0 2px 6px rgba(0,0,0,.18);}
-.dk #oc #wallbar .wbox{background:#161b26;border-color:#2a3342;}
-#oc #wallbar .wbox>span{display:block;box-sizing:border-box;max-width:100%;text-align:center;white-space:normal !important;font-size:12px !important;padding:4px 7px !important;}
-#oc #wallbar .wbox>span b{font-size:13px !important;}
-#oc #wallbar .wbox>div{box-sizing:border-box;max-width:100%;}
-#oc #wallbar .wbox details.soc>summary{box-sizing:border-box;max-width:100%;}
-#oc #wallbar .wbox>div>div{white-space:normal;word-break:break-word;line-height:1.4;padding:3px 6px 2px 6px;}
+#oc #wallbar{flex:none;height:auto;overflow:visible;flex-direction:row !important;align-items:stretch;gap:6px;}
+#oc .bar{flex:none;height:auto;overflow:visible;}
+#oc:fullscreen .bar,#oc:-webkit-full-screen .bar{padding:4px 4px 9px 4px;}
+#oc #wallbar .wbox{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:stretch;box-sizing:border-box;padding:0 0 8px 0;margin:0;overflow:visible;background:none;border:none;box-shadow:none;}
+#oc #wallbar .wbox>div{flex:1 1 auto;display:flex;flex-direction:column;max-width:100%;box-sizing:border-box;}
+#oc #wallbar .wbox details.soc{flex:1 1 auto;display:flex;flex-direction:column;}
+/* 3D: baaki buttons jaisa ubhaar, chhaya aur text ki parchhai */
+#oc #wallbar .wbox>span,#oc #wallbar .wbox details.soc>summary{display:flex;align-items:center;justify-content:center;flex:1 1 auto;box-sizing:border-box;max-width:100%;min-height:46px;text-align:center;
+  white-space:normal !important;font-size:15px !important;line-height:1.3;padding:7px 8px !important;border-radius:12px;list-style:none;
+  background-image:linear-gradient(180deg,rgba(255,255,255,.38),rgba(0,0,0,.18));
+  text-shadow:0 1px 0 rgba(0,0,0,.4),0 2px 3px rgba(0,0,0,.25);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.5),0 4px 0 rgba(0,0,0,.38),0 8px 9px rgba(0,0,0,.28);}
+#oc #wallbar .wbox details.soc>summary::-webkit-details-marker{display:none;}
+#oc #wallbar .wbox>span b{font-size:16px !important;}
+#oc #wallbar .wbox>span:active,#oc #wallbar .wbox details.soc>summary:active{transform:translateY(3px);box-shadow:inset 0 2px 0 rgba(255,255,255,.4),0 1px 0 rgba(0,0,0,.38);}
+#oc #wallbar .wbox details.soc>div{margin-top:8px;background:#fff;color:#111;border-radius:10px;border:1px solid #cbd5e1;}
+.dk #oc #wallbar .wbox details.soc>div{background:#161b26;color:#e5e7eb;border-color:#475569;}
 #oc #tools{display:flex;gap:4px;align-items:center;}
 #oc #tools button{flex:1 1 0;min-width:0;height:34px;margin:0;padding:0 2px;font-size:12px;white-space:nowrap;}
 #oc #tools #shgo{flex:1.7 1 0;}
@@ -4814,9 +4823,12 @@ def soc_html(sup, res, ss, rs, sk, rk, sup_full, res_full):
     d, hrs = soc_classify(float(sup), float(res), rec["sup"], rec["res"], ss, rs, sup_full, res_full)
     if d:
         head = f"SOC: {hrs} घंटा {'Bullish ⬆' if d > 0 else 'Bearish ⬇'}"
+        head_html = (f"<span style='color:#fef3c7'>SOC:</span> <span style='color:#cffafe'>{hrs} घंटा</span> "
+                     f"<span style='color:{'#ecfccb' if d > 0 else '#fee2e2'}'>{'Bullish ⬆' if d > 0 else 'Bearish ⬇'}</span>")
         col = "#15803d" if d > 0 else "#b91c1c"
     else:
         head = "SOC: साफ़ नहीं (उलटे संकेत)" if hrs is None else "SOC: नहीं (दोनों स्तर स्थिर)"
+        head_html = f"<span style='color:#fef3c7'>{head}</span>"
         col = "#475569"
 
     def side(name, base, cur, state, other):
@@ -4825,9 +4837,8 @@ def soc_html(sup, res, ss, rs, sk, rk, sup_full, res_full):
 
     note = f"{rec['at']} से तुलना" if rec["at"] else "पिछला शिफ्ट रिकॉर्ड नहीं: सिर्फ़ अभी का WTT / WTB"
     return ("<div><details class='soc'>"
-            f"<summary style='background:{col};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:13px;cursor:pointer'>{head} ▾</summary>"
-            "<div style='max-height:220px;overflow:auto;padding:5px 8px;font-size:11px;line-height:1.5'>" + SOC_GUIDE + f"<br>{note}</div></details>"
-            f"<div style='font-size:11px;padding:2px 6px'>{side('S', rec['sup'], float(sup), ss, sk)} · {side('R', rec['res'], float(res), rs, rk)}</div></div>")
+            f"<summary style='background:{col};color:#fff;border-radius:8px;padding:4px 10px;font-weight:800;font-size:13px;cursor:pointer'>{head_html} <span style='color:#fef3c7'>▾</span></summary>"
+            "<div style='max-height:220px;overflow:auto;padding:5px 8px;font-size:11px;line-height:1.5'>" + SOC_GUIDE + f"<br>{note}</div></details></div>")
 
 
 def coa_panel(df, spot, lv, wkr=None):
@@ -4970,10 +4981,15 @@ def coa_panel(df, spot, lv, wkr=None):
     h = [f"<div style='font-family:Arial,sans-serif;background:{bg};color:{fg};border:1px solid {bd};border-radius:12px;padding:12px;margin:8px 0'>"]
     h.append(f"<div style='font-size:12px;color:{sub};font-weight:700'>COA 1.0 · LTP Calculator</div>")
     # badge mein teer: WTT = ⬆, WTB = ⬇, Strong = "Strong"
-    _ar = {"S": "Strong", "T": "<b style='color:#fde047;font-size:18px'>⬆</b>", "B": "<b style='color:#fde047;font-size:18px'>⬇</b>"}
+    _ar = {"S": "Strong", "T": "<b style='color:#fef3c7;font-size:18px'>⬆</b>", "B": "<b style='color:#fef3c7;font-size:18px'>⬇</b>"}
+    _nm1, _sep, _nm2 = nm.partition(" (")
+    _cn = (f"<span style='color:#fef3c7'>COA {PDF_NO[n]}:</span> <span style='color:#ffffff'>{_nm1}</span>"
+           + (f" <span style='color:#cffafe'>({_nm2}</span>" if _sep else ""))
+    _cs = "<span style='color:#dcfce7'>S</span>"
+    _cr = "<span style='color:#fed7aa'>R</span>"
     st.session_state["coa_badge"] = (f"<span style='background:{ncol};color:#fff;border-radius:8px;padding:4px 10px;"
-                                     f"font-weight:800;font-size:13px;white-space:nowrap;display:inline-block'>COA {PDF_NO[n]}: {nm}"
-                                     f" &nbsp;|&nbsp; S {_ar[ss]} &nbsp;R {_ar[rs]}</span>")
+                                     f"font-weight:800;font-size:13px;white-space:nowrap;display:inline-block'>{_cn}"
+                                     f" &nbsp;|&nbsp; {_cs} {_ar[ss]} &nbsp;{_cr} {_ar[rs]}</span>")
     try:                                   # SOC box: COA badge ke theek neeche (Full Screen mein bhi)
         st.session_state["coa_badge"] += soc_html(sup, res, ss, rs, sk, rk,
                                                   min(pct(sup, "Put")) >= 75, min(pct(res, "Call")) >= 75)
