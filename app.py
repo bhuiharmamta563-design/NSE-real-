@@ -1,7 +1,7 @@
 """
 Veer Zone Pro: Indices + Stocks (single file: app.py)
 
-Install : pip install -r requirements.txt   (streamlit pandas numpy requests python-dotenv)
+Install : pip install -r requirements.txt   (streamlit pandas numpy requests python-dotenv google-genai)
           upstox_feed.py isi folder mein app.py ke saath rakhein (FeedClient, change_pct)
 Run     : streamlit run app.py
 
@@ -4085,6 +4085,101 @@ def resample_candles(c, minutes):
           .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
           .dropna().reset_index())
     return o
+
+
+# ---------------- AI Analyst (Google Antigravity agent, optional) ----------------
+AI_AGENT = "antigravity-preview-09-2026"
+AI_MODELS = {                                           # dropdown label -> model code (None = Antigravity agent)
+    "🧠 Gemini 4 Neon (balanced)": "gemini-4-neon",
+    "🔬 Gemini 4 Carbon (sabse strong)": "gemini-4-carbon",
+    "⚡ Gemini 4 Hydrogen (tez / sasta)": "gemini-4-hydrogen",
+    "🤖 Antigravity agent (sirf text)": None,
+}
+AI_SYSTEM = ("Tum ek anubhavi options analyst ho. Diye gaye option chain data ka hawala do, zaroorat ho to "
+             "Google Search se taaza khabar jancho, aur jawab Hinglish mein chhota aur seedha rakho. "
+             "Zaroorat padne par get_strike_data tool se kisi strike ka data maango. Yeh trading salah nahi hai.")
+
+
+def _gemini_key():
+    try:
+        k = str(st.secrets.get("GEMINI_API_KEY") or "").strip()
+    except Exception:                                   # secrets.toml hi na ho (sirf .env)
+        k = ""
+    return k or os.getenv("GEMINI_API_KEY", "").strip()
+
+
+def ask_ai_analyst(question, df, spot, name, expiry, n, max_rounds=4, model=None, image=None):
+    """Option chain ka ATM ke aas-paas ka hissa AI ko bhejta hai.
+    model=None -> Antigravity agent (sirf text). model="gemini-4-neon" jaisa naam -> seedha Gemini model (screenshot `image=(bytes, mime)` bhi le sakta hai)."""
+    from google import genai                             # sirf button dabane par import (google-genai install na ho to baaki app na ruke)
+    client = genai.Client(api_key=_gemini_key(), http_options={"api_version": "v1beta"})
+
+    d = df.sort_values("Strike").reset_index(drop=True)
+    i0 = int((d["Strike"].astype(float) - float(spot)).abs().idxmin())
+    cols = ["Strike", "Call OI", "Call OI Chg", "Call LTP", "Call Vol", "Put OI", "Put OI Chg", "Put LTP", "Put Vol"]
+    win = d.iloc[max(0, i0 - n): i0 + n + 1][[c for c in cols if c in d.columns]]
+    tot_c, tot_p = float(d["Call OI"].sum()), float(d["Put OI"].sum())
+    pcr = tot_p / tot_c if tot_c else 0.0
+
+    def get_strike_data(strike):
+        r = d[d["Strike"].astype(float) == float(strike)]
+        if r.empty:
+            return {"error": f"strike {strike} nahi mila"}
+        return {k: (float(v) if isinstance(v, (int, float, np.integer, np.floating)) else str(v))
+                for k, v in r.iloc[0][[c for c in cols if c in d.columns]].items()}
+
+    tool = {
+        "type": "function", "name": "get_strike_data",
+        "description": "Option chain se kisi ek strike ka OI, OI change, LTP aur volume (Call aur Put) lautata hai.",
+        "parameters": {"type": "object",
+                       "properties": {"strike": {"type": "number", "description": "jaise 24500"}},
+                       "required": ["strike"]},
+    }
+    tools = [{"type": "google_search"}, tool]            # dono turns mein bilkul ek jaisi list
+
+    prompt = (f"{AI_SYSTEM}\n\nInstrument: {name} | Expiry: {expiry} | Spot: {float(spot):.2f} | "
+              f"Poore chain ka PCR (OI): {pcr:.2f}\n\nATM ke aas-paas option chain:\n{win.to_csv(index=False)}\n"
+              f"Sawal: {question}")
+
+    if model:                                            # seedha Gemini model (Neon / Carbon / Hydrogen), screenshot ke saath bhi chalta hai
+        from google.genai import types
+        if image:
+            prompt += "\n\nSath me screenshot bhi hai (chart / option chain). Use dekh kar bhi jawab do."
+        parts = [prompt]
+        if image:
+            parts.append(types.Part.from_bytes(data=image[0], mime_type=image[1]))
+        gs = types.Tool(google_search=types.GoogleSearch())
+        last_err = None
+        for tl in ([gs, get_strike_data], [gs], None):    # pehle tools ke saath, na chale to kam tools ke saath
+            try:
+                cfg = types.GenerateContentConfig(tools=tl) if tl else None
+                r = client.models.generate_content(model=model, contents=parts, config=cfg)
+                return r.text or "Jawab nahi aaya (khali response)"
+            except Exception as e:
+                last_err = e
+                _dbg("ai_analyst_model", e)
+                if not any(w in str(e).lower() for w in ("tool", "function", "invalid_argument", "search")):
+                    break                                 # key / model naam / quota ki galti: dobara try karne ka fayda nahi
+        raise last_err
+
+    it = client.interactions.create(agent=AI_AGENT, input=prompt, environment="remote", tools=tools)
+    for _ in range(max_rounds):
+        if it.status != "requires_action":
+            break
+        done = {s.call_id for s in it.steps if s.type == "function_result"}
+        pending = [s for s in it.steps if s.type == "function_call" and s.id not in done and s.name == "get_strike_data"]
+        if not pending:
+            break
+        results = []
+        for s in pending:
+            try:
+                out = get_strike_data(**s.arguments)
+            except Exception as e:
+                out = {"error": str(e)[:100]}
+            results.append({"type": "function_result", "name": s.name, "call_id": s.id, "result": out})
+        it = client.interactions.create(agent=AI_AGENT, previous_interaction_id=it.id,
+                                        environment=it.environment_id, tools=tools, input=results)
+    return it.output_text or f"Jawab nahi aaya (status: {it.status})"
 
 
 # ---------------- Optional: Claude AI commentary ----------------
@@ -8716,6 +8811,39 @@ st.markdown(
     unsafe_allow_html=True)
 st.text_input("shift_bridge", key="shift_bridge", label_visibility="collapsed", on_change=_shift_bridge_cb)
 components.html(ANTI_SHAKE_JS, height=0)
+
+
+# AI Analyst: sidebar mein, auto-refresh wale fragment ke bahar (button dabane par hi chalta hai)
+with st.sidebar.expander("🤖 AI Analyst (Gemini)"):
+    if not _gemini_key():
+        st.caption("GEMINI_API_KEY secrets ya .env mein daalein (aistudio.google.com).")
+    elif today_ist() != chart_day or st.session_state.get("_is_past"):
+        st.caption("AI Analyst abhi sirf aaj ke live data par chalta hai.")
+    else:
+        _aim_label = st.selectbox("Model", list(AI_MODELS.keys()), index=0, key="ai_model")
+        _aim = AI_MODELS[_aim_label]
+        _aiq = st.text_area("Sawal", "PCR, OI aur OI change ke hisaab se support/resistance aur trend batao", key="ai_q", height=90)
+        _aifile = st.file_uploader("📸 Screenshot (optional)", type=["png", "jpg", "jpeg", "webp"], key="ai_img")
+        _aiimg = None
+        if _aifile is not None:
+            _aiimg = (_aifile.getvalue(), _aifile.type or "image/jpeg")
+            if _aim is None:                              # agent text-only hai, isliye screenshot ke liye Neon par shift
+                _aim = "gemini-4-neon"
+                st.caption("Screenshot ke liye Antigravity agent nahi chalta, isliye Gemini 4 Neon use hoga.")
+        if st.button("Analyse karo", key="ai_btn"):
+            _adf, _aspot = fetch_option_chain(inst_key, expiry_date)
+            if _adf.empty:
+                st.session_state["ai_ans"] = "Option chain ka data nahi mila."
+            else:
+                with st.spinner("Agent soch raha hai..."):
+                    try:
+                        st.session_state["ai_ans"] = ask_ai_analyst(_aiq, _adf, _aspot, inst_name, expiry_date, n_strikes, model=_aim, image=_aiimg)
+                    except Exception as _hx:
+                        _dbg("ai_analyst", _hx)
+                        st.session_state["ai_ans"] = f"AI error: {str(_hx)[:200]}"
+        if st.session_state.get("ai_ans"):
+            st.markdown(st.session_state["ai_ans"])
+            st.caption("Sirf vishleshan hai, trading salah nahi.")
 
 
 # Chhupi galtiyan (pehle chup-chaap dab jaati thi): sirf dekhne ke liye, ginti = kitni baar aayi
