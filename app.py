@@ -8279,7 +8279,7 @@ def render_sandwich(df, spot, ana, key, is_past=False):
         sv = ana["sandwich"]
     else:
         sv = sandwich_view(df, spot, None if is_past else oi_history_store().get(key), None if is_past else time.time())
-    if sv:
+    if sv and False:                      # panel hata diya (chart wala 🥪 Sandwich button chalta rahega)
         st.markdown(sandwich_html(sv, spot, ana), unsafe_allow_html=True)
 
 
