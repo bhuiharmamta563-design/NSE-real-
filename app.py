@@ -150,6 +150,13 @@ PAGE_LIGHT = """<style>
 [data-baseweb=popover] ul, [data-baseweb=menu], [data-baseweb=popover] li {background:#ffffff !important;color:#111111 !important;}
 [data-testid=stTickBarMin], [data-testid=stTickBarMax], [data-testid=stTickBar] {color:#374151 !important;}
 [data-testid=stRadio] label div p, [data-testid=stCheckbox] label p {color:#111111 !important;}
+[data-testid=stExpander] details, [data-testid=stExpander] summary, [data-testid=stExpander] summary:hover, [data-testid=stExpander] summary:focus, [data-testid=stExpander] summary:active, [data-testid=stExpander] details[open] > summary {background:#ffffff !important;color:#111111 !important;border-color:#d1d5db !important;}
+[data-testid=stExpander] summary *, [data-testid=stExpander] summary svg {color:#111111 !important;fill:#111111 !important;}
+[data-testid=stFileUploader] section, [data-testid=stFileUploaderDropzone] {background:#ffffff !important;border:1px dashed #9ca3af !important;}
+[data-testid=stFileUploader] section *, [data-testid=stFileUploaderDropzone] * {color:#111111 !important;}
+[data-testid=stFileUploader] small, [data-testid=stFileUploaderDropzoneInstructions] * {color:#6b7280 !important;}
+[data-testid=stFileUploader] button, [data-testid=stFileUploader] button * {background:#ffffff !important;color:#111111 !important;border:1px solid #d1d5db !important;}
+[data-testid=stFileUploader] svg {fill:#111111 !important;}
 </style>"""
 theme_pick = st.sidebar.radio("Theme", ["🌙 Dark", "🌆 Dim", "🌤️ Soft", "☀️ Light"], horizontal=True, index=2)
 st.session_state["theme_dark"] = theme_pick.startswith(("🌙", "🌆"))
