@@ -10,8 +10,6 @@ Secrets / .env keys:
   GEMINI_API_KEY      = "..."   (optional, FREE AI - aistudio.google.com)
   ANTHROPIC_API_KEY   = "..."   (optional, paid AI)
   GEMINI_MODEL        = "..."   (optional, default gemini-flash-latest)
-  TELEGRAM_BOT_TOKEN  = "..."   (alert ke liye, @BotFather se)
-  TELEGRAM_CHAT_ID    = "..."   (alert ke liye, aapka chat id)
 """
 import collections
 import hashlib
@@ -1804,8 +1802,7 @@ def background_step(reg):
     zones = [(src_, z["name"], float(z["full"][0]), float(z["full"][1]))
              for src_, zs in (("COMBO", combo), ("M2", ana.get("m2") or [])) for z in zs]
     state = reg.setdefault("alerts", {}).setdefault(f"{inst_name}|{expiry_date}|{now.date()}", {})
-    for msg in zone_alerts(zones, float(spot), c5, now, state)[1]:
-        tg_alert(f"{inst_name} {now:%H:%M}: {msg}")
+    zone_alerts(zones, float(spot), c5, now, state)
     with reg["lock"]:
         record_zone_results(zones, float(spot), c5, now, store.setdefault(f"{inst_name}|{now.date()}", {}))
     return f"🟢 chalu ({tag})"
@@ -5174,7 +5171,6 @@ def weekly_range_alert(q, spot, ana=None):
         st.toast("📣 " + msg)
     except Exception as _hx:
         _dbg("weekly_range_alert", _hx)
-    tg_alert(f"{inst_name}: {msg}")
 
 
 def render_vix_range(spot):
@@ -7764,7 +7760,7 @@ def advanced_alerts(df, key, now=None):
 
 
 
-# ---------------- Telegram alert (phone par message) ----------------
+# ---------------- Secrets padhne ka helper ----------------
 def _secret(name):
     try:
         v = st.secrets.get(name)
@@ -7773,34 +7769,6 @@ def _secret(name):
     return str(v or os.getenv(name) or "").strip()
 
 
-TG_TOKEN, TG_CHAT = _secret("TELEGRAM_BOT_TOKEN"), _secret("TELEGRAM_CHAT_ID")
-
-
-@st.cache_resource
-def _tg_memory():
-    return {"sent": {}, "error": "", "lock": threading.Lock()}
-
-
-def tg_alert(text, repeat_after=900):
-    """Telegram par message. Wahi message 15 minute tak dobara nahi jata."""
-    if not (TG_TOKEN and TG_CHAT):
-        return
-    mem, now = _tg_memory(), time.time()
-    with mem["lock"]:
-        if now - mem["sent"].get(text, 0) < repeat_after:
-            return
-        mem["sent"] = {k: v for k, v in mem["sent"].items() if now - v < 86400}
-        mem["sent"][text] = now
-
-    def send():
-        try:
-            r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
-                              data={"chat_id": TG_CHAT, "text": text}, timeout=10)
-            mem["error"] = "" if r.ok else str(r.json().get("description", r.status_code))
-        except Exception as e:                       # token URL mein hota hai, isliye poora error nahi dikhate
-            mem["error"] = type(e).__name__
-
-    threading.Thread(target=send, daemon=True).start()
 
 
 def market_open():
@@ -7963,6 +7931,18 @@ def render_trade_tools(df, spot, ana, is_past=False):
 
 
 def render_page():
+    # Fragment sirf yahi function dobara chalata hai, poori script nahi. Isliye `chart_day` purani (kal ki) tareekh par atka rehta tha
+    # aur chart "pichhla din" maan kar refresh hona band kar deta tha. Ab har refresh par aaj ki tareekh li jaati hai.
+    global chart_day
+    _td = today_ist()
+    if st.session_state.get("_load_day") not in (None, _td):      # raat 12 ke baad: poora page naye din ke liye dobara banao
+        st.session_state["_load_day"] = _td
+        try:
+            st.rerun(scope="app")
+        except TypeError:
+            st.rerun()
+    st.session_state.setdefault("_load_day", _td)
+    chart_day = _td
     df, spot = fetch_option_chain(inst_key, expiry_date)
     if not df.empty and chart_day == today_ist():
         df, _ov_msg = live_option_overlay(df, spot, n_strikes)
@@ -8046,13 +8026,10 @@ def render_page():
                 _cd, _src, _ = fetch_candles(inst_key)
             _c5a = day_5m_candles(_cd, _src)
             ana["combo"] = build_combo(df, spot, ana, n_strikes, _c5a)
-            run_zone_alerts(ana, spot, _c5a)          # chart ki patti; Telegram par zone alert background se jata hai
+            run_zone_alerts(ana, spot, _c5a)          # chart ki patti
         except Exception as _e:
             st.caption(f"COMBO zone / alert nahi bana: {_e}")
 
-        if not is_past and market_open():
-            for _msg in _alerts:
-                tg_alert(f"{inst_name}: {_msg}")
         _sw = st.session_state.get("shift_watch") or {}
         _vs_slot = st.empty()                  # patti aaye ya jaye, ye jagah (element ginti) wahi rehti hai
         # Volume shift (naya upar) patti hata di (user ki maang)
@@ -8353,10 +8330,6 @@ if st.sidebar.button("🔌 Live feed reset", key="feed_reset_btn"):
     get_nifty_feed_v2.clear()
     st.rerun()
 
-
-# Background jaanch: browser band ho tab bhi (app jaagti rahe to) Telegram par zone alert
-if TG_TOKEN and TG_CHAT:
-    background_recorder()["job"] = background_step
 
 
 
