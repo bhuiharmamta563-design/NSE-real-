@@ -4097,6 +4097,7 @@ def resample_candles(c, minutes):
 # ---------------- AI Analyst (Google Antigravity agent, optional) ----------------
 AI_AGENT = "antigravity-preview-09-2026"
 AI_MODELS = {                                           # dropdown label -> model code (None = Antigravity agent)
+    "✨ Gemini 3.8 Flash (naya, tez)": "gemini-3.8-flash",
     "🧠 Gemini 4 Neon (balanced)": "gemini-4-neon",
     "🔬 Gemini 4 Carbon (sabse strong)": "gemini-4-carbon",
     "⚡ Gemini 4 Hydrogen (tez / sasta)": "gemini-4-hydrogen",
