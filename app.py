@@ -4160,18 +4160,30 @@ def ask_ai_analyst(question, df, spot, name, expiry, n, max_rounds=4, model=None
             parts.append(types.Part.from_bytes(data=image[0], mime_type=image[1]))
         gs = types.Tool(google_search=types.GoogleSearch())
         last_err = None
-        for tl in ([gs, get_strike_data], [gs], None):    # pehle tools ke saath, na chale to kam tools ke saath
-            try:
-                cfg = types.GenerateContentConfig(tools=tl) if tl else None
-                r = client.models.generate_content(model=model, contents=parts, config=cfg)
-                return r.text or "Jawab nahi aaya (khali response)"
-            except Exception as e:
-                last_err = e
-                _dbg("ai_analyst_model", e)
-                if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
-                    raise RuntimeError("Gemini quota khatam. Thodi der baad try karo ya doosra model chuno.")
-                if not any(w in str(e).lower() for w in ("tool", "function", "invalid_argument", "search")):
-                    break                                 # key / model naam / quota ki galti: dobara try karne ka fayda nahi
+        quota_hit = []                                    # (model, poora error) jin models par 429 aaya
+        _fallbacks = [m for m in ("gemini-3.5-flash-lite",) if m != model]   # quota har model ka alag hota hai
+        for _m in [model] + _fallbacks:
+            _quota = False
+            for tl in ([gs, get_strike_data], [gs], None):    # pehle tools ke saath, na chale to kam tools ke saath
+                try:
+                    cfg = types.GenerateContentConfig(tools=tl) if tl else None
+                    r = client.models.generate_content(model=_m, contents=parts, config=cfg)
+                    _txt = r.text or "Jawab nahi aaya (khali response)"
+                    return _txt if _m == model else f"_(Quota khatam tha, isliye `{_m}` se jawab aaya)_\n\n{_txt}"
+                except Exception as e:
+                    last_err = e
+                    _dbg("ai_analyst_model", e)
+                    if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                        quota_hit.append((_m, str(e)))
+                        _quota = True
+                        break                             # is model par quota khatam: agle model par jao
+                    if not any(w in str(e).lower() for w in ("tool", "function", "invalid_argument", "search")):
+                        break                             # key / model naam ki galti: dobara try karne ka fayda nahi
+            if not _quota:
+                break                                     # quota ke alawa koi galti: fallback model par bhi wahi hogi
+        if quota_hit:
+            raise RuntimeError("Gemini quota khatam (" + ", ".join(m for m, _ in quota_hit) + "). Poora error: "
+                               + quota_hit[-1][1][:500])
         raise last_err
 
     it = client.interactions.create(agent=AI_AGENT, input=prompt, environment="remote", tools=tools)
@@ -8852,7 +8864,7 @@ with st.sidebar.expander("🤖 AI Analyst (Gemini)"):
                         st.session_state["ai_ans"] = ask_ai_analyst(_aiq, _adf, _aspot, inst_name, expiry_date, n_strikes, model=_aim, image=_aiimg)
                     except Exception as _hx:
                         _dbg("ai_analyst", _hx)
-                        st.session_state["ai_ans"] = f"AI error: {str(_hx)[:200]}"
+                        st.session_state["ai_ans"] = f"AI error: {str(_hx)[:700]}"
         if st.session_state.get("ai_ans"):
             st.markdown(st.session_state["ai_ans"])
             st.caption("Sirf vishleshan hai, trading salah nahi.")
