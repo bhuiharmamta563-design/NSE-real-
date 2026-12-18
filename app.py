@@ -4099,9 +4099,6 @@ AI_AGENT = "antigravity-preview-09-2026"
 AI_MODELS = {                                           # dropdown label -> model code (None = Antigravity agent)
     "✨ Gemini 3.8 Flash (naya, tez)": "gemini-3.8-flash",
     "🧠 Gemini 4 Neon (balanced)": "gemini-4-neon",
-    "🔬 Gemini 4 Carbon (sabse strong)": "gemini-4-carbon",
-    "⚡ Gemini 4 Hydrogen (tez / sasta)": "gemini-4-hydrogen",
-    "🤖 Antigravity agent (sirf text)": None,
 }
 AI_SYSTEM = ("Tum ek anubhavi options analyst ho. Diye gaye option chain data ka hawala do, zaroorat ho to "
              "Google Search se taaza khabar jancho, aur jawab Hinglish mein chhota aur seedha rakho. "
