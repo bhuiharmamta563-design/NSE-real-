@@ -3162,7 +3162,7 @@ function f1(x){ return x.toFixed(1); }
 
 var obOnly = false;
 var MODE = 'price', TF = 5, DS = {price: {}, vol: {}, oi: null, liq: null, m1: null, m2: null, cz: null, gk: null, mg: null};
-var XB = {liq: 'zliq', cz: 'zcz', mg: 'zmg', pb: 'zpb', gx: 'zgx', vr: 'zvr', pc: 'zpc', pg: 'zpg', sw: 'zsw'};                 // alag view wale button
+var XB = {liq: 'zliq', cz: 'zcz', mg: 'zmg', pb: 'zpb', gx: 'zgx', vr: 'zvr', pc: 'zpc', pg: 'zpg', sw: 'zsw', lc: 'zlc'};                 // alag view wale button
 function isX(m){ return XB.hasOwnProperty(m); }
 var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv) && ['liq', 'm1', 'm2', 'cz', 'mg', 'gx', 'vr', 'pg'].indexOf(o3.xv) < 0) wantX = o3.xv; } catch(e) {}
@@ -3898,7 +3898,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zsw" class="g" title="Sandwich: spot ke neeche/upar ka PCR, OI kendra, Call/Put deewar aur sambhavit range">🥪 Sandwich</button><button id="mP" class="g" title="Price + Zones">📈 Price</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zlc" class="g" title="LTP Calculator ke niyam: Support / Resistance (Vol / OI), peela box aur status (Strong / WTT / WTB)">🧮 LTP</button><button id="zsw" class="g" title="Sandwich: spot ke neeche/upar ka PCR, OI kendra, Call/Put deewar aur sambhavit range">🥪 Sandwich</button><button id="mP" class="g" title="Price + Zones">📈 Price</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -6773,6 +6773,39 @@ def pv_chart_zones(info, spot, c5=None, df=None):
     return zs, f"🧭 VALUE · {pvx['stance'][0]} {pvx['score']:+.0f} · POC {info['poc']:,.0f}"
 
 
+def ltp_chart_zones(df, spot):
+    """🧮 LTP chart view: LTP Calculator ke niyam (pdf_sr_side) se Support / Resistance, peela box (doosra, 75%+), Vol-max aur OI-max, status."""
+    spot = float(spot)
+    f0 = lambda v: f"{v:,.0f}"
+    stn = {"S": "Strong", "T": "WTT ⬆", "B": "WTB ⬇"}
+    tv = table_view(df, spot)
+    atm = float(df.iloc[(df["Strike"].astype(float) - spot).abs().argmin()]["Strike"])
+    step = float(pd.Series(sorted(df["Strike"].astype(float).unique())).diff().dropna().min() or 50.0)
+    pad = step * 0.12
+    zs, lv = [], {}
+    for sup, sd, col, nm in ((True, "supply", "#dc2626", "RESISTANCE"), (False, "demand", "#16a34a", "SUPPORT")):
+        r = pdf_sr_side(tv, spot, atm, float("inf"), sd)
+        if not r:
+            continue
+        lv[sup] = r["k"]
+        zs.append({"name": "LTP " + nm, "sup": sup, "full": (r["k"] - pad, r["k"] + pad), "color": col, "alpha": 0.30,
+                   "lab": f"🧮 {nm} {f0(r['k'])} · {r['basis']} · {stn.get(r['status'], '')} ({r['ypct']:.0f}%)"})
+        if r.get("y") is not None:
+            zs.append({"name": "LTP पीला", "sup": sup, "full": (r["y"] - pad, r["y"] + pad), "color": "#eab308", "alpha": 0.22,
+                       "lab": f"🧮 पीला box {f0(r['y'])} · {r['ypct']:.0f}%"})
+        for key, lab in (("Vol", "Volume"), ("OI", "OI")):
+            kt = r["cols"][key]["top"]
+            if kt != r["k"] and kt != r.get("y"):
+                zs.append({"name": "LTP " + lab, "sup": sup, "full": (kt - pad * 0.8, kt + pad * 0.8), "color": col, "alpha": 0.10,
+                           "lab": f"🧮 {lab}-max {f0(kt)}"})
+    title = "🧮 LTP CALCULATOR"
+    if True in lv and False in lv and lv[True] > lv[False]:
+        zs.append({"name": "LTP रेंज", "sup": False, "full": (lv[False], lv[True]), "color": "#2563eb", "alpha": 0.07,
+                   "lab": f"🧮 रेंज {f0(lv[False])} – {f0(lv[True])} ({f0(lv[True] - lv[False])} अंक)"})
+        title += f" · रेंज {f0(lv[False])}–{f0(lv[True])}"
+    return zs, title
+
+
 def sandwich_chart_zones(sv, spot, ana, df, expiry):
     """🥪 Sandwich chart view: sabse paas ki Call / Put deewar, agli aur sabse badi deewar, patle raste, OI kendra, Max Pain
     aur in sab se bani sambhavit range (kitne se kitna). Range deewaron se bana anumaan hai, guarantee nahi."""
@@ -7415,6 +7448,14 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                 st.session_state[_hk2] = _ph[-60:]
     except Exception as _e7:
         st.caption(f"POC view nahi bana: {_e7}")
+    _lc_chart = None
+    try:
+        if _liq:
+            _lzs, _ltt = ltp_chart_zones(df, float(spot))
+            if _lzs:
+                _lc_chart = method_chart_data(_liq, _lzs, _ltt + f" · {_ist_now():%d %b}", "lc")
+    except Exception as _e9:
+        st.caption(f"LTP view nahi bana: {_e9}")
     _sw_chart = None
     try:                               # 🥪 Sandwich button: chart par range + deewarein
         if _liq and ana.get("sandwich"):
@@ -7459,7 +7500,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     st.session_state["_plan_last"] = _plan_html
     with _plan_push:                   # plan na bane to khali bhejo: box sikud jata hai, par element hata nahi (neeche ka sab sthir)
         components.html(push_html("plan", {"html": _plan_html}), height=0)
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "pc": _pc, "sw": _sw_chart, "az": _az, "alerts": ana.get("zalerts") or [],
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "pc": _pc, "sw": _sw_chart, "lc": _lc_chart, "az": _az, "alerts": ana.get("zalerts") or [],
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
 
