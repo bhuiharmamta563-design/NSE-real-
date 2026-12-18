@@ -4128,7 +4128,9 @@ def ask_ai_analyst(question, df, spot, name, expiry, n, max_rounds=4, model=None
     tot_c, tot_p = float(d["Call OI"].sum()), float(d["Put OI"].sum())
     pcr = tot_p / tot_c if tot_c else 0.0
 
-    def get_strike_data(strike):
+    def get_strike_data(strike: float) -> dict:
+        """Option chain se ek strike ka Call/Put OI, OI change, LTP aur volume lautata hai.
+        strike: strike price, jaise 24500"""
         r = d[d["Strike"].astype(float) == float(strike)]
         if r.empty:
             return {"error": f"strike {strike} nahi mila"}
@@ -4165,6 +4167,8 @@ def ask_ai_analyst(question, df, spot, name, expiry, n, max_rounds=4, model=None
             except Exception as e:
                 last_err = e
                 _dbg("ai_analyst_model", e)
+                if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                    raise RuntimeError("Gemini quota khatam. Thodi der baad try karo ya doosra model chuno.")
                 if not any(w in str(e).lower() for w in ("tool", "function", "invalid_argument", "search")):
                     break                                 # key / model naam / quota ki galti: dobara try karne ka fayda nahi
         raise last_err
