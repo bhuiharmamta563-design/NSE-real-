@@ -3383,7 +3383,7 @@ function drawPrice(){
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
   var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
   if (lvOn === false) LN = LN.filter(function(l){ return !LVRE.test(l.lab); });
-  if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0 || (lvOn !== false && (LVRE.test(l.lab) || l.lab.indexOf('MP ') === 0)); });
+  if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0 || /^EO[SR] /.test(l.lab) || (lvOn !== false && (LVRE.test(l.lab) || l.lab.indexOf('MP ') === 0)); });
   if (!liqOn) LN = LN.concat(poiLine());
   LN = LN.concat(rangeLines());
   var a = view.a, b = view.b, lo = view.lo, hi = view.hi, span = b - a, slot = pw / span, rng = hi - lo;
@@ -3476,7 +3476,7 @@ function drawPrice(){
   var tg = LN.map(function(l){
     var y = Y(l.val), arrow = '';
     if (y < T) { y = T + 9; arrow = '\u25B2 '; } else if (y > T + ph) { y = T + ph - 9; arrow = '\u25BC '; }
-    return {l: l, y: y, t: arrow + ((LVRE.test(l.lab) || /PCR|^MP |^OI MID/.test(l.lab)) ? l.lab : pfmt(l.val))};
+    return {l: l, y: y, t: arrow + ((LVRE.test(l.lab) || /PCR|^MP |^OI MID|^EO[SR] /.test(l.lab)) ? l.lab : pfmt(l.val))};
   });
   ZS.forEach(function(z){                       // screen se bahar ke zone ka tag (▲ / ▼)
     var yc = Y((z.lo + z.hi) / 2);
