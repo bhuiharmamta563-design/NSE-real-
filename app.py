@@ -2218,9 +2218,11 @@ def shift_badges(pdf):
 
 
 # Strike ke upar wale ▼ ▲ box ke rang (yahin se badlein)
-DV_BG = "#1e293b"    # peeche ka rang (gehra neela-kaala)
-DV_DN = "#fca5a5"    # ▼ ka rang (halka laal)
-DV_UP = "#86efac"    # ▲ ka rang (halka hara)
+DV_BG = "#ffffff"    # peeche ka rang (safed)
+DV_DN = "#b91c1c"    # ▼ ka rang (laal)
+DV_UP = "#15803d"    # ▲ ka rang (hara)
+DV_BORDER = "#bbbbbb"   # chhote ▼ ▲ box ki kinaar
+DV_MUTED = "#555555"    # "max Vol" likhe ka rang
 
 
 def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT", shift=None, marks=None, vm_txt=None, compact=False,
@@ -2346,9 +2348,9 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
                     _L = [f"{_sym}{lb} {_fn(md):,.0f}" for lb, md in (("Prem", "Premium"), ("Ratio", "LTP Ratio"), ("Delta", "Delta"), ("Comb", "Combined"))]
                     _oth = (f'<span style="color:{DV_UP}">▲{_eorv(_fm):,.0f}</span>' if _sd == "Put" else f'<span style="color:{DV_DN}">▼{_eosv(_fm):,.0f}</span>')
                     _dv_strike = (f'<div style="{_sty};color:{_col};background:{DV_BG};border:1px solid {_col};border-radius:6px;padding:1px 3px;margin-bottom:2px">'
-                                  f'{_L[0]} · {_L[1]}<br>{_L[2]} · {_L[3]}<br><span style="color:#cbd5e1">max Vol</span> {_oth}</div>')
+                                  f'{_L[0]} · {_L[1]}<br>{_L[2]} · {_L[3]}<br><span style="color:{DV_MUTED}">max Vol</span> {_oth}</div>')
                 elif _ok_p and _ok_c:
-                    _dv_strike = (f'<div style="{_sty};background:{DV_BG};border:1px solid {DV_BG};border-radius:6px;padding:1px 4px;margin-bottom:2px;display:flex;justify-content:space-between;gap:6px">'
+                    _dv_strike = (f'<div style="{_sty};background:{DV_BG};border:1px solid {DV_BORDER};border-radius:6px;padding:1px 4px;margin-bottom:2px;display:flex;justify-content:space-between;gap:6px">'
                                   f'<span style="color:{DV_DN}">▼{_eosv(_fm):,.0f}</span><span style="color:{DV_UP}">▲{_eorv(_fm):,.0f}</span></div>')
             except Exception as _e:
                 _dbg("div_chain_slim", _e)
