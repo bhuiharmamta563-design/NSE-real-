@@ -2217,6 +2217,12 @@ def shift_badges(pdf):
                 f'<span>{v[0]}</span><span>{v[1]}</span></div>') for k, v in cells.items()}
 
 
+# Strike ke upar wale ▼ ▲ box ke rang (yahin se badlein)
+DV_BG = "#1e293b"    # peeche ka rang (gehra neela-kaala)
+DV_DN = "#fca5a5"    # ▼ ka rang (halka laal)
+DV_UP = "#86efac"    # ▲ ka rang (halka hara)
+
+
 def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT", shift=None, marks=None, vm_txt=None, compact=False,
                      pdf=None, slim=False, erev=None):
     marks = marks or {}
@@ -2282,6 +2288,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         _dbg("shift_badges", e_)
         _shb = {}
     pcr_tags = []
+    top_tags = []        # strike number ke JUST UPAR dikhne wali chiz (▼ ▲ box)
     _ps = build_table_body.__dict__.get("_prev_spot")            # pichhle refresh ke bhav se tulna: upar 🐂, neeche 🐻, barabar 😐
     _toon = "😐" if _ps is None or float(spot) == _ps else ("🐂" if float(spot) > _ps else "🐻")
     if _ps is None or float(spot) != _ps:
@@ -2334,14 +2341,15 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
                 _ok_p, _ok_c = float(_rr.get("Put LTP", 0) or 0) > 0, float(_rr.get("Call LTP", 0) or 0) > 0
                 _sty = "font-size:9px;font-weight:700;line-height:1.25;white-space:nowrap"
                 if float(s) == _vmax["Put"] and _ok_p or float(s) == _vmax["Call"] and _ok_c:
-                    _sd, _col, _sym, _fn = (("Put", "#b91c1c", "▼", _eosv) if float(s) == _vmax["Put"] else ("Call", "#15803d", "▲", _eorv))
+                    # Ye box ab strike ke JUST UPAR dikhta hai (neeche nahi). Rang yahin se badlein: DV_BG (peeche ka), DV_DN (▼), DV_UP (▲)
+                    _sd, _col, _sym, _fn = (("Put", DV_DN, "▼", _eosv) if float(s) == _vmax["Put"] else ("Call", DV_UP, "▲", _eorv))
                     _L = [f"{_sym}{lb} {_fn(md):,.0f}" for lb, md in (("Prem", "Premium"), ("Ratio", "LTP Ratio"), ("Delta", "Delta"), ("Comb", "Combined"))]
-                    _oth = (f'<span style="color:#15803d">▲{_eorv(_fm):,.0f}</span>' if _sd == "Put" else f'<span style="color:#b91c1c">▼{_eosv(_fm):,.0f}</span>')
-                    _dv_strike = (f'<div style="{_sty};color:{_col};background:#fff;border:1px solid {_col};border-radius:6px;padding:1px 3px;margin-top:2px">'
-                                  f'{_L[0]} · {_L[1]}<br>{_L[2]} · {_L[3]}<br><span style="color:#555">max Vol</span> {_oth}</div>')
+                    _oth = (f'<span style="color:{DV_UP}">▲{_eorv(_fm):,.0f}</span>' if _sd == "Put" else f'<span style="color:{DV_DN}">▼{_eosv(_fm):,.0f}</span>')
+                    _dv_strike = (f'<div style="{_sty};color:{_col};background:{DV_BG};border:1px solid {_col};border-radius:6px;padding:1px 3px;margin-bottom:2px">'
+                                  f'{_L[0]} · {_L[1]}<br>{_L[2]} · {_L[3]}<br><span style="color:#cbd5e1">max Vol</span> {_oth}</div>')
                 elif _ok_p and _ok_c:
-                    _dv_strike = (f'<div style="{_sty};background:#fff;border:1px solid #bbb;border-radius:6px;padding:1px 3px;margin-top:2px;display:flex;justify-content:space-between">'
-                                  f'<span style="color:#b91c1c">▼{_eosv(_fm):,.0f}</span><span style="color:#15803d">▲{_eorv(_fm):,.0f}</span></div>')
+                    _dv_strike = (f'<div style="{_sty};background:{DV_BG};border:1px solid {DV_BG};border-radius:6px;padding:1px 4px;margin-bottom:2px;display:flex;justify-content:space-between;gap:6px">'
+                                  f'<span style="color:{DV_DN}">▼{_eosv(_fm):,.0f}</span><span style="color:{DV_UP}">▲{_eorv(_fm):,.0f}</span></div>')
             except Exception as _e:
                 _dbg("div_chain_slim", _e)
         if show_div_chain and not (compact or slim):
@@ -2371,7 +2379,9 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             zone_td = f'<td style="background-color:{sbg}">{"".join(tags.get(fs(s), [])) or "-"}</td>'
 
         _p = r["Put OI"] / r["Call OI"] if r["Call OI"] else 0
-        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])) + ((erev or {}).get(float(s), "")) + _shb.get(float(s), "") + _dv_strike)
+        # R% / S% wale shift badge hata diye (user ki maang); _dv_strike ab strike ke upar jata hai
+        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])) + ((erev or {}).get(float(s), "")))
+        top_tags.append(_dv_strike)
         rows.append(
             f'<tr class="{"atm" if is_atm else ""}">'
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
@@ -2405,7 +2415,13 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         if "<!--/strike-->" in h:
             head_, tail_ = h.split("<!--/strike-->")
             k_ = head_.rfind("</td>")
-            rows[i] = head_[:k_] + pcr_tags.pop(0) + head_[k_:] + tail_
+            _o_ = head_.rfind("<td", 0, k_)                 # strike wale cell ka shuru
+            _g_ = head_.find(">", _o_) + 1 if _o_ >= 0 else -1
+            _top = top_tags.pop(0)
+            if _g_ > 0 and _g_ <= k_:
+                rows[i] = head_[:_g_] + _top + head_[_g_:k_] + pcr_tags.pop(0) + head_[k_:] + tail_
+            else:
+                rows[i] = head_[:k_] + pcr_tags.pop(0) + head_[k_:] + tail_
 
     put_cols = (3 if show_summary else 2) if slim else (6 if show_summary else 5)
     call_cols = 2 if slim else (3 if compact else 5)
