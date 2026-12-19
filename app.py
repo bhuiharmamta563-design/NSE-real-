@@ -8178,6 +8178,168 @@ def render_sandwich(df, spot, ana, key, is_past=False):
         st.markdown(sandwich_html(sv, spot, ana), unsafe_allow_html=True)
 
 
+# ---------------- AI Analysis (OpenRouter, free model) ----------------
+# Secrets mein OPENROUTER_API_KEY daalein (.streamlit/secrets.toml). Model badalna ho to OPENROUTER_MODEL (default: openrouter/free).
+# Call sirf 'Analyze' button dabane par jati hai.
+AI_API_URL = "https://openrouter.ai/api/v1/chat/completions"
+AI_DEFAULT_MODEL = "openrouter/free"  # OpenRouter khud ek free model chun leta hai
+AI_CACHE_TTL_SECONDS = 600  # 10 minute: same data par dobara call nahi jayegi
+AI_REQUEST_TIMEOUT = 60
+
+AI_SYSTEM_PROMPT = (
+    "You are an options-market analyst assistant for Indian index and stock "
+    "options. You are given a summary of option chain data. Write a SHORT "
+    "analysis in simple Hinglish (Hindi in Roman letters mixed with common "
+    "English trading terms). Use ONLY the numbers given; never invent levels "
+    "or data. Format exactly:\n"
+    "Bias: Bullish / Bearish / Sideways (ek line mein kaaran)\n"
+    "Support: ...\n"
+    "Resistance: ...\n"
+    "Dhyaan rakhne wali baat: ... (1-2 points)\n"
+    "Max 120 words. Do not give buy/sell orders or guarantees."
+)
+
+
+class AIAnalysisError(Exception):
+    """Saaf message wali error jo UI mein dikhayi jayegi."""
+
+
+def _get_secret(name, default=None):
+    try:
+        value = st.secrets.get(name)
+    except Exception:
+        value = None
+    return value or os.environ.get(name) or default
+
+
+def _call_openrouter(api_key, model, summary_json):
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "X-Title": "Veer Zone Pro",
+    }
+    body = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": AI_SYSTEM_PROMPT},
+            {"role": "user", "content": "Option chain summary:\n" + summary_json},
+        ],
+        "max_tokens": 500,
+        "temperature": 0.3,
+    }
+    try:
+        resp = requests.post(
+            AI_API_URL, headers=headers, json=body, timeout=AI_REQUEST_TIMEOUT
+        )
+    except requests.Timeout:
+        raise AIAnalysisError("Server ne time par jawab nahi diya. Dobara try karein.")
+    except requests.RequestException:
+        raise AIAnalysisError("Internet ya OpenRouter se connect nahi ho paya.")
+
+    if resp.status_code == 401:
+        raise AIAnalysisError("API key galat hai ya hat chuki hai. Secrets check karein.")
+    if resp.status_code == 402:
+        raise AIAnalysisError("OpenRouter account mein credit/balance ki dikkat hai.")
+    if resp.status_code == 429:
+        raise AIAnalysisError(
+            "Free limit khatam ho gayi (20 request/minute, 50/din). Thodi der baad try karein."
+        )
+    if resp.status_code != 200:
+        raise AIAnalysisError(f"OpenRouter error {resp.status_code}. Dobara try karein.")
+
+    try:
+        data = resp.json()
+        text = data["choices"][0]["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise AIAnalysisError("Jawab samajh nahi aaya. Dobara try karein.")
+
+    text = (text or "").strip()
+    if not text:
+        raise AIAnalysisError("Model ne khali jawab diya. Dobara try karein.")
+    return text
+
+
+# Sirf safal jawab cache hote hain (exception cache nahi hoti).
+@st.cache_data(ttl=AI_CACHE_TTL_SECONDS, show_spinner=False)
+def _cached_analysis(api_key, model, summary_json):
+    return _call_openrouter(api_key, model, summary_json)
+
+
+def render_ai_analysis(summary, title="AI Analysis"):
+    """Section dikhata hai. Call sirf 'Analyze' button dabane par jati hai."""
+    st.subheader(title)
+
+    api_key = _get_secret("OPENROUTER_API_KEY")
+    model = _get_secret("OPENROUTER_MODEL", AI_DEFAULT_MODEL)
+
+    if not api_key:
+        st.info(
+            "AI Analysis ke liye secrets mein OPENROUTER_API_KEY daaliye "
+            "(.streamlit/secrets.toml)."
+        )
+        return
+
+    summary_json = json.dumps(summary, ensure_ascii=False, sort_keys=True, default=str)
+    # Live data mein summary har refresh par badalti hai, isliye button aur
+    # result ki key symbol par tiki hai (summary ke hash par nahi).
+    sym = hashlib.md5(str(summary.get("symbol", "x")).encode("utf-8")).hexdigest()[:8]
+    state_key = f"ai_analysis_result_{sym}"
+    time_key = f"ai_analysis_time_{sym}"
+
+    if st.button("Analyze", key=f"ai_btn_{sym}"):
+        with st.spinner("AI soch raha hai..."):
+            try:
+                st.session_state[state_key] = _cached_analysis(
+                    api_key, model, summary_json
+                )
+                st.session_state[time_key] = datetime.now().strftime("%H:%M:%S")
+            except AIAnalysisError as err:
+                st.session_state.pop(state_key, None)
+                st.error(str(err))
+            except Exception:
+                st.session_state.pop(state_key, None)
+                st.error("Kuch gadbad ho gayi. Dobara try karein.")
+
+    result = st.session_state.get(state_key)
+    if result:
+        st.markdown(result)
+        st.caption(
+            f"Banaya gaya: {st.session_state.get(time_key, '')} (us waqt ke data par). "
+            "Yeh sirf AI ka andaza hai, trading salah nahi. Galat bhi ho sakta hai."
+        )
+
+
+def render_ai_section(df, spot, ana):
+    """AI Analysis (OpenRouter, free model). Call sirf 'Analyze' button dabane par jati hai.
+    Upar wale AI block ko summary bhejta hai."""
+    import re as _re
+    summ = {"symbol": inst_name, "spot": round(float(spot), 2), "expiry": str(expiry_date)}
+    try:
+        summ["max_pain"] = str(ana.get("max_pain"))
+        summ["pcr"] = round(float(ana.get("pcr")), 2)
+        summ["bias"] = _re.sub(r"[^\w /\-]", "", str(ana.get("bias", ""))).strip()
+        summ["total_call_oi"] = float(df["Call OI"].sum())
+        summ["total_put_oi"] = float(df["Put OI"].sum())
+        summ["top_call_oi_strikes"] = [float(x) for x in df.nlargest(3, "Call OI")["Strike"]]
+        summ["top_put_oi_strikes"] = [float(x) for x in df.nlargest(3, "Put OI")["Strike"]]
+    except Exception as _e:
+        _dbg("ai_summary", _e)
+    try:
+        _ocl = st.session_state.get("oc_levels") or {}
+        if _ocl.get("sup") is not None:
+            summ["support_level"] = _ocl["sup"]
+        if _ocl.get("res") is not None:
+            summ["resistance_level"] = _ocl["res"]
+        _cb = _re.sub(r"<[^>]+>", " ", st.session_state.get("coa_badge", "") or "")
+        _cb = " ".join(_cb.split())
+        if _cb:
+            summ["coa_badge"] = _cb[:120]
+        summ["model_reasons"] = [_re.sub(r"[^\w .,()\-/]", "", str(r_)) for r_ in (ana.get("reasons") or [])[:4]]
+    except Exception as _e:
+        _dbg("ai_summary2", _e)
+    render_ai_analysis(summ)
+
+
 def render_page():
     # Fragment sirf yahi function dobara chalata hai, poori script nahi. Isliye `chart_day` purani (kal ki) tareekh par atka rehta tha
     # aur chart "pichhla din" maan kar refresh hona band kar deta tha. Ab har refresh par aaj ki tareekh li jaati hai.
@@ -8329,6 +8491,12 @@ def render_page():
         except Exception as _e:
             _dbg("sandwich", _e)
         render_table(df, spot, n_strikes, ana, show_summary, inst_name, TABLE_H)
+
+        # ---- AI Analysis (OpenRouter free model; sirf 'Analyze' dabane par chalta hai) ----
+        try:
+            render_ai_section(df, spot, ana)
+        except Exception as _e:
+            st.caption(f"AI Analysis nahi bana: {_e}")
 
         # ---- Charts with Supply / Demand zones ----
         render_charts(df, spot, ana, n_strikes)
