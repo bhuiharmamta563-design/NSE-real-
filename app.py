@@ -8195,8 +8195,14 @@ AI_SYSTEM_PROMPT = (
     "Bias: Bullish / Bearish / Sideways (ek line mein kaaran)\n"
     "Support: ...\n"
     "Resistance: ...\n"
+    "Jhukaav: Buy-side / Sell-side / Wait - sirf ek, saath mein ek SHART "
+    "(jaise 'agar <given level> ke upar tike to'). Yeh sirf ek sanket hai, order nahi.\n"
+    "COA se mel: summary ke 'coa_badge' se Jhukaav ko milao - 'Mel khata hai' / "
+    "'Mel nahi khata' (ek line mein kaaran). Agar coa_badge nahi hai to likho 'COA data nahi'. "
+    "Agar Jhukaav aur COA alag hon to Wait ko tarjeeh do.\n"
     "Dhyaan rakhne wali baat: ... (1-2 points)\n"
-    "Max 120 words. Do not give buy/sell orders or guarantees."
+    "Max 150 words. Strike/level sirf wahi lo jo summary mein diye hain. "
+    "Kabhi guarantee ya pakka munafa mat batao. Data kam ya mixed ho to Wait likho."
 )
 
 
