@@ -344,7 +344,17 @@ chart_gap_pct = st.sidebar.slider("📐 Chart ke upar/niche khali jagah (%)", 0,
 CHART_GAP = chart_gap_pct / 100.0
 fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minute)", value=False)
 pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
+DIV_MODES = ["Premium (Strike ± LTP)", "LTP Ratio (Step × Side LTP ÷ (Call+Put))", "Delta (Step × |Delta| × 0.85)",
+             "Combined (teeno ka average)"]
+if st.session_state.get("div_mode") not in DIV_MODES:
+    st.session_state["div_mode"] = DIV_MODES[0]
+DIV_MODE = st.sidebar.radio("🧮 Diversion formula (EOS / EOR)", DIV_MODES, key="div_mode",
+                            help="EOS = Support strike − Put diversion, EOR = Resistance strike + Call diversion. "
+                                 "Premium: diversion = us side ka LTP. LTP Ratio: Step × Side LTP ÷ (Call LTP + Put LTP). "
+                                 "Delta: Step × |Delta| × 0.85. Combined: teeno ka average. Option chain aur chart ke 🧮 button se bhi badal sakte hain.")
 chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True, key="k_chain_3d")
+show_div_chain = st.sidebar.checkbox("🔀 Option chain mein har strike par EOS / EOR (Diversion)", value=True, key="k_div_chain",
+                                      help="Call LTP ke neeche EOR (Strike + Call diversion), Put LTP ke neeche EOS (Strike − Put diversion). Upar chuna hua Diversion formula lagta hai.")
 
 
 focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
@@ -504,6 +514,39 @@ def fs(x):
     """Strike ko saaf dikhao: 25000.0 -> 25000, 392.5 -> 392.5"""
     x = float(x)
     return int(x) if x == int(x) else round(x, 2)
+
+
+def div_offset_by(d, k, side, step, mode):
+    """Diversion (points) ek strike par, diye hue mode se. mode: "Premium" | "LTP Ratio" | "Delta" | "Combined".
+    Combined = jitne tareeke bane unka average. Data na mile to 0.0."""
+    try:
+        r = d[d["Strike"] == k]
+        if r.empty:
+            return 0.0
+        r = r.iloc[0]
+        own = float(r.get(f"{side} LTP", 0) or 0)
+        oth = float(r.get(("Put" if side == "Call" else "Call") + " LTP", 0) or 0)
+        if own <= 0:
+            return 0.0
+        dl = abs(float(r.get(f"{side} Delta", 0) or 0))
+        vals = {"Premium": own,
+                "LTP Ratio": float(step) * own / (own + oth) if own + oth > 0 else None,
+                "Delta": float(step) * dl * 0.85 if dl > 0 else None}
+        if mode.startswith("Combined"):
+            ok = [v for v in vals.values() if v is not None]
+            return sum(ok) / len(ok) if ok else own
+        key = "Delta" if mode.startswith("Delta") else ("LTP Ratio" if mode.startswith("LTP Ratio") else "Premium")
+        v = vals[key]
+        if v is None:                               # Delta nahi mila: LTP Ratio, phir Premium
+            v = vals["LTP Ratio"] if vals["LTP Ratio"] is not None else own
+        return float(v)
+    except Exception:
+        return 0.0
+
+
+def div_offset(d, k, side, step):
+    """Sidebar ke DIV_MODE wala diversion (points). EOS = K - Put diversion, EOR = K + Call diversion."""
+    return div_offset_by(d, k, side, step, globals().get("DIV_MODE", "Premium"))
 
 
 NEAR_K = 10  # Zone 1 (Support/Resistance) spot ke sabse paas ke itne strikes mein se hi chuna jayega
@@ -1963,14 +2006,14 @@ def plain_cell(text, bg, bold=False):
     return f'<td style="background-color:{bg};{w}">{text}</td>'
 
 
-def ltp_cell(ltp, bg, is_call, strike, spot, delta=0.0, gamma=0.0):
+def ltp_cell(ltp, bg, is_call, strike, spot, delta=0.0, gamma=0.0, div_txt=""):
     """LTP aur uske neeche 50 point chaal par andaazan naya LTP."""
     # bhav apni disha mein 50 point chale (Call: upar, Put: neeche) to andaazan naya LTP: Delta + aadha Gamma
     d_, g_ = abs(float(delta or 0)), abs(float(gamma or 0))
     gain = min(d_ * 50 + 0.5 * g_ * 50 * 50, 50.0)
     mv_txt = (f'<div class="mv" style="font-size:9px;font-weight:700;color:{"#15803d" if is_call else "#b91c1c"}">'
               f'{"▲" if is_call else "▼"}50: {float(ltp) + gain:.1f} (+{gain:.1f})</div>') if d_ > 0 and float(ltp) > 0 else ""
-    return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}' + mv_txt + '</td>')
+    return (f'<td style="background-color:{bg};font-weight:700;">{float(ltp):.2f}' + mv_txt + div_txt + '</td>')
 
 
 def shift_header_html(sh, side):
@@ -2252,6 +2295,11 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         f'<span style="display:inline-block;border:2px solid #fff;border-radius:999px;padding:0 9px;background:rgba(0,0,0,.28);font-size:13px;line-height:1.35">{spot:,.2f}</span> '
         f'<span style="display:inline-block;width:22px;height:22px;line-height:22px;border:2px solid #fff;border-radius:50%;background:#fff;font-size:13px;text-align:center;vertical-align:middle">{_toon}</span> ◀</td></tr>'
     )
+    try:
+        _vmax = {"Call": float(view.loc[view["Call Vol"].astype(float).idxmax(), "Strike"]),
+                 "Put": float(view.loc[view["Put Vol"].astype(float).idxmax(), "Strike"])}
+    except Exception:
+        _vmax = {"Call": None, "Put": None}
     for _, r in view.iterrows():
         s = r["Strike"]
         if not spot_done and s > spot:
@@ -2274,6 +2322,48 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             bg_css = f"background-color:{strike_bg}"
 
         rv_html = ""
+        _dv_c = _dv_p = ""
+        _dv_strike = ""
+        if show_div_chain and slim and not compact:      # slim (mobile) view: LTP column nahi, isliye strike ke neeche
+            try:
+                _st_ = float(d["Strike"].diff().dropna().min() or 50.0)
+                _rr = view.loc[view["Strike"] == s].iloc[0]
+                _eosv = lambda m: float(s) - div_offset_by(view, s, "Put", _st_, m)
+                _eorv = lambda m: float(s) + div_offset_by(view, s, "Call", _st_, m)
+                _fm = DIV_MODE
+                _ok_p, _ok_c = float(_rr.get("Put LTP", 0) or 0) > 0, float(_rr.get("Call LTP", 0) or 0) > 0
+                _sty = "font-size:9px;font-weight:700;line-height:1.25;white-space:nowrap"
+                if float(s) == _vmax["Put"] and _ok_p or float(s) == _vmax["Call"] and _ok_c:
+                    _sd, _col, _sym, _fn = (("Put", "#b91c1c", "▼", _eosv) if float(s) == _vmax["Put"] else ("Call", "#15803d", "▲", _eorv))
+                    _L = [f"{_sym}{lb} {_fn(md):,.0f}" for lb, md in (("Prem", "Premium"), ("Ratio", "LTP Ratio"), ("Delta", "Delta"), ("Comb", "Combined"))]
+                    _oth = (f'<span style="color:#15803d">▲{_eorv(_fm):,.0f}</span>' if _sd == "Put" else f'<span style="color:#b91c1c">▼{_eosv(_fm):,.0f}</span>')
+                    _dv_strike = (f'<div style="{_sty};color:{_col};background:#fff;border:1px solid {_col};border-radius:6px;padding:1px 3px;margin-top:2px">'
+                                  f'{_L[0]} · {_L[1]}<br>{_L[2]} · {_L[3]}<br><span style="color:#555">max Vol</span> {_oth}</div>')
+                elif _ok_p and _ok_c:
+                    _dv_strike = (f'<div style="{_sty};background:#fff;border:1px solid #bbb;border-radius:6px;padding:1px 3px;margin-top:2px;display:flex;justify-content:space-between">'
+                                  f'<span style="color:#b91c1c">▼{_eosv(_fm):,.0f}</span><span style="color:#15803d">▲{_eorv(_fm):,.0f}</span></div>')
+            except Exception as _e:
+                _dbg("div_chain_slim", _e)
+        if show_div_chain and not (compact or slim):
+            try:
+                _st_ = float(d["Strike"].diff().dropna().min() or 50.0)
+
+                def _dv_html(side, sign, col, tag):
+                    if float(view.loc[view["Strike"] == s].iloc[0].get(f"{side} LTP", 0) or 0) <= 0:
+                        return ""
+                    if float(s) == _vmax[side]:             # sabse zyada Volume wala strike: chaaron tareeke
+                        _ls = []
+                        for _lb, _md in (("Prem", "Premium"), ("Ratio", "LTP Ratio"), ("Delta", "Delta"), ("Comb", "Combined")):
+                            _v = float(s) + sign * div_offset_by(view, s, side, _st_, _md)
+                            _ls.append(f'<div style="font-size:9px;font-weight:{800 if _md == "Combined" else 600}">{_lb} {_v:,.1f}</div>')
+                        return (f'<div style="font-size:9px;font-weight:800;color:{col};border-top:1px solid {col};margin-top:1px">{tag} (max Vol)</div>'
+                                f'<div style="color:{col}">' + "".join(_ls) + '</div>')
+                    _o = div_offset(view, s, side, _st_)       # baaki strike: chuna hua ek hi formula
+                    return f'<div style="font-size:9px;font-weight:700;color:{col}">{tag} {float(s) + sign * _o:,.1f}</div>' if _o > 0 else ""
+                _dv_c = _dv_html("Call", 1, "#15803d", "EOR▲")
+                _dv_p = _dv_html("Put", -1, "#b91c1c", "EOS▼")
+            except Exception as _e:
+                _dbg("div_chain", _e)
 
         zone_td = ""
         if show_summary:
@@ -2281,12 +2371,12 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             zone_td = f'<td style="background-color:{sbg}">{"".join(tags.get(fs(s), [])) or "-"}</td>'
 
         _p = r["Put OI"] / r["Call OI"] if r["Call OI"] else 0
-        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])) + ((erev or {}).get(float(s), "")) + _shb.get(float(s), ""))
+        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])) + ((erev or {}).get(float(s), "")) + _shb.get(float(s), "") + _dv_strike)
         rows.append(
             f'<tr class="{"atm" if is_atm else ""}">'
             # CALLS: IV | LTP | OI Chg | OI | Volume  (Volume strike ke paas)
             + ("" if (compact or slim) else plain_cell(_iv_txt(r["Call IV"]), cbg))
-            + ("" if (compact or slim) else into_cell(ltp_cell(r["Call LTP"], cbg, True, s, spot, r.get("Call Delta", 0), r.get("Call Gamma", 0)), bs_html(bsm.get((s, "Call")))))
+            + ("" if (compact or slim) else into_cell(ltp_cell(r["Call LTP"], cbg, True, s, spot, r.get("Call Delta", 0), r.get("Call Gamma", 0), _dv_c), bs_html(bsm.get((s, "Call")))))
             + ("" if slim else into_cell(chg_cell(r["Call OI Chg"], cbg), buildup_tag(r, "Call")))
             + (pdf_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"], s, pdf_c["cols"]["OI"], "Call OI", cbg, True) if pdf_c else
                bar_cell(f'{r["Call OI"] / 1e5:.1f}', r["Call OI"] / mx["Call OI"] * 100, cbg, "rgba(248,113,113,.55)", "to left", "red"))
@@ -2303,7 +2393,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
             + (pdf_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"], s, pdf_p["cols"]["OI"], "Put OI", pbg, False) if pdf_p else
                bar_cell(f'{r["Put OI"] / 1e5:.1f}', r["Put OI"] / mx["Put OI"] * 100, pbg, "rgba(74,222,128,.6)", "to right", "green"))
             + ("" if slim else into_cell(chg_cell(r["Put OI Chg"], pbg), buildup_tag(r, "Put")))
-            + ("" if (compact or slim) else into_cell(ltp_cell(r["Put LTP"], pbg, False, s, spot, r.get("Put Delta", 0), r.get("Put Gamma", 0)), bs_html(bsm.get((s, "Put")))))
+            + ("" if (compact or slim) else into_cell(ltp_cell(r["Put LTP"], pbg, False, s, spot, r.get("Put Delta", 0), r.get("Put Gamma", 0), _dv_p), bs_html(bsm.get((s, "Put")))))
             + ("" if (compact or slim) else plain_cell(_iv_txt(r["Put IV"]), pbg))
             + zone_td
             + "</tr>"
@@ -2703,10 +2793,58 @@ def table_shell_html():
         + '<div id="oc" class="' + _wc() + '"><div class="bar"><div id="wallbar"></div><div id="tools">'
         + '<input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo" title="Shifting">🔀 Shift</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button>'
         + '<button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button>'
-        + '<button id="fsbtn" onclick="toggleFS()" title="Full Screen">⛶ Full Screen</button></div></div>'
+        + DIV_MENU_HTML + '<button id="fsbtn" onclick="toggleFS()" title="Full Screen">⛶ Full Screen</button></div></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
-        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + BLEED_JS
+        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + DIV_MENU_JS + BLEED_JS
     )
+
+
+DIV_MENU_HTML = (
+    '<span id="dvwrap" style="position:relative;display:inline-block"><button class="zb g" id="dvbtn" title="Diversion formula (EOS / EOR)">🧮 <span id="dvlab">Combined</span> ▾</button>'
+    '<div id="dvmenu" style="display:none;position:absolute;right:0;top:100%;margin-top:4px;z-index:99999;background:#111827;border:1px solid #4b5563;border-radius:10px;padding:4px;min-width:170px;box-shadow:0 6px 18px rgba(0,0,0,.45)">'
+    '<button class="dvi" data-i="0">Premium</button><button class="dvi" data-i="1">LTP Ratio</button>'
+    '<button class="dvi" data-i="2">Delta</button><button class="dvi" data-i="3">Combined</button></div></span>'
+    '<style>#dvmenu .dvi{display:block;width:100%;text-align:left;background:transparent;color:#f3f4f6;border:0;border-radius:7px;padding:9px 10px;font-size:13px;font-weight:700;cursor:pointer}'
+    '#dvmenu .dvi.on{background:#6d28d9;color:#fff}</style>')
+
+DIV_MENU_JS = r"""
+<script>
+(function(){
+  var NAMES = ['Premium', 'LTP Ratio', 'Delta', 'Combined'];
+  var btn = document.getElementById('dvbtn'), menu = document.getElementById('dvmenu'), lab = document.getElementById('dvlab');
+  if (!btn || !menu) return;
+  function setLab(i){
+    i = (i >= 0 && i < 4) ? i : 3;
+    if (lab) lab.textContent = NAMES[i];
+    menu.querySelectorAll('.dvi').forEach(function(b){ b.className = 'dvi' + (+b.getAttribute('data-i') === i ? ' on' : ''); });
+  }
+  function bridge(val){
+    try {
+      var P = window.parent, d = P.document, inp = d.querySelector('input[aria-label="shift_bridge"]');
+      if (!inp) { alert('Formula abhi nahi badla. Page ek baar refresh karke dobara try karein.'); return; }
+      var setter = Object.getOwnPropertyDescriptor(P.HTMLInputElement.prototype, 'value').set;
+      inp.focus(); setter.call(inp, val);
+      inp.dispatchEvent(new Event('input', {bubbles: true}));
+      inp.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true}));
+      inp.dispatchEvent(new KeyboardEvent('keypress', {key: 'Enter', code: 'Enter', keyCode: 13, charCode: 13, which: 13, bubbles: true}));
+      inp.blur();
+    } catch(e) { alert('Formula abhi nahi badla. Page ek baar refresh karke dobara try karein.'); }
+  }
+  btn.onclick = function(e){ e.stopPropagation(); menu.style.display = menu.style.display === 'block' ? 'none' : 'block'; };
+  document.addEventListener('click', function(){ menu.style.display = 'none'; });
+  menu.querySelectorAll('.dvi').forEach(function(b){
+    b.onclick = function(e){ e.stopPropagation(); var i = +b.getAttribute('data-i'); setLab(i); menu.style.display = 'none'; bridge('div|' + i + '|' + Date.now()); };
+  });
+  var w = 0, t = setInterval(function(){
+    if (window.__update && !window.__update.__dv) {
+      var o = window.__update;
+      window.__update = function(p){ try { if (p && p.div !== undefined && p.div !== null) setLab(+p.div); } catch(e) {} return o.apply(this, arguments); };
+      window.__update.__dv = 1; clearInterval(t);
+    }
+    if (++w > 100) clearInterval(t);
+  }, 100);
+})();
+</script>"""
 
 
 SHIFT_BRIDGE_JS = r"""
@@ -3792,7 +3930,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
-        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zlc" class="g" title="LTP Calculator ke niyam: Support / Resistance (Vol / OI), peela box aur status (Strong / WTT / WTB)">🧮 LTP</button><button id="zsw" class="g" title="Sandwich: spot ke neeche/upar ka PCR, OI kendra, Call/Put deewar aur sambhavit range">🥪 Sandwich</button><button id="mP" class="g" title="Price + Zones">📈 Price</button>' if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
+        + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zlc" class="g" title="LTP Calculator ke niyam: Support / Resistance (Vol / OI), peela box aur status (Strong / WTT / WTB)">🧮 LTP</button><button id="zsw" class="g" title="Sandwich: spot ke neeche/upar ka PCR, OI kendra, Call/Put deewar aur sambhavit range">🥪 Sandwich</button><button id="mP" class="g" title="Price + Zones">📈 Price</button>' if kind == "price" else "") + (DIV_MENU_HTML if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
         f'<svg id="svg" viewBox="0 0 {W} {H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:{svgbg};display:block"></svg>'
@@ -3801,7 +3939,7 @@ def _zoom_shell_html_base(kind):
         f'<div id="zt" class="ov" style="left:{pc(L, W)};top:{pc(T + ph, H)};width:{pc(pw, W)};height:{pc(H - T - ph, H)}"></div>'
         + '</div></div></div></div>'
     )
-    return DARK_CSS + html + ZOOM_JS.replace("__CFG__", json.dumps(cfg)) + FS_JS + SCROLL_JS + BLEED_JS
+    return DARK_CSS + html + ZOOM_JS.replace("__CFG__", json.dumps(cfg)) + FS_JS + SCROLL_JS + DIV_MENU_JS + BLEED_JS
 
 
 def smc_items(c):
@@ -4474,8 +4612,8 @@ def coa_pdf_plans(d, step, spot, sup, res, ss, sk, rs, rk):
         except Exception:
             return 0.0
 
-    dp = lambda k: float(k) - ltp(k, "Put LTP")
-    dc = lambda k: float(k) + ltp(k, "Call LTP")
+    dp = lambda k: float(k) - div_offset(d, k, "Put", step)
+    dc = lambda k: float(k) + div_offset(d, k, "Call", step)
 
     def na(why):
         return dict({"na": True, "note": "#1", "tag": "#1", "why": why}, alt={"na": True, "note": "#2", "tag": "#2", "why": why})
@@ -4566,8 +4704,8 @@ def coa_scenario_plans(df, spot, sup, res):
         except Exception:
             return 0.0
 
-    dp = lambda k: float(k) - ltp(k, "Put LTP")      # bottom (support) ka level
-    dc = lambda k: float(k) + ltp(k, "Call LTP")     # top (resistance) ka level
+    dp = lambda k: float(k) - div_offset(d, k, "Put", step)      # bottom (support) ka level
+    dc = lambda k: float(k) + div_offset(d, k, "Call", step)     # top (resistance) ka level
     chart = {"SB": {1: "EOS-1", 2: "EOS", 3: None, 4: "EOS", 5: None, 6: "EOS", 7: None, 8: "WTT-1", 9: "WTB"},
              "RB": {1: "EOS", 2: "EOS+1", 3: "EOS-1", 4: "EOS+1", 5: "WTB+1", 6: "EOS+1", 7: None, 8: "WTT", 9: "WTB+1"},
              "RT": {1: "EOR", 2: "WTT-1", 3: "EOR-1", 4: "EOR+1", 5: "EOR-1", 6: None, 7: "EOR-1", 8: "WTB", 9: "WTT-1"},
@@ -4734,10 +4872,10 @@ def coa_panel(df, spot, lv, wkr=None):
             return 0.0
 
     def div_c(k):
-        return float(k) + ltp(k, "Call LTP")
+        return float(k) + div_offset(d, k, "Call", step)
 
     def div_p(k):
-        return float(k) - ltp(k, "Put LTP")
+        return float(k) - div_offset(d, k, "Put", step)
 
     EOS, EOR = div_p(sup), div_c(res)
     EOS1, EOR1 = div_p(sup - step), div_c(res + step)
@@ -4823,6 +4961,7 @@ def coa_panel(df, spot, lv, wkr=None):
     sub = "#9ca3af" if dk else "#4b5563"
     h = [f"<div style='font-family:Arial,sans-serif;background:{bg};color:{fg};border:1px solid {bd};border-radius:12px;padding:12px;margin:8px 0'>"]
     h.append(f"<div style='font-size:12px;color:{sub};font-weight:700'>COA 1.0 · LTP Calculator</div>")
+    h.append(f"<div style='font-size:11px;color:{sub}'>Diversion formula: <b>{DIV_MODE}</b></div>")
     # badge mein teer: WTT = ⬆, WTB = ⬇, Strong = "Strong"
     _ar = {"S": "Strong", "T": "<b style='color:#fef3c7;font-size:18px'>⬆</b>", "B": "<b style='color:#fef3c7;font-size:18px'>⬇</b>"}
     _nm1, _sep, _nm2 = nm.partition(" (")
@@ -4846,6 +4985,22 @@ def coa_panel(df, spot, lv, wkr=None):
     for nm_, v_, why in lines:
         h.append(f"<tr style='border-top:1px solid {bd}'><td><b>{nm_}</b></td><td align=right><b>{fs(v_)}</b></td><td align=right>{v_ - spot:+,.0f}</td><td style='padding-left:10px;color:{sub}'>{why}</td></tr>")
     h.append("</table>")
+    try:                                              # 4 tareeke ek saath: EOS / EOR + min-max band
+        _cmp = []
+        for _nm, _md in (("Premium", "Premium"), ("LTP Ratio", "LTP Ratio"), ("Delta", "Delta"), ("Combined", "Combined")):
+            _cmp.append((_nm, float(sup) - div_offset_by(d, sup, "Put", step, _md), float(res) + div_offset_by(d, res, "Call", step, _md)))
+        _eos_v = [c_[1] for c_ in _cmp[:3]]; _eor_v = [c_[2] for c_ in _cmp[:3]]
+        h.append(f"<div style='font-weight:800;margin-top:6px'>🔀 Formula compare (EOS / EOR)</div>")
+        h.append(f"<table style='width:100%;border-collapse:collapse;font-size:13px;margin:4px 0;font-variant-numeric:tabular-nums'>"
+                 f"<tr style='color:{sub}'><th align=left>Tareeka</th><th align=right>EOS</th><th align=right>EOR</th></tr>")
+        for _nm, _a, _b in _cmp:
+            _w = "font-weight:800;" if _nm == "Combined" else ""
+            h.append(f"<tr style='border-top:1px solid {bd};{_w}'><td>{_nm}</td><td align=right>{_a:,.2f}</td><td align=right>{_b:,.2f}</td></tr>")
+        h.append("</table>")
+        h.append(f"<div style='font-size:12px;color:{sub}'>Band (teeno ka min–max): EOS <b>{min(_eos_v):,.0f} – {max(_eos_v):,.0f}</b> · EOR <b>{min(_eor_v):,.0f} – {max(_eor_v):,.0f}</b>. "
+                 f"Teeno paas hon to level pakka, door hon to Premium alag bata raha hai.</div>")
+    except Exception as _e:
+        _dbg("div_compare", _e)
     for a_ in avoid:
         h.append(f"<div style='font-size:13px;font-weight:700;color:#dc2626;margin:3px 0'>⛔ {a_}</div>")
     h.append(f"<div style='font-weight:800;margin-top:8px'>📌 Trade plan (diversion se)</div>")
@@ -5124,7 +5279,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
         st.caption(f"COA panel nahi bana: {_e}")
     # Call/put wall ki jagah sirf Scenario wala laal/rangeen box
     components.html(push_html("table", {"html": _tbl, 
-                                        "wall": st.session_state.get("coa_badge", "")}), height=0)
+                                        "wall": st.session_state.get("coa_badge", ""), "div": DIV_MODES.index(DIV_MODE)}), height=0)
     try:
         if _coa and SHOW_COA_BOX:      # COA box chhupa hai; scenario ka hisaab / rules aur upar ka badge chalte rahenge
             st.markdown("<div style='height:640px;overflow-y:auto;overflow-x:hidden'>" + _coa.replace("\n", " ") + "</div>", unsafe_allow_html=True)
@@ -6841,7 +6996,7 @@ def adv_methods(df, spot, step, hist30):
         if vol.max() > 0:
             r = x.loc[vol.idxmax()]
             if float(r[f"{side} LTP"] or 0) > 0:
-                out[key]["Premium (EOS/EOR)"] = float(r["Strike"]) + sign * float(r[f"{side} LTP"])
+                out[key]["Premium (EOS/EOR)"] = float(r["Strike"]) + sign * (div_offset(x, float(r["Strike"]), side, float(step)) or float(r[f"{side} LTP"]))
         if f"{side} Gamma" in x.columns:
             gex = x[f"{side} Gamma"].astype(float).abs() * oi
             if gex.max() > 0:
@@ -7011,6 +7166,30 @@ def veer_lines(df, spot):
     return out
 
 
+def div_lines(df, spot):
+    """Chart par EOS / EOR (chuna hua Diversion formula) Support / Resistance ke strike se."""
+    try:
+        ocl = st.session_state.get("oc_levels") or {}
+        if ocl.get("inst") != inst_name or ocl.get("exp") != expiry_date:
+            return []
+        d = df.sort_values("Strike").reset_index(drop=True)
+        step = float(d["Strike"].diff().dropna().min() or 50.0)
+        short = {"Premium": "Prem", "LTP": "Ratio", "Delta": "Delta", "Combined": "Comb"}.get(DIV_MODE.split()[0], "")
+        out = []
+        for key, side, sign, col, nm in (("sup", "Put", -1, "#15803d", "EOS"), ("res", "Call", 1, "#b91c1c", "EOR")):
+            k = ocl.get(key)
+            if k is None:
+                continue
+            off = div_offset(d, float(k), side, step)
+            if off > 0:
+                v = float(k) + sign * off
+                out.append({"lab": f"{nm} {short} {v:,.0f}", "val": v, "color": col, "dash": "6 3"})
+        return out
+    except Exception as _e:
+        _dbg("div_lines", _e)
+        return []
+
+
 def render_charts(df, spot, ana, n_strikes, height=1250):
     _q = None
     try:
@@ -7075,7 +7254,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
         vol_sets[str(t_)] = vi_only(price_chart_data(cdl.tail(200), spot, ana, xfmt, sig_ + "|v", False, True, False, br, False),
                                     sd_levels(_sd_df, spot, vi_mode.startswith("IV")))
     oi_data = oi_chart_data(df, spot, min(n_strikes, 15), ana, inst_name, show_vol_zones, show_oi_zones)
-    veer = veer_lines(df, spot)
+    veer = veer_lines(df, spot) + div_lines(df, spot)
     for d_ in list(price_sets.values()) + [oi_data]:
         d_["lines"] = d_["lines"] + veer
     months_s, sw_on, bos_on = render_structure_controls()
@@ -7282,7 +7461,7 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
     st.session_state["_plan_last"] = _plan_html
     with _plan_push:                   # plan na bane to khali bhejo: box sikud jata hai, par element hata nahi (neeche ka sab sthir)
         components.html(push_html("plan", {"html": _plan_html}), height=0)
-    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "pc": _pc, "sw": _sw_chart, "lc": _lc_chart, "az": _az, "alerts": ana.get("zalerts") or [],
+    components.html(push_html("price-main", {"price": price_sets, "vol": vol_sets, "oi": oi_data, "mode": send_mode, "poi": None, "liq": _liq, "m1": _m1, "m2": _m2, "cz": _cz, "mg": _mg, "pb": _pb, "pc": _pc, "sw": _sw_chart, "lc": _lc_chart, "az": _az, "alerts": ana.get("zalerts") or [], "div": DIV_MODES.index(DIV_MODE),
                                                  "rng": ({"lo": float(_q["lo"]), "hi": float(_q["hi"]),
                                                           "dlo": (_dr[0] if _dr else None), "dhi": (_dr[1] if _dr else None)} if _q else None)}), height=0)
 
@@ -7423,6 +7602,11 @@ def _shift_bridge_cb():
         _run_shift()
     elif parts[0] == "clear":
         _clear_shift()
+    elif parts[0] == "div" and len(parts) >= 2:
+        try:
+            st.session_state["div_mode"] = DIV_MODES[int(parts[1])]
+        except Exception as _hx:
+            _dbg("_shift_bridge_cb_div", _hx)
 
 
 FEED_NIFTY_KEY = "NSE_INDEX|Nifty 50"
