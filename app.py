@@ -6801,26 +6801,22 @@ def ltp_chart_zones(df, spot):
     step = float(pd.Series(sorted(df["Strike"].astype(float).unique())).diff().dropna().min() or 50.0)
     pad = step * 0.12
     zs, lv = [], {}
-    for sup, sd, col, nm in ((True, "supply", "#dc2626", "RESISTANCE"), (False, "demand", "#16a34a", "SUPPORT")):
+    for sup, sd, col, nm in ((True, "supply", "#e11d48", "RESISTANCE"), (False, "demand", "#059669", "SUPPORT")):
         r = pdf_sr_side(tv, spot, atm, float("inf"), sd)
         if not r:
             continue
         lv[sup] = r["k"]
-        zs.append({"name": "LTP " + nm, "sup": sup, "full": (r["k"] - pad, r["k"] + pad), "color": col, "alpha": 0.30,
+        zs.append({"name": "LTP " + nm, "sup": sup, "full": (r["k"] - pad, r["k"] + pad), "color": col, "alpha": 0.45,
                    "lab": f"🧮 {nm} {f0(r['k'])} · {r['basis']} · {stn.get(r['status'], '')} ({r['ypct']:.0f}%)"})
         if r.get("y") is not None:
-            zs.append({"name": "LTP पीला", "sup": sup, "full": (r["y"] - pad, r["y"] + pad), "color": "#eab308", "alpha": 0.22,
+            zs.append({"name": "LTP पीला", "sup": sup, "full": (r["y"] - pad, r["y"] + pad), "color": "#f59e0b", "alpha": 0.40,
                        "lab": f"🧮 पीला box {f0(r['y'])} · {r['ypct']:.0f}%"})
         for key, lab in (("Vol", "Volume"), ("OI", "OI")):
             kt = r["cols"][key]["top"]
             if kt != r["k"] and kt != r.get("y"):
-                zs.append({"name": "LTP " + lab, "sup": sup, "full": (kt - pad * 0.8, kt + pad * 0.8), "color": col, "alpha": 0.10,
+                zs.append({"name": "LTP " + lab, "sup": sup, "full": (kt - pad * 0.8, kt + pad * 0.8), "color": ("#7c3aed" if key == "Vol" else "#0891b2"), "alpha": 0.25,
                            "lab": f"🧮 {lab}-max {f0(kt)}"})
     title = "🧮 LTP CALCULATOR"
-    if True in lv and False in lv and lv[True] > lv[False]:
-        zs.append({"name": "LTP रेंज", "sup": False, "full": (lv[False], lv[True]), "color": "#2563eb", "alpha": 0.07,
-                   "lab": f"🧮 रेंज {f0(lv[False])} – {f0(lv[True])} ({f0(lv[True] - lv[False])} अंक)"})
-        title += f" · रेंज {f0(lv[False])}–{f0(lv[True])}"
     return zs, title
 
 
