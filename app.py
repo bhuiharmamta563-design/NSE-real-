@@ -3433,12 +3433,13 @@ function liqLabels(cl, Y){
 }
 function drawPrice(){
   var liqOn = (isX(MODE) && D.lq), showPoi = poiOn && poiD && !liqOn;
-  var clean = zonesOff && MODE === 'price';           // Price ka ✓ hataya: zone chart se hat jate hain
+  var clean = (zonesOff || wrOn) && MODE === 'price';           // Price ka ✓ hataya: zone chart se hat jate hain
   var ZS0 = clean ? [] : poiOn ? D.zones.filter(function(z){ return z.short !== 'OB' && !z.vo; }) : D.zones;   // POI on: OB aur sirf-Volume wale zone chhup jate hain
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
   var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
   if (lvOn === false) LN = LN.filter(function(l){ return !LVRE.test(l.lab); });
   if (!wrOn) LN = LN.filter(function(l){ return l.lab.indexOf('WR ') !== 0; });
+  else LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0 || l.lab.indexOf('WR ') === 0; });   // 📏 WR chalu: sirf WR lines (aur SPOT) dikhen
   if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0 || /^EO[SR]/.test(l.lab) || l.lab.indexOf('WR ') === 0 || (lvOn !== false && (LVRE.test(l.lab) || l.lab.indexOf('MP ') === 0)); });
   if (!liqOn) LN = LN.concat(poiLine());
   LN = LN.concat(rangeLines());
@@ -3684,10 +3685,16 @@ if (document.getElementById('zrs')) document.getElementById('zrs').addEventListe
 var zall = document.getElementById('zall');
 if (zall) zall.addEventListener('click', function(){ if (D) { var r = obOnly ? obFit() : null; view.lo = r ? r[0] : D.flo; view.hi = r ? r[1] : D.fhi; changed(); } });
 var zwr = document.getElementById('zwr');
-if (zwr) zwr.addEventListener('click', function(){ wrOn = !wrOn; zwr.textContent = wrOn ? '\uD83D\uDCCF WR \u2713' : '\uD83D\uDCCF WR'; draw(); });
+function setWr(v){ wrOn = !!v; if (zwr) zwr.textContent = wrOn ? '\uD83D\uDCCF WR \u2713' : '\uD83D\uDCCF WR'; }
+if (zwr) zwr.addEventListener('click', function(){            // WR chalu: baaki sab (zone, LTP, Sandwich ...) band, sirf WR dikhe
+  var on = !wrOn;
+  if (on) { zonesOff = false; if (MODE !== 'price') switchMode('price'); }
+  setWr(on); markModeBtns(); draw();
+});
 var MB = {mP:'price', mO:'oi', mV:'vol', mB:'ob'};
 Object.keys(MB).forEach(function(id){ var e = document.getElementById(id); if (e) e.addEventListener('click', function(){
   var m = MB[id];
+  setWr(false);
   if (m === 'price' && MODE === 'price') zonesOff = !zonesOff;      // ✓ wala Price dobara: zone hatao / lao
   else { zonesOff = false; if (m === MODE) m = 'price'; }           // ✓ wala OI / Vol dobara: chart se hatao
   switchMode(m); markModeBtns(); draw();
@@ -3699,6 +3706,7 @@ Object.keys(MB).forEach(function(id){ var e = document.getElementById(id); if (e
 Object.keys(XB).forEach(function(k){
   var btn = document.getElementById(XB[k]);
   if (btn) btn.addEventListener('click', function(){
+    setWr(false);
     if (MODE === k) { switchMode('price'); return; }
     if (!DS[k]) { info.textContent = 'Is view ke liye data abhi nahi mila.'; return; }
     info.textContent = HINT; zonesOff = false; switchMode(k);
@@ -7371,6 +7379,9 @@ def render_weekly_range_controls(df, spot):
             st.write(f"Save kiya: Close **{float(cur['close']):,.2f}** · W = {float(cur['call']):,.2f} + {float(cur['put']):,.2f} = **{w:,.2f}** · {cur.get('saved', '')}")
             rows_ = [{"Level": nm, "Value": round(v, 1), "Accuracy": WR_ACC[n]} for nm, v, n in wr_levels(cur)]
             st.dataframe(pd.DataFrame(rows_), hide_index=True, use_container_width=True)
+            lv_ = {nm: v for nm, v, _ in wr_levels(cur)}
+            diff_ = [{"Difference": f"R-L{n} − S-L{n}", "Value": round(lv_[f"R-L{n}"] - lv_[f"S-L{n}"], 1)} for n in (1, 2, 3)]
+            st.dataframe(pd.DataFrame(diff_), hide_index=True, use_container_width=True)
         else:
             st.caption("Abhi koi Weekly Range save nahi hai.")
 
