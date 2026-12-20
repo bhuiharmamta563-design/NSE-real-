@@ -2329,6 +2329,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
         _dbg("shift_badges", e_)
         _shb = {}
     pcr_tags = []
+    _wrm = wr_table_map(view)
     top_tags = []        # strike number ke JUST UPAR dikhne wali chiz (▼ ▲ box)
     _ps = build_table_body.__dict__.get("_prev_spot")            # pichhle refresh ke bhav se tulna: upar 🐂, neeche 🐻, barabar 😐
     _toon = "😐" if _ps is None or float(spot) == _ps else ("🐂" if float(spot) > _ps else "🐻")
@@ -2421,7 +2422,7 @@ def build_table_body(df, spot, n, ana=None, show_summary=True, inst_label="SPOT"
 
         _p = r["Put OI"] / r["Call OI"] if r["Call OI"] else 0
         # R% / S% wale shift badge hata diye (user ki maang); _dv_strike ab strike ke upar jata hai
-        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])) + ((erev or {}).get(float(s), "")))
+        pcr_tags.append(f'<div class="sp">PCR {_p:.2f}</div>' + "".join(extra.get(float(s), [])) + ((erev or {}).get(float(s), "")) + "".join(_wrm.get(float(s), [])))
         top_tags.append(_dv_strike)
         rows.append(
             f'<tr class="{"atm" if is_atm else ""}">'
@@ -2832,6 +2833,8 @@ CTL_CSS = """<style>
 #oc #wallbar .wbox details.soc>div{margin-top:8px;background:#fff;color:#111;border-radius:10px;border:1px solid #cbd5e1;}
 .dk #oc #wallbar .wbox details.soc>div{background:#161b26;color:#e5e7eb;border-color:#475569;}
 #oc #tools{display:flex;gap:4px;align-items:center;}
+.wrtag{display:none;font-size:9px;font-weight:800;line-height:1.25;white-space:nowrap;background:#fff;border:1px solid currentColor;border-radius:4px;padding:0 3px;margin-top:2px}
+html.wr-on .wrtag{display:inline-block}
 #oc #tools button{flex:1 1 0;min-width:0;height:34px;margin:0;padding:0 2px;font-size:12px;white-space:nowrap;}
 #oc #tools #shgo{flex:1.7 1 0;}
 #oc #tools #shtime{flex:2.2 1 0;min-width:0;height:34px;margin:0;padding:2px 4px;box-sizing:border-box;}
@@ -2849,10 +2852,10 @@ def table_shell_html():
         DARK_CSS + TABLE_CSS + (TABLE_3D_CSS if chain_3d_on else "") + CTL_CSS
         + '<div id="oc" class="' + _wc() + '"><div class="bar"><div id="wallbar"></div><div id="tools">'
         + '<input type="time" id="shtime" value="09:16" step="60"><button class="zb sb" id="shgo" title="Shifting">🔀 Shift</button><button class="zb sx" id="shclr" title="Shifting hatao">✖</button>'
-        + '<button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button>'
+        + '<button class="zb" id="tzo">－</button><button class="zb" id="tzi">＋</button><button class="zb" id="tfit">⤢ Fit</button><button class="zb" id="wrbtn" title="Weekly Range level strike ke paas dikhao">📏 WR</button>'
         + DIV_MENU_HTML + '<button id="fsbtn" onclick="toggleFS()" title="Full Screen">⛶ Full Screen</button></div></div>'
         + '<div class="wrap" id="wrap"><div style="padding:14px;color:#6b7280;font-size:13px;font-family:Arial">Option chain load ho raha hai…</div></div></div>'
-        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + DIV_MENU_JS + BLEED_JS
+        + FS_JS + SCROLL_JS + TABLE_UPDATE_JS + SHIFT_BRIDGE_JS + DIV_MENU_JS + WR_TBL_JS + BLEED_JS
     )
 
 
@@ -2863,6 +2866,18 @@ DIV_MENU_HTML = (
     '<button class="dvi" data-i="2">Delta</button><button class="dvi" data-i="3">Combined</button></div></span>'
     '<style>#dvmenu .dvi{display:block;width:100%;text-align:left;background:transparent;color:#f3f4f6;border:0;border-radius:7px;padding:9px 10px;font-size:13px;font-weight:700;cursor:pointer}'
     '#dvmenu .dvi.on{background:#6d28d9;color:#fff}</style>')
+
+WR_TBL_JS = r"""
+<script>
+(function(){
+  var b = document.getElementById('wrbtn'); if (!b) return;
+  b.onclick = function(){
+    var on = document.documentElement.classList.toggle('wr-on');
+    b.textContent = on ? '\uD83D\uDCCF WR \u2713' : '\uD83D\uDCCF WR';
+  };
+})();
+</script>"""
+
 
 DIV_MENU_JS = r"""
 <script>
@@ -3257,6 +3272,7 @@ var wantX = null;
 try { var o3 = JSON.parse(window.name || '{}') || {}; if (isX(o3.xv) && ['liq', 'm1', 'm2', 'cz', 'mg', 'gx', 'vr', 'pg'].indexOf(o3.xv) < 0) wantX = o3.xv; } catch(e) {}
 var smcOn = false;
 var labOn = false;
+var wrOn = false;                                                  // 📏 WR button (Weekly Range lines)
 var lvOn = false, LVRE = /^(SUPPORT|RESISTANCE|BUY SL|SELL SL|MG |ENTRY|TRAIL SL|SL |TARGET)/;   // 📐 LEVELS button
 var poiOn = false, poiD = null, zonesOff = false, rngD = null, rngOn = true;
 function rangeLines(){                                    // वीकली / 1 दिन lines chart par nahi dikhti (DEEP ke hisaab mein shamil)
@@ -3422,7 +3438,8 @@ function drawPrice(){
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
   var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
   if (lvOn === false) LN = LN.filter(function(l){ return !LVRE.test(l.lab); });
-  if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0 || /^EO[SR]/.test(l.lab) || (lvOn !== false && (LVRE.test(l.lab) || l.lab.indexOf('MP ') === 0)); });
+  if (!wrOn) LN = LN.filter(function(l){ return l.lab.indexOf('WR ') !== 0; });
+  if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0 || /^EO[SR]/.test(l.lab) || l.lab.indexOf('WR ') === 0 || (lvOn !== false && (LVRE.test(l.lab) || l.lab.indexOf('MP ') === 0)); });
   if (!liqOn) LN = LN.concat(poiLine());
   LN = LN.concat(rangeLines());
   var a = view.a, b = view.b, lo = view.lo, hi = view.hi, span = b - a, slot = pw / span, rng = hi - lo;
@@ -3515,7 +3532,7 @@ function drawPrice(){
   var tg = LN.map(function(l){
     var y = Y(l.val), arrow = '';
     if (y < T) { y = T + 9; arrow = '\u25B2 '; } else if (y > T + ph) { y = T + ph - 9; arrow = '\u25BC '; }
-    return {l: l, y: y, t: arrow + ((LVRE.test(l.lab) || /PCR|^MP |^OI MID|^EO[SR]/.test(l.lab)) ? l.lab : pfmt(l.val))};
+    return {l: l, y: y, t: arrow + ((LVRE.test(l.lab) || /PCR|^MP |^OI MID|^EO[SR]|^WR /.test(l.lab)) ? l.lab : pfmt(l.val))};
   });
   ZS.forEach(function(z){                       // screen se bahar ke zone ka tag (▲ / ▼)
     var yc = Y((z.lo + z.hi) / 2);
@@ -3666,6 +3683,8 @@ function reset(){ view.a = DEF.a; view.b = DEF.b; view.lo = DEF.lo; view.hi = DE
 if (document.getElementById('zrs')) document.getElementById('zrs').addEventListener('click', reset);
 var zall = document.getElementById('zall');
 if (zall) zall.addEventListener('click', function(){ if (D) { var r = obOnly ? obFit() : null; view.lo = r ? r[0] : D.flo; view.hi = r ? r[1] : D.fhi; changed(); } });
+var zwr = document.getElementById('zwr');
+if (zwr) zwr.addEventListener('click', function(){ wrOn = !wrOn; zwr.textContent = wrOn ? '\uD83D\uDCCF WR \u2713' : '\uD83D\uDCCF WR'; draw(); });
 var MB = {mP:'price', mO:'oi', mV:'vol', mB:'ob'};
 Object.keys(MB).forEach(function(id){ var e = document.getElementById(id); if (e) e.addEventListener('click', function(){
   var m = MB[id];
@@ -3987,6 +4006,7 @@ def _zoom_shell_html_base(kind):
         f'{css}<div id="oc" class="{_wc()}"><div class="top"><div></div>'
         '<div class="btns">'
         + ('<button id="zall" class="g" title="Saare zone/levels dikhao">⤢ Sab</button>' if kind == "price" else "")
+        + ('<button id="zwr" class="g" title="Weekly Range L1/L2/L3 (Close ± n×(Call+Put 1st OTM LTP))">📏 WR</button>' if kind == "price" else "")
         + '<button id="zm" class="g">✋ Zoom</button>' + ('<button id="t1" class="g" title="1 minute">1m</button><button id="t5" class="g" title="5 minute">5m</button><button id="t15" class="g" title="15 minute">15m</button><button id="cdH" class="g" title="Hari candle khali, laal bhari">Hollow Candle</button>' if kind == "price" else "") + ('<button id="zlc" class="g" title="LTP Calculator ke niyam: Support / Resistance (Vol / OI), peela box aur status (Strong / WTT / WTB)">🧮 LTP</button><button id="zsw" class="g" title="Sandwich: spot ke neeche/upar ka PCR, OI kendra, Call/Put deewar aur sambhavit range">🥪 Sandwich</button><button id="mP" class="g" title="Price + Zones">📈 Price</button>' if kind == "price" else "") + (DIV_MENU_HTML if kind == "price" else "") + '<button id="fsbtn" onclick="toggleFS()">⛶ Full Screen</button></div></div>'
         f'<div id="zal"></div><div id="info">{hint}</div><div id="wait">Chart load ho raha hai…</div>'
         '<div class="sc"><div class="inner" style="min-width:360px;max-width:none;margin:0"><div id="stage">'
@@ -7219,6 +7239,142 @@ def veer_lines(df, spot):
     return out
 
 
+WR_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "weekly_range_saved.json")
+WR_ACC = {1: "60-70%", 2: "70-90%", 3: "90%+"}
+
+
+def wr_load_all():
+    try:
+        with open(WR_FILE, encoding="utf-8") as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else {}
+    except Exception:
+        return {}
+
+
+def wr_get(inst):
+    """Save kiya hua Weekly Range (close, call, put) is index ke liye. Nahi ho to None."""
+    mem = st.session_state.get("wr_saved")
+    if mem is None:
+        mem = wr_load_all()
+        st.session_state["wr_saved"] = mem
+    v = mem.get(str(inst))
+    try:
+        if isinstance(v, dict) and float(v.get("close") or 0) > 0 and float(v.get("call") or 0) + float(v.get("put") or 0) > 0:
+            return v
+    except Exception:
+        pass
+    return None
+
+
+def wr_put(inst, data):
+    """data=None to hata do. Session mein bhi, file mein bhi (file Streamlit Cloud par restart ke baad ud sakti hai)."""
+    mem = dict(st.session_state.get("wr_saved") or wr_load_all())
+    if data is None:
+        mem.pop(str(inst), None)
+    else:
+        mem[str(inst)] = data
+    st.session_state["wr_saved"] = mem
+    try:
+        tmp = WR_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(mem, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, WR_FILE)
+        return True
+    except Exception as e_:
+        _dbg("wr_put", e_)
+        return False
+
+
+def wr_levels(d):
+    """Rule: W = Call 1st OTM LTP + Put 1st OTM LTP. Resistance Ln = close + n*W, Support Ln = close - n*W (n = 1, 2, 3)."""
+    w = float(d["call"]) + float(d["put"])
+    c = float(d["close"])
+    return [(f"R-L{n}", c + n * w, n) for n in (1, 2, 3)] + [(f"S-L{n}", c - n * w, n) for n in (1, 2, 3)]
+
+
+def wr_lines():
+    """Chart ki lines (label 'WR ...' se shuru; chart ke 📏 WR button se dikhti / chhupti hain)."""
+    try:
+        d = wr_get(inst_name)
+        if not d:
+            return []
+        out = []
+        for nm, v, n in wr_levels(d):
+            col = (("#dc2626", "#b91c1c", "#7f1d1d") if nm[0] == "R" else ("#22c55e", "#15803d", "#14532d"))[n - 1]
+            out.append({"lab": f"WR {nm} {v:,.0f} · {WR_ACC[n]}", "val": v, "color": col, "dash": ("10 4", "6 4", "3 3")[n - 1]})
+        return out
+    except Exception as _e:
+        _dbg("wr_lines", _e)
+        return []
+
+
+def wr_table_map(view):
+    """Option chain: har level ke sabse paas wale strike par tag (sirf jo level table ki range mein aaye)."""
+    out = {}
+    try:
+        d = wr_get(inst_name)
+        if not d:
+            return out
+        ks = sorted(float(x) for x in view["Strike"])
+        if len(ks) < 2:
+            return out
+        stp = min(b - a for a, b in zip(ks, ks[1:]))
+        for nm, v, n in wr_levels(d):
+            k = min(ks, key=lambda x: abs(x - v))
+            if abs(k - v) <= stp:
+                col = "#b91c1c" if nm[0] == "R" else "#15803d"
+                out.setdefault(k, []).append(f'<div class="wrtag" style="color:{col}">📏 {nm} {v:,.0f}</div>')
+    except Exception as _e:
+        _dbg("wr_table_map", _e)
+    return out
+
+
+def render_weekly_range_controls(df, spot):
+    with st.expander("📏 Weekly Range (L1 / L2 / L3)", expanded=False):
+        st.caption("Rule: expiry ke din market band hone par agla expiry chuno. Closing price = Spot, Call-side aur Put-side ka 1st OTM LTP. "
+                   "W = Call LTP + Put LTP. Resistance Ln = Close + n×W, Support Ln = Close − n×W (n = 1, 2, 3). "
+                   "Chart aur option chain ke 📏 WR button se dikhte hain.")
+        d0 = df.sort_values("Strike").reset_index(drop=True)
+        up = d0[d0["Strike"].astype(float) > float(spot)].head(1)
+        dn = d0[d0["Strike"].astype(float) < float(spot)].tail(1)
+        c_ltp = float(up["Call LTP"].iloc[0]) if len(up) else 0.0
+        p_ltp = float(dn["Put LTP"].iloc[0]) if len(dn) else 0.0
+        c_k = float(up["Strike"].iloc[0]) if len(up) else 0.0
+        p_k = float(dn["Strike"].iloc[0]) if len(dn) else 0.0
+        st.write(f"Chain se abhi: Close (Spot) **{float(spot):,.2f}** · Call 1st OTM **{c_k:,.0f}** LTP **{c_ltp:,.2f}** · Put 1st OTM **{p_k:,.0f}** LTP **{p_ltp:,.2f}** · Expiry **{expiry_date}**")
+        st.caption("Dhyan: market chalu ho to ye abhi ke bhav hain. Rule ke liye expiry ke din market band hone ke baad (closing) ke bhav save karo.")
+        b1, b2 = st.columns(2)
+        if b1.button("💾 Chain se save karo", key="wr_save_chain", disabled=not (c_ltp > 0 and p_ltp > 0)):
+            ok = wr_put(inst_name, {"close": round(float(spot), 2), "call": round(c_ltp, 2), "put": round(p_ltp, 2),
+                                    "exp": str(expiry_date), "saved": f"{_ist_now():%d %b %H:%M}"})
+            st.session_state["wr_msg"] = "Save ho gaya." if ok else "Is session mein save hua, par file mein likh nahi paya (restart par ud sakta hai)."
+            st.rerun()
+        if b2.button("🗑 Hatao", key="wr_clear"):
+            wr_put(inst_name, None)
+            st.session_state["wr_msg"] = "Hata diya."
+            st.rerun()
+        cur = wr_get(inst_name) or {}
+        m1, m2, m3 = st.columns(3)
+        mc = m1.number_input("Close", value=float(cur.get("close", 0.0) or 0.0), step=0.05, format="%.2f", key="wr_in_c")
+        ml = m2.number_input("Call 1st OTM LTP", value=float(cur.get("call", 0.0) or 0.0), step=0.05, format="%.2f", key="wr_in_cl")
+        mp = m3.number_input("Put 1st OTM LTP", value=float(cur.get("put", 0.0) or 0.0), step=0.05, format="%.2f", key="wr_in_pl")
+        if st.button("💾 Haath se likhe number save karo", key="wr_save_man", disabled=not (mc > 0 and ml + mp > 0)):
+            wr_put(inst_name, {"close": float(mc), "call": float(ml), "put": float(mp), "exp": str(expiry_date), "saved": f"{_ist_now():%d %b %H:%M} (manual)"})
+            st.session_state["wr_msg"] = "Save ho gaya."
+            st.rerun()
+        if st.session_state.get("wr_msg"):
+            st.info(st.session_state.pop("wr_msg"))
+        cur = wr_get(inst_name)
+        if cur:
+            w = float(cur["call"]) + float(cur["put"])
+            st.write(f"Save kiya: Close **{float(cur['close']):,.2f}** · W = {float(cur['call']):,.2f} + {float(cur['put']):,.2f} = **{w:,.2f}** · {cur.get('saved', '')}")
+            rows_ = [{"Level": nm, "Value": round(v, 1), "Accuracy": WR_ACC[n]} for nm, v, n in wr_levels(cur)]
+            st.dataframe(pd.DataFrame(rows_), hide_index=True, use_container_width=True)
+        else:
+            st.caption("Abhi koi Weekly Range save nahi hai.")
+
+
 def div_lines(df, spot):
     """Chart par EOS / EOR (chuna hua Diversion formula) Support / Resistance ke strike se."""
     try:
@@ -7320,8 +7476,11 @@ def render_charts(df, spot, ana, n_strikes, height=1250):
                                     sd_levels(_sd_df, spot, vi_mode.startswith("IV")))
     oi_data = oi_chart_data(df, spot, min(n_strikes, 15), ana, inst_name, show_vol_zones, show_oi_zones)
     veer = veer_lines(df, spot) + div_lines(df, spot)
+    _wrl = wr_lines()
     for d_ in list(price_sets.values()) + [oi_data]:
         d_["lines"] = d_["lines"] + veer
+    for d_ in price_sets.values():                      # Weekly Range sirf price chart par (📏 WR button se dikhti hain)
+        d_["lines"] = d_["lines"] + _wrl
     months_s, sw_on, bos_on = render_structure_controls()
     sp_, sv_ = structure_chart_sets_cached(inst_key, months_s, sw_on, bos_on)
     price_sets.update(sp_)
@@ -8562,6 +8721,11 @@ def render_page():
         except Exception as _e:
             _dbg("sandwich", _e)
         render_table(df, spot, n_strikes, ana, show_summary, inst_name, TABLE_H)
+
+        try:
+            render_weekly_range_controls(df, spot)
+        except Exception as _e:
+            st.caption(f"Weekly Range nahi bana: {_e}")
 
         # ---- AI Analysis (OpenRouter free model; sirf 'Analyze' dabane par chalta hai) ----
         try:
