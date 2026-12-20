@@ -351,7 +351,14 @@ if st.session_state.get("div_mode") not in DIV_MODES:
 DIV_MODE = st.sidebar.radio("🧮 Diversion formula (EOS / EOR)", DIV_MODES, key="div_mode",
                             help="EOS = Support strike − Put diversion, EOR = Resistance strike + Call diversion. "
                                  "Premium: diversion = us side ka LTP. LTP Ratio: Step × Side LTP ÷ (Call LTP + Put LTP). "
-                                 "Delta: Step × |Delta| × 0.85. Combined: teeno ka average. Option chain aur chart ke 🧮 button se bhi badal sakte hain.")
+                                 "Delta: Step × (Delta + Gamma ka hisaab) × 0.85 (Gamma ka tareeka neeche chuno). Combined: teeno ka average. "
+                                 "Option chain aur chart ke 🧮 button se bhi badal sakte hain.")
+if st.session_state.get("gd_variant") not in GD_VARIANTS:
+    st.session_state["gd_variant"] = GD_VARIANTS[5]      # default: 6) Delta × (1 + √(Gamma·Step)); ATM par ~25-26 points ke aas paas
+GD_VARIANT = st.sidebar.selectbox("γ Delta mein Gamma kaise milana hai (Delta aur Combined mode mein)", GD_VARIANTS, key="gd_variant",
+                                  help="Delta ke saath Gamma ko kaise milana hai: jod, ghata, guna, % ya varg-mool. '7) Sirf Delta' chunne par Gamma nahi lagta. Chart aur option chain ke EOS / EOR turant badal jayenge.")
+SHOW_MID_DIV = st.sidebar.checkbox("〰️ Chart par beech wale strike ke EOS·M / EOR·M", value=True, key="k_mid_div",
+                                   help="Support aur Resistance ke beech jo strike spot ke sabse paas ho, uske do level (neeche EOS·M, upar EOR·M) chart par dikhte hain.")
 chain_3d_on = st.sidebar.checkbox("🧊 Option chain 3D look", value=True, key="k_chain_3d")
 show_div_chain = st.sidebar.checkbox("🔀 Option chain mein har strike par EOS / EOR (Diversion)", value=True, key="k_div_chain",
                                       help="Call LTP ke neeche EOR (Strike + Call diversion), Put LTP ke neeche EOS (Strike − Put diversion). Upar chuna hua Diversion formula lagta hai.")
@@ -516,6 +523,38 @@ def fs(x):
     return int(x) if x == int(x) else round(x, 2)
 
 
+GD_VARIANTS = [
+    "1) Delta + ½·Gamma·Step   (jod)",
+    "2) Delta − ½·Gamma·Step   (ghata)",
+    "3) Delta × (1 + Gamma·Step)   (guna)",
+    "4) Delta + Gamma% (Γ × Strike ÷ 100)   (1% chaal par Delta ka badlaav)",
+    "5) √(Delta² + (Gamma·Step)²)   (varg-mool)",
+    "6) Delta × (1 + √(Gamma·Step))   (mool ka guna)",
+    "7) Sirf Delta   (Gamma nahi)",
+]
+
+
+def gamma_delta_value(dl, gm, step, k, variant):
+    """Delta (0..1) aur Gamma se 'effective delta'. Result hamesha 0..1 ke beech. Phir div_offset_by mein Step × result × 0.85."""
+    v = str(variant)[:2]
+    gs = gm * step
+    if v.startswith("2"):
+        e = dl - 0.5 * gs
+    elif v.startswith("3"):
+        e = dl * (1.0 + gs)
+    elif v.startswith("4"):
+        e = dl + gm * k / 100.0
+    elif v.startswith("5"):
+        e = (dl * dl + gs * gs) ** 0.5
+    elif v.startswith("6"):
+        e = dl * (1.0 + gs ** 0.5)
+    elif v.startswith("7"):
+        e = dl
+    else:
+        e = dl + 0.5 * gs
+    return max(0.0, min(1.0, e))
+
+
 def div_offset_by(d, k, side, step, mode):
     """Diversion (points) ek strike par, diye hue mode se. mode: "Premium" | "LTP Ratio" | "Delta" | "Combined".
     Combined = jitne tareeke bane unka average. Data na mile to 0.0."""
@@ -529,9 +568,10 @@ def div_offset_by(d, k, side, step, mode):
         if own <= 0:
             return 0.0
         dl = abs(float(r.get(f"{side} Delta", 0) or 0))
+        gm = abs(float(r.get(f"{side} Gamma", 0) or 0))      # Delta ke andar Gamma ka hisaab (sidebar ka tareeka); Combined mein bhi yahi Delta jata hai
         vals = {"Premium": own,
                 "LTP Ratio": float(step) * own / (own + oth) if own + oth > 0 else None,
-                "Delta": float(step) * dl * 0.85 if dl > 0 else None}
+                "Delta": float(step) * gamma_delta_value(dl, gm, float(step), float(k), globals().get("GD_VARIANT", GD_VARIANTS[5])) * 0.85 if dl > 0 else None}
         if mode.startswith("Combined"):
             ok = [v for v in vals.values() if v is not None]
             return sum(ok) / len(ok) if ok else own
@@ -3383,7 +3423,7 @@ function drawPrice(){
   var ZS = smcOn ? ZS0 : ZS0.filter(function(z){ return ['PREM','DISC'].indexOf(z.short) < 0; });
   var LN = (smcOn || TF >= 60) ? D.lines : D.lines.filter(function(l){ return l.dash !== '4 3'; });
   if (lvOn === false) LN = LN.filter(function(l){ return !LVRE.test(l.lab); });
-  if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0 || /^EO[SR] /.test(l.lab) || (lvOn !== false && (LVRE.test(l.lab) || l.lab.indexOf('MP ') === 0)); });
+  if (clean) LN = LN.filter(function(l){ return l.lab.indexOf('SPOT') === 0 || /^EO[SR]/.test(l.lab) || (lvOn !== false && (LVRE.test(l.lab) || l.lab.indexOf('MP ') === 0)); });
   if (!liqOn) LN = LN.concat(poiLine());
   LN = LN.concat(rangeLines());
   var a = view.a, b = view.b, lo = view.lo, hi = view.hi, span = b - a, slot = pw / span, rng = hi - lo;
@@ -3476,7 +3516,7 @@ function drawPrice(){
   var tg = LN.map(function(l){
     var y = Y(l.val), arrow = '';
     if (y < T) { y = T + 9; arrow = '\u25B2 '; } else if (y > T + ph) { y = T + ph - 9; arrow = '\u25BC '; }
-    return {l: l, y: y, t: arrow + ((LVRE.test(l.lab) || /PCR|^MP |^OI MID|^EO[SR] /.test(l.lab)) ? l.lab : pfmt(l.val))};
+    return {l: l, y: y, t: arrow + ((LVRE.test(l.lab) || /PCR|^MP |^OI MID|^EO[SR]/.test(l.lab)) ? l.lab : pfmt(l.val))};
   });
   ZS.forEach(function(z){                       // screen se bahar ke zone ka tag (▲ / ▼)
     var yc = Y((z.lo + z.hi) / 2);
@@ -7202,6 +7242,18 @@ def div_lines(df, spot):
             if off > 0:
                 v = float(k) + sign * off
                 out.append({"lab": f"{nm} {short} {v:,.0f}", "val": v, "color": col, "dash": "6 3"})
+        # Support aur Resistance ke BICH mein agar theek ek strike ho, to uske bhi do level (EOS neeche, EOR upar) - jahan se reverse ho sakta hai
+        # (beech mein kitne bhi strike hon: spot ke SABSE PAAS wale ek strike ke hi do level; sidebar ke checkbox se band bhi kar sakte hain)
+        _s, _r = ocl.get("sup"), ocl.get("res")
+        if globals().get("SHOW_MID_DIV", True) and _s is not None and _r is not None and float(_s) < float(_r):
+            mid = [float(x) for x in d["Strike"] if float(_s) < float(x) < float(_r)]
+            if mid:
+                mk = min(mid, key=lambda x: abs(x - float(spot)))
+                for side, sign, col, nm in (("Put", -1, "#15803d", "EOS·M"), ("Call", 1, "#b91c1c", "EOR·M")):
+                    off = div_offset(d, mk, side, step)
+                    if off > 0:
+                        v = mk + sign * off
+                        out.append({"lab": f"{nm} {mk:,.0f} {short} {v:,.0f}", "val": v, "color": col, "dash": "2 3"})
         return out
     except Exception as _e:
         _dbg("div_lines", _e)
