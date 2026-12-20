@@ -353,6 +353,16 @@ DIV_MODE = st.sidebar.radio("🧮 Diversion formula (EOS / EOR)", DIV_MODES, key
                                  "Premium: diversion = us side ka LTP. LTP Ratio: Step × Side LTP ÷ (Call LTP + Put LTP). "
                                  "Delta: Step × (Delta + Gamma ka hisaab) × 0.85 (Gamma ka tareeka neeche chuno). Combined: teeno ka average. "
                                  "Option chain aur chart ke 🧮 button se bhi badal sakte hain.")
+GD_VARIANTS = [
+    "1) Delta + ½·Gamma·Step   (jod)",
+    "2) Delta − ½·Gamma·Step   (ghata)",
+    "3) Delta × (1 + Gamma·Step)   (guna)",
+    "4) Delta + Gamma% (Γ × Strike ÷ 100)   (1% chaal par Delta ka badlaav)",
+    "5) √(Delta² + (Gamma·Step)²)   (varg-mool)",
+    "6) Delta × (1 + √(Gamma·Step))   (mool ka guna)",
+    "7) Sirf Delta   (Gamma nahi)",
+]
+
 if st.session_state.get("gd_variant") not in GD_VARIANTS:
     st.session_state["gd_variant"] = GD_VARIANTS[5]      # default: 6) Delta × (1 + √(Gamma·Step)); ATM par ~25-26 points ke aas paas
 GD_VARIANT = st.sidebar.selectbox("γ Delta mein Gamma kaise milana hai (Delta aur Combined mode mein)", GD_VARIANTS, key="gd_variant",
@@ -521,17 +531,6 @@ def fs(x):
     """Strike ko saaf dikhao: 25000.0 -> 25000, 392.5 -> 392.5"""
     x = float(x)
     return int(x) if x == int(x) else round(x, 2)
-
-
-GD_VARIANTS = [
-    "1) Delta + ½·Gamma·Step   (jod)",
-    "2) Delta − ½·Gamma·Step   (ghata)",
-    "3) Delta × (1 + Gamma·Step)   (guna)",
-    "4) Delta + Gamma% (Γ × Strike ÷ 100)   (1% chaal par Delta ka badlaav)",
-    "5) √(Delta² + (Gamma·Step)²)   (varg-mool)",
-    "6) Delta × (1 + √(Gamma·Step))   (mool ka guna)",
-    "7) Sirf Delta   (Gamma nahi)",
-]
 
 
 def gamma_delta_value(dl, gm, step, k, variant):
