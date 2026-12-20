@@ -170,6 +170,16 @@ SIDEBAR_FIX = """<style>
   display: flex !important; visibility: visible !important; opacity: 1 !important; z-index: 999999 !important;
 }
 [data-testid="stHeader"] {display: flex !important; visibility: visible !important;}
+/* Sidebar kholne / band karne wale « » button bade (aasani se dab sake) */
+[data-testid="stSidebarCollapseButton"] button, [data-testid="stSidebarCollapsedControl"] button, [data-testid="collapsedControl"] button,
+[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapseButton"] > button {
+  min-width: 56px !important; min-height: 56px !important; width: 56px !important; height: 56px !important;
+  border-radius: 14px !important; background: #2563eb !important; color: #ffffff !important; border: 2px solid #ffffff !important;
+  box-shadow: 0 3px 10px rgba(0,0,0,.35) !important; display: inline-flex !important; align-items: center; justify-content: center;
+}
+[data-testid="stSidebarCollapseButton"] svg, [data-testid="stSidebarCollapsedControl"] svg, [data-testid="collapsedControl"] svg,
+[data-testid="stExpandSidebarButton"] svg {width: 34px !important; height: 34px !important; color: #ffffff !important; fill: #ffffff !important;}
+[data-testid="stSidebarCollapseButton"] span, [data-testid="stExpandSidebarButton"] span {font-size: 34px !important; color: #ffffff !important;}
 .block-container, [data-testid="stMainBlockContainer"] {padding-left: 0.25rem !important; padding-right: 0.25rem !important; max-width: 100% !important;}
 </style>"""
 INPUT_CSS_LIGHT = """<style>
@@ -338,11 +348,11 @@ show_vol_zones = st.sidebar.checkbox("📊 Volume zones chart par dikhao", value
 sw_detail = st.sidebar.checkbox("🥪 Sandwich: zyada likha hua (OI, Volume, tag)", value=False)
 show_oi_zones = st.sidebar.checkbox("📈 OI zones chart par dikhao", value=True)
 show_vi = st.sidebar.checkbox("🎯 Volume + IV Level (chart par)", value=True)
-vi_mode = st.sidebar.radio("Level ki doori", ["Fixed (20-40 / 60-80)", "IV ke hisaab se"], index=0)
+vi_mode = "Fixed (20-40 / 60-80)"            # sidebar se hata diya: hamesha Fixed
 chart_gap_pct = st.sidebar.slider("📐 Chart ke upar/niche khali jagah (%)", 0, 30, 10, step=5,
                                   help="Zone charts (VEER ZONE, COMBO, MEGA, PROB, GEX...) mein candle ke upar-niche kitni khali jagah rahe. Kam = candle bade dikhengi. Badalne par chart ka zoom reset hota hai.")
 CHART_GAP = chart_gap_pct / 100.0
-fresh_vol_on = st.sidebar.checkbox("⚡ Taaza volume se strike (pichhle 20 minute)", value=False)
+fresh_vol_on = False                         # sidebar se hata diya
 pdf_sr_on = st.sidebar.checkbox("📘 Support / Resistance: LTP Calculator tareeka", value=True)
 DIV_MODES = ["Premium (Strike ± LTP)", "LTP Ratio (Step × Side LTP ÷ (Call+Put))", "Delta (Step × |Delta| × 0.85)",
              "Combined (teeno ka average)"]
@@ -5341,7 +5351,7 @@ def render_table(df, spot, n, ana, show_summary, label, height):
     except Exception:
         pass
     try:
-        _mn = st.sidebar.selectbox("E-Reversal x (minute)", [0.5, 1, 2, 5], index=3, key="erev_min")
+        _mn = 5                                  # E-Reversal x (minute): sidebar se hata diya, pehle jaisa 5
         _erv_ = erev_map(df, spot, ana.get("bias"), _mn)
     except Exception as _e:
         _dbg("erev_table", _e)
@@ -7338,9 +7348,41 @@ def wr_table_map(view):
     return out
 
 
+def wr_auto_save():
+    """Expiry ke din market band (3:45 ke baad: agli expiry ke contract 3:45 tak chalte hain, closing bhi tab tak banti hai) agli expiry ki chain se Weekly Range EK HI BAAR nikal kar save. Pura hafta wahi lines."""
+    try:
+        now = _ist_now()
+        exps = sorted(str(e) for e in expiry_options)
+        if now.time() < dt_time(15, 45) or len(exps) < 2 or exps[0] != now.date().isoformat():
+            return
+        nxt = exps[1]
+        cur = wr_get(inst_name)
+        if cur and str(cur.get("exp")) == nxt:                       # is hafte ka ban chuka: dobara nahi
+            return
+        tkey = f"wr_try_{inst_name}"
+        if time.time() - float(st.session_state.get(tkey, 0)) < 60:  # fail ho to minute mein ek baar hi koshish
+            return
+        st.session_state[tkey] = time.time()
+        d2, sp2 = fetch_option_chain(inst_key, nxt)
+        if d2 is None or d2.empty or not sp2:
+            return
+        d2 = d2.sort_values("Strike").reset_index(drop=True)
+        up = d2[d2["Strike"].astype(float) > float(sp2)].head(1)
+        dn = d2[d2["Strike"].astype(float) < float(sp2)].tail(1)
+        if not len(up) or not len(dn):
+            return
+        c_, p_ = float(up["Call LTP"].iloc[0]), float(dn["Put LTP"].iloc[0])
+        if c_ > 0 and p_ > 0:
+            wr_put(inst_name, {"close": round(float(sp2), 2), "call": round(c_, 2), "put": round(p_, 2), "exp": nxt,
+                               "saved": f"{now:%d %b %H:%M} (auto)"})
+    except Exception as _e:
+        _dbg("wr_auto_save", _e)
+
+
 def render_weekly_range_controls(df, spot):
+    wr_auto_save()
     with st.expander("📏 Weekly Range (L1 / L2 / L3)", expanded=False):
-        st.caption("Rule: expiry ke din market band hone par agla expiry chuno. Closing price = Spot, Call-side aur Put-side ka 1st OTM LTP. "
+        st.caption("Auto: expiry ke din 3:45 ke baad agli expiry ki chain se ek hi baar ban kar save ho jata hai (app khula ho to), phir pura hafta wahi lines. Rule: Closing price = Spot, Call-side aur Put-side ka 1st OTM LTP. "
                    "W = Call LTP + Put LTP. Resistance Ln = Close + n×W, Support Ln = Close − n×W (n = 1, 2, 3). "
                    "Chart aur option chain ke 📏 WR button se dikhte hain.")
         d0 = df.sort_values("Strike").reset_index(drop=True)
