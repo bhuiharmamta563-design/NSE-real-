@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from datetime import time as dt_time
 from urllib.parse import quote
 
@@ -27,7 +27,7 @@ import pandas as pd
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
-from upstox_feed import FeedClient, change_pct
+from upstox_feed import FeedClient
 from dotenv import load_dotenv
 
 
@@ -384,8 +384,8 @@ show_div_chain = st.sidebar.checkbox("🔀 Option chain mein har strike par EOS 
                                       help="Call LTP ke neeche EOR (Strike + Call diversion), Put LTP ke neeche EOS (Strike − Put diversion). Upar chuna hua Diversion formula lagta hai.")
 
 
-focus_mode = st.sidebar.checkbox("📺 Focus mode (sirf option chain)", value=False)
-chart_focus = st.sidebar.checkbox("📈 Charts Focus mode (sirf charts)", value=False)
+view = st.sidebar.radio("📄 Kya dekhna hai (ek chunne par jaldi load)", ["Sab", "Option chain", "Chart", "LTP Zone"], key="k_view")
+focus_mode, chart_focus, zone_only = view == "Option chain", view == "Chart", view == "LTP Zone"
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
 refresh_secs = 1
 if auto_refresh:
@@ -1522,10 +1522,6 @@ window.__update = function(p){
 </script>"""
 
 
-def plan_shell_html():
-    """BUY / SELL box ka pakka dhancha: kabhi reload nahi hota, sirf andar ke number badalte hain (screen hilti nahi)."""
-    return ("<style>html,body{margin:0;background:transparent;overflow:hidden;font-family:Arial,Helvetica,sans-serif}</style>"
-            "<div id='pl'></div>" + PLAN_JS)
 
 
 def plan_box_html(plans):
@@ -1769,68 +1765,10 @@ def run_zone_alerts(ana, spot, c5):
     return speak
 
 
-@st.cache_resource
-def zone_record_store():
-    """Zone result record: server ki memory mein (page reload par bana rehta hai, app restart par saaf)."""
-    return {}
 
 
-def record_zone_results(zones, spot, c5, now, st_):
-    """Zone chhua to 'test' likho; baad ki band 5 min candle se faisla: Palta ya Toota.
-    zones: [(source, naam, lo, hi)]. Sirf wahi zone gine jate hain jo candle shuru hote waqt app mein the (baad mein bane zone nahi)."""
-    now = pd.Timestamp(now)
-    snaps = st_.setdefault("snaps", {})
-    tests = st_.setdefault("tests", [])
-    snaps.setdefault(now.floor("5min"), (now, list(zones)))
-    if c5 is None or c5.empty:
-        return tests
-    gap = float(spot) * 0.0008                                        # palatne ke liye zone se itna door band ho
-    c = c5.reset_index(drop=True)
-    for i in range(1, len(c)):
-        t0 = c["time"].iloc[i]
-        if now < t0 + pd.Timedelta(minutes=5, seconds=20) or (st_.get("last") is not None and t0 <= st_["last"]):
-            continue
-        st_["last"] = t0
-        prev, hi_, lo_, close = (float(c["close"].iloc[i - 1]), float(c["high"].iloc[i]),
-                                 float(c["low"].iloc[i]), float(c["close"].iloc[i]))
-        snap = snaps.get(t0)
-        if snap and snap[0] <= t0 + pd.Timedelta(seconds=90):
-            for src, name, lo, hi in snap[1]:
-                frm = 1 if prev > hi else (-1 if prev < lo else 0)    # +1 upar se aaya, -1 niche se
-                if not frm or not (lo_ <= hi and hi_ >= lo):
-                    continue
-                mid = (lo + hi) / 2
-                if any(x["Result"] == "Chal raha" and x["Source"] == src and abs((x["Low"] + x["High"]) / 2 - mid) <= float(spot) * 0.002
-                       for x in tests):
-                    continue
-                tests.append({"Time": f"{t0:%H:%M}", "Source": src, "Zone": " ".join(name.split()[:2]), "Low": round(lo, 2),
-                              "High": round(hi, 2), "Aaya": "upar se" if frm > 0 else "niche se", "Result": "Chal raha",
-                              "Faisla": "", "_from": frm})
-        for x in tests:                                               # khule test ka faisla is candle ke close se
-            if x["Result"] != "Chal raha":
-                continue
-            f = x["_from"]
-            if (f > 0 and close < x["Low"]) or (f < 0 and close > x["High"]):
-                x["Result"] = "Toota"
-            elif (f > 0 and close > x["High"] + gap) or (f < 0 and close < x["Low"] - gap):
-                x["Result"] = "Palta"
-            else:
-                continue
-            x["Faisla"] = f"{t0 + pd.Timedelta(minutes=5):%H:%M}"
-    if now.time() >= dt_time(15, 31):
-        for x in tests:
-            if x["Result"] == "Chal raha":
-                x["Result"] = "Faisla nahi"
-    for k in sorted(snaps)[:-6]:
-        snaps.pop(k)
-    return tests
 
 
-def purge_old_records(store, today):
-    """Pichhle dinon ka record apne aap delete: sirf aaj ka rakho."""
-    for key in list(store):
-        if key.rsplit("|", 1)[1] != str(today):
-            store.pop(key, None)
 
 
 def ist_now():
@@ -7912,41 +7850,6 @@ def get_nifty_feed_v2():
     return FeedClient(js["data"]["authorized_redirect_uri"], [FEED_NIFTY_KEY], mode="ltpc")
 
 
-def render_live_nifty_banner():
-    """Phase 1: Nifty ka live LTP aur din ka change %."""
-    try:
-        fc = get_nifty_feed_v2()
-    except Exception as e:
-        st.caption(f"🔴 Live feed start nahi hua: {str(e)[:140]}")
-        return
-    d = fc.latest().get(FEED_NIFTY_KEY)
-    if d:
-        st.session_state["_last_nifty_live"] = d
-    else:
-        d = st.session_state.get("_last_nifty_live")
-    if d:
-        pct = change_pct(d["ltp"], d["cp"])
-        dk = _dark()
-        bg = "#0f172a" if dk else "#ffffff"
-        fg = "#e5e7eb" if dk else "#111827"
-        bd = "#334155" if dk else "#e5e7eb"
-        if pct is None:
-            pc, pct_txt = fg, "—"
-        else:
-            pc = ("#4ade80" if pct >= 0 else "#f87171") if dk else ("#15803d" if pct >= 0 else "#b91c1c")
-            pct_txt = f"{pct:+.2f}%"
-        st.markdown(
-            f"<div style='position:relative;z-index:1;display:inline-block;min-width:230px;font-variant-numeric:tabular-nums;padding:8px 14px;border-radius:14px;border:1px solid {bd};background:{bg};color:{fg}"
-            + (f";background-image:linear-gradient(180deg,rgba(255,255,255,.35),transparent 45%);margin:0 0 12px;box-shadow:inset 0 2px 0 rgba(255,255,255,.55),inset 0 -4px 0 rgba(0,0,0,.14),0 6px 0 {bd},0 11px 16px rgba(0,0,0,.28)" if chain_3d_on else "") + "'>"
-            f"<div style='font-size:14px;font-weight:600;opacity:.85'>🔴 Nifty LIVE</div>"
-            f"<div style='font-size:44px;font-weight:800;line-height:1.1" + (";text-shadow:0 2px 0 rgba(0,0,0,.18),0 5px 6px rgba(0,0,0,.25)" if chain_3d_on else "") + f"'>{d['ltp']:,.2f}</div>"
-            f"<div style='font-size:18px;font-weight:700;color:{pc}'>{pct_txt}</div></div>",
-            unsafe_allow_html=True)
-    else:
-        stt = fc.status()
-        st.caption(f"🔴 Live feed: connected={stt['connected']} · attempts={stt['attempts']} · "
-                   f"event={stt['last_event']} · msgs={stt['msgs']}"
-                   + (f" · error={stt['last_error']}" if stt['last_error'] else ""))
 
 
 def live_option_overlay(df, spot, n):
@@ -8746,6 +8649,8 @@ def render_page():
                   for b_ in ("vol", "oi") for sd in ("supply", "demand") if ana["zone_sets"][b_][sd]},
         }
         supply, demand = ana["supply"], ana["demand"]
+        if zone_only:
+            return
         if focus_mode:
             st.markdown("<style>.block-container{padding-top:0.3rem !important;padding-bottom:0 !important;}.stApp h1,.stApp [data-testid=stCaptionContainer]{display:none !important;}</style>", unsafe_allow_html=True)
             st.caption(f"{inst_name} Spot {spot:,.2f} | Expiry {expiry_date} | PCR {ana['pcr']:.2f}")
@@ -8986,12 +8891,6 @@ def poi_levels(df, spot, ana, n=None):
 
 
 # Auto refresh: sirf data wala hissa dobara bante hai (fragment), poora page nahi, isliye screen smooth rehti hai
-# Nifty LIVE banner hata diya (user ki maang). Wapas chahiye to neeche ka block uncomment karein.
-# with _banner_slot:
-#     if hasattr(st, "fragment"):
-#         st.fragment(run_every=0.5)(render_live_nifty_banner)()
-#     else:
-#         render_live_nifty_banner()
 
 
 # Feed reset: WebSocket atak jaye to ek button se naya connection (Reboot ki zaroorat nahi)
@@ -9117,7 +9016,7 @@ def render_ltp_zones():
     st.caption("ख़रीद / बिक्री = panel खुलने के बाद का अनुमान। Pending सिर्फ़ top 5 Bid / Ask level।")
 
 
-if st.toggle("📊 LTP-wise Buy / Sell Zone", key="lz_on"):
+if zone_only or (view == "Sab" and st.toggle("📊 LTP-wise Buy / Sell Zone", value=False, key="lz_on")):
     if hasattr(st, "fragment"):
         st.fragment(run_every=2.0)(render_ltp_zones)()
     else:
