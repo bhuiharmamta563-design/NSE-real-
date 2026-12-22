@@ -264,6 +264,14 @@ st.markdown("""<style>
 </style>
 <div class="vz-title"><div class="vz-cube"></div><div class="vz-txt"><span class="vz-a">Veer Zone Pro</span> <span class="vz-dot">·</span> <span class="vz-b">""" + _html.escape(str(inst_name)) + """</span></div></div>""", unsafe_allow_html=True)
 st.caption("Live Option Chain & Zone Analytics")
+# View button: title ke bagal wali line mein (2 x 2)
+st.markdown(
+    "<style>.st-key-k_view{width:43% !important;margin-left:auto;margin-top:-5.4rem;position:relative;z-index:5;}"
+    ".st-key-k_view div[role=radiogroup]{display:grid;grid-template-columns:auto auto;gap:2px 8px;justify-content:end;}"
+    ".st-key-k_view label{margin:0 !important;white-space:nowrap;}"
+    ".st-key-k_view label p{font-size:.78rem;font-weight:700;}</style>", unsafe_allow_html=True)
+view = st.radio("View", ["Sab", "Option chain", "Chart", "LTP Zone"], key="k_view", label_visibility="collapsed")
+focus_mode, chart_focus, zone_only = view == "Option chain", view == "Chart", view == "LTP Zone"
 _top_l, _top_r = st.columns([1, 2.2], gap="small")
 _banner_slot = _top_l.container()   # Nifty LIVE banner yahin dikhega (fragment niche define hone ke baad bharta hai)
 _vix_slot = _top_r.empty()          # India VIX range ka box Nifty LIVE ke side mein
@@ -384,8 +392,6 @@ show_div_chain = st.sidebar.checkbox("🔀 Option chain mein har strike par EOS 
                                       help="Call LTP ke neeche EOR (Strike + Call diversion), Put LTP ke neeche EOS (Strike − Put diversion). Upar chuna hua Diversion formula lagta hai.")
 
 
-view = st.sidebar.radio("📄 Kya dekhna hai (ek chunne par jaldi load)", ["Sab", "Option chain", "Chart", "LTP Zone"], key="k_view")
-focus_mode, chart_focus, zone_only = view == "Option chain", view == "Chart", view == "LTP Zone"
 auto_refresh = st.sidebar.checkbox("🔄 Auto refresh (smooth, screen wahin rahegi)", value=True)
 refresh_secs = 1
 if auto_refresh:
