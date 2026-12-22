@@ -9022,6 +9022,108 @@ else:
         st.rerun()
 
 
+# ---------------- LTP-wise Buy / Sell + Pending Orders (Buying / Selling Zone) ----------------
+def zone_quote(key):
+    """Ek option ka taaza full quote (LTP, volume, 5 level depth)."""
+    try:
+        r = requests.get("https://api.upstox.com/v2/market-quote/quotes?instrument_key=" + enc(key),
+                         headers=HEADERS, timeout=5).json()
+        return next(iter((r.get("data") or {}).values()), None)
+    except Exception as e:
+        _dbg("zone_quote", e)
+        return None
+
+
+def render_ltp_zones():
+    df, spot = fetch_option_chain(inst_key, expiry_date)
+    if df.empty:
+        return
+    strikes = sorted(df["Strike"].tolist())
+    atm = min(strikes, key=lambda k: abs(k - spot))
+    c1, c2, c3 = st.columns(3)
+    k = c1.selectbox("Strike", strikes, index=strikes.index(atm), key=f"lz_k_{inst_key}_{expiry_date}")
+    side = c2.selectbox("CE / PE", ["Call", "Put"], key="lz_side")
+    step = c3.selectbox("Price step ₹", [0.5, 1.0, 2.0, 5.0], index=1, key="lz_step")
+    key = df.loc[df["Strike"] == k, f"{side} Key"].iloc[0]
+    q = zone_quote(key)
+    if not q:
+        st.info("Quote abhi nahi mila.")
+        return
+    ltp, vol = float(q.get("last_price") or 0), float(q.get("volume") or 0)
+    depth = q.get("depth") or {}
+    bids = [(float(x["price"]), float(x["quantity"])) for x in depth.get("buy", []) if x.get("price")]
+    asks = [(float(x["price"]), float(x["quantity"])) for x in depth.get("sell", []) if x.get("price")]
+    store = st.session_state.setdefault("lz_store", {})
+    m = store.setdefault(f"{today_ist()}|{key}|{step}", {"trades": {}, "last": None})
+    px = lambda p: round(round(p / step) * step, 2)
+    last = m["last"]
+    if last and vol > last["vol"]:
+        # Anumaan: trade pichhle Ask par / upar = Buy, Bid par / neeche = Sell, beech mein LTP ki disha
+        if last["ask"] and ltp >= last["ask"]:
+            s = 0
+        elif last["bid"] and ltp <= last["bid"]:
+            s = 1
+        elif ltp != last["ltp"]:
+            s = 0 if ltp > last["ltp"] else 1
+        else:
+            s = last["side"]
+        m["trades"].setdefault(px(ltp), [0.0, 0.0])[s] += vol - last["vol"]
+    else:
+        s = last["side"] if last else 0
+    m["last"] = {"vol": vol, "ltp": ltp, "side": s,
+                 "bid": bids[0][0] if bids else 0, "ask": asks[0][0] if asks else 0}
+    pb, ps = {}, {}
+    for book, out in ((bids, pb), (asks, ps)):
+        for p, n in book:
+            out[px(p)] = out.get(px(p), 0) + n
+    # Har level par ab tak ki sabse badi pending quantity, aur LTP wahan se kitni baar lauta
+    pk, ret = m.setdefault("peak", {}), m.setdefault("ret", {})
+    for i, d in enumerate((pb, ps)):
+        for p, n in d.items():
+            v = pk.setdefault(p, [0.0, 0.0])
+            v[i] = max(v[i], n)
+    now_p, prev_p, way = px(ltp), m.get("p"), m.get("way", 0)
+    if prev_p is not None and now_p != prev_p:
+        new_way = 1 if now_p > prev_p else -1
+        if way and new_way != way:
+            ret.setdefault(prev_p, [0, 0])[0 if way < 0 else 1] += 1   # [upar lauta, neeche lauta]
+        m["way"] = new_way
+    m["p"] = now_p
+
+    def zone(i):
+        # i=0 Buying, i=1 Selling: volume us taraf zyada + 2 ya zyada baar lauta, unme sabse badi pending
+        ok = [p for p, t in m["trades"].items()
+              if t[i] > t[1 - i] and ret.get(p, [0, 0])[i] >= 2 and pk.get(p, [0, 0])[i] > 0]
+        return max(ok, key=lambda p: pk[p][i]) if ok else None
+
+    buy_z, sell_z = zone(0), zone(1)
+    fmt = lambda v: f"{v:,.0f}" if v else "—"
+    big_b = max(pb, key=pb.get) if pb else None
+    big_s = max(ps, key=ps.get) if ps else None
+    bold = lambda txt, on: f"**{txt}**" if on and txt != "—" else txt
+    rows = ["| LTP | ख़रीद | बिक्री | पेंडिंग Buy | पेंडिंग Sell |", "|---|---|---|---|---|"]
+    for p in sorted(set(m["trades"]) | set(pb) | set(ps) | {x for x in (buy_z, sell_z) if x is not None}, reverse=True):
+        t_b, t_s = m["trades"].get(p, (0, 0))
+        mark_ = (" 🟥" if p == sell_z else "") + (" 🟩" if p == buy_z else "") + (" ◀" if p == now_p else "")
+        rows.append(f"| {p:.2f}{mark_} | {fmt(t_b)} | {fmt(t_s)} | {bold(fmt(pb.get(p, 0)), p == big_b)} "
+                    f"| {bold(fmt(ps.get(p, 0)), p == big_s)} |")
+    st.caption(f"LTP ₹{ltp:.2f} · कुल पेंडिंग Buy {float(q.get('total_buy_quantity') or 0):,.0f} · "
+               f"Sell {float(q.get('total_sell_quantity') or 0):,.0f}")
+    with st.container(height=420):
+        st.markdown("\n".join(rows))
+    z = lambda p: f"₹{p:.2f}" if p is not None else "abhi nahi bana"
+    st.markdown(f"- 🟥 **Selling Zone: {z(sell_z)}** — पेंडिंग Sell बड़े, बिक्री ज़्यादा, LTP बार-बार नीचे लौटा\n"
+                f"- 🟩 **Buying Zone: {z(buy_z)}** — पेंडिंग Buy बड़े, ख़रीद ज़्यादा, LTP बार-बार ऊपर लौटा")
+    st.caption("ख़रीद / बिक्री = panel खुलने के बाद का अनुमान। Pending सिर्फ़ top 5 Bid / Ask level।")
+
+
+if st.toggle("📊 LTP-wise Buy / Sell Zone", key="lz_on"):
+    if hasattr(st, "fragment"):
+        st.fragment(run_every=2.0)(render_ltp_zones)()
+    else:
+        render_ltp_zones()
+
+
 st.markdown(
     '<style>div[data-testid="stElementContainer"]:has(input[aria-label="shift_bridge"]),'
     'div[data-testid="stTextInput"]:has(input[aria-label="shift_bridge"])'
