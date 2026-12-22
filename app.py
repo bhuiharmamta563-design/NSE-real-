@@ -4090,6 +4090,14 @@ def wr_auto_save():
         _dbg("wr_auto_save", _e)
 
 
+def _white_table(rows):
+    """Safed table (dark theme mein bhi kaali nahi hoti)."""
+    css = "border:1px solid #cbd5e1;padding:6px 8px;color:#0f172a;"
+    head = "".join(f"<th style='{css}background:#e2e8f0;text-align:left'>{k}</th>" for k in rows[0])
+    body = "".join("<tr>" + "".join(f"<td style='{css}background:#fff'>{x}</td>" for x in r.values()) + "</tr>" for r in rows)
+    return f"<table style='width:100%;border-collapse:collapse;margin-bottom:8px'><tr>{head}</tr>{body}</table>"
+
+
 def render_weekly_range_controls(df, spot):
     wr_auto_save()
     with st.expander("📏 Weekly Range (L1 / L2 / L3)", expanded=False):
@@ -4131,10 +4139,10 @@ def render_weekly_range_controls(df, spot):
             w = float(cur["call"]) + float(cur["put"])
             st.write(f"Save kiya: Close **{float(cur['close']):,.2f}** · W = {float(cur['call']):,.2f} + {float(cur['put']):,.2f} = **{w:,.2f}** · {cur.get('saved', '')}")
             rows_ = [{"Level": nm, "Value": round(v, 1), "Accuracy": WR_ACC[n]} for nm, v, n in wr_levels(cur)]
-            st.dataframe(pd.DataFrame(rows_), hide_index=True, use_container_width=True)
+            st.markdown(_white_table(rows_), unsafe_allow_html=True)
             lv_ = {nm: v for nm, v, _ in wr_levels(cur)}
             diff_ = [{"Difference": f"R-L{n} − S-L{n}", "Value": round(lv_[f"R-L{n}"] - lv_[f"S-L{n}"], 1)} for n in (1, 2, 3)]
-            st.dataframe(pd.DataFrame(diff_), hide_index=True, use_container_width=True)
+            st.markdown(_white_table(diff_), unsafe_allow_html=True)
         else:
             st.caption("Abhi koi Weekly Range save nahi hai.")
 
@@ -5128,13 +5136,13 @@ def render_page():
         if zone_only:
             return
         if focus_mode:
-            st.markdown("<style>.block-container{padding-top:0.3rem !important;padding-bottom:0 !important;}.stApp h1,.stApp [data-testid=stCaptionContainer]{display:none !important;}</style>", unsafe_allow_html=True)
+            st.markdown("<style>.block-container{padding-bottom:0 !important;}.stApp h1,.stApp [data-testid=stCaptionContainer]{display:none !important;}</style>", unsafe_allow_html=True)
             st.caption(f"{inst_name} Spot {spot:,.2f} | Expiry {expiry_date} | PCR {ana['pcr']:.2f}")
             render_table(df, spot, n_strikes, ana, show_summary, inst_name, 780)
             return
 
         if chart_focus:
-            st.markdown("<style>.block-container{padding-top:0.3rem !important;padding-bottom:0 !important;}.stApp h1,.stApp [data-testid=stCaptionContainer]{display:none !important;}</style>", unsafe_allow_html=True)
+            st.markdown("<style>.block-container{padding-bottom:0 !important;}.stApp h1,.stApp [data-testid=stCaptionContainer]{display:none !important;}</style>", unsafe_allow_html=True)
             st.caption(f"{inst_name} Spot {spot:,.2f} | Expiry {expiry_date} | Bias {ana['bias']}")
             render_charts(df, spot, ana, n_strikes, height=1300)
             return
