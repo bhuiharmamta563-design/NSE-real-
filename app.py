@@ -345,12 +345,19 @@ st.markdown("""<style>
 </style>
 <div class="vz-title"><div class="vz-cube"></div><div class="vz-txt"><span class="vz-a">Veer Zone Pro</span> <span class="vz-dot">·</span> <span class="vz-b">""" + _html.escape(str(inst_name)) + """</span></div></div>""", unsafe_allow_html=True)
 st.caption("Live Option Chain & Zone Analytics")
-# View button: title ke bagal wali line mein (2 x 2)
-st.markdown(
-    "<style>.st-key-k_view{width:43% !important;margin-left:auto;margin-top:-5.4rem;position:relative;z-index:5;}"
-    ".st-key-k_view div[role=radiogroup]{display:grid;grid-template-columns:auto auto;gap:2px 8px;justify-content:end;}"
-    ".st-key-k_view label{margin:0 !important;white-space:nowrap;}"
-    ".st-key-k_view label p{font-size:.78rem;font-weight:700;}</style>", unsafe_allow_html=True)
+# View button: title ke neeche ek hi line mein, 4 rangeen button
+_vk = ".st-key-k_view"
+_vg = f"{_vk} div[role=radiogroup]"      # har Streamlit version mein: group ka har seedha bachcha = ek button
+_vcss = (f"{_vk},{_vk} div[data-testid=stRadio],{_vg}{{width:100% !important;max-width:100% !important;}}"
+         f"{_vg}{{display:flex !important;flex-direction:row !important;flex-wrap:nowrap !important;gap:5px !important;}}"
+         f"{_vg}>*{{flex:1 1 auto;display:flex;justify-content:center;border-radius:10px;opacity:.6;}}"
+         f"{_vg} label{{width:100%;margin:0 !important;padding:9px 3px !important;display:flex;justify-content:center;}}"
+         f"{_vg} label div:has(+ [data-testid=stMarkdownContainer]),{_vg} label div:has(+ div [data-testid=stMarkdownContainer]){{display:none !important;}}"
+         f"{_vg} label p{{font-size:clamp(.72rem,3.3vw,.95rem);font-weight:800;white-space:nowrap;color:#fff !important;}}"
+         f"{_vg}>*:has(input:checked){{opacity:1;box-shadow:inset 0 0 0 2px #fff,0 0 0 2px #111;}}")
+for _i, _c in enumerate(["#7c3aed,#c026d3", "#1d4ed8,#0284c7", "#047857,#0d9488", "#c2410c,#dc2626"], 1):
+    _vcss += f"{_vg}>*:nth-child({_i}){{background:linear-gradient(135deg,{_c});}}"
+st.markdown(f"<style>{_vcss}</style>", unsafe_allow_html=True)
 view = st.radio("View", ["Sab", "Option chain", "Chart", "LTP Zone"], key="k_view", label_visibility="collapsed")
 focus_mode, chart_focus, zone_only = view == "Option chain", view == "Chart", view == "LTP Zone"
 _top_l, _top_r = st.columns([1, 2.2], gap="small")
