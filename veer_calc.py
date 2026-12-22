@@ -1373,9 +1373,18 @@ function fitFrame(){                         // iframe ki fix 1100px uunchai ki 
       if (Math.abs(a.offsetHeight - h) > 2) {
         a.style.setProperty('height', h + 'px', 'important');
         a.style.setProperty('flex', '0 0 auto', 'important');
-        a.style.minHeight = h + 'px'; a.__mh = h;
+        a.style.minHeight = h + 'px'; a.__mh = h; a.setAttribute('data-fitmh', '1');
       }
       a = a.parentElement; k++;
+    }
+    // Streamlit kabhi-kabhi table wale dibbe ko neeche ki kisi aur cheez (jaise legend ke baad wale khali iframe) ko de deta hai:
+    // tab purani zabardasti ki 1100px uunchai wahin atki reh jati thi (bada khali hissa). Jo dibba ab table ka nahi, use saaf karo.
+    var pd = fe.ownerDocument, old = pd.querySelectorAll('[data-fitmh]'), q;
+    for (q = 0; q < old.length; q++) {
+      if (!old[q].contains(fe)) {
+        old[q].style.removeProperty('height'); old[q].style.removeProperty('flex'); old[q].style.minHeight = '';
+        old[q].removeAttribute('data-fitmh');
+      }
     }
   } catch (e) {}
 }
